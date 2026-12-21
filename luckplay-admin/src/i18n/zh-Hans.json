@@ -1,0 +1,4 @@
+{
+  "admin.title": "Luckplay 运营管理台（Zone 5）",
+  "admin.bootstrap": "管理端工程骨架已就绪，仅通过 :9443 内网管理端口接入。"
+}

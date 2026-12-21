@@ -1,0 +1,106 @@
+# Luckplay 工作流总览与快速检索地图（`INDEX.md`）
+
+> **每次新开会话或修改某个小功能，先看本页 + [PROGRESS.md（当前断点日志）](PROGRESS.md)，3 秒定位进度与唯一小切片。**
+> 必读常驻文档：[Top-0 红线](00-top0-invariants.md) · [5-Zone 架构与审查规范](01-architecture-and-repos.md) · [DB 与多语言蓝图](02-schema-and-i18n-blueprint.md)
+
+---
+
+## 当前进度断点（一秒捡起）
+
+- **当前进行中**：`无` → **下一片待启动**：[S1.1 后台 RBAC 与多国站点/策略/汇率配置](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md)
+- **最近已完成**：`P0.2 老内核纯算法移植与多国化（Phase 0 全部完成）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **进行中需求变更**：`无`
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 0/19` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `2/31`）
+
+---
+
+## 一、全链路 Phase → 大切片 → 原子小切片总览表
+
+> 状态图例：`⬜ 待开工` ｜ `🟡 对齐中` ｜ `🔵 开发中` ｜ `🟣 审查中` ｜ `✅ 已完成` ｜ `🟠 变更返工中`
+
+### Phase 0 · 基础设施与多国内核
+| 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
+|---|---|---|---|---|---|
+| **[P0 总览](workflow/phase-0-foundation/P0-infra-and-kernel/README.md)** | — | ops / core / hub | — | 5-Zone 本地拓扑与纯算法内核移植 | `✅ 已完成` |
+| [P0.1 仓库骨架与本地 5-Zone 编排](workflow/phase-0-foundation/P0-infra-and-kernel/P0.1-repos-and-5zone-docker.md) | `NORMAL` | ops / core / hub / web / admin | 无 | Go/Vite 工程初始化、MySQL/Redis/NATS/Nginx Compose | `✅ 已完成` |
+| [P0.2 老内核纯算法移植与多国化](workflow/phase-0-foundation/P0-infra-and-kernel/P0.2-kernel-port-and-multicountry.md) | `HIGH` | core | 无 | 移植 margin/killswitch/ledger/solvency/supply/riskip 并去 MY 硬编码 | `✅ 已完成` |
+
+### Phase 1 · 无第三方核心业务主链路（优先启动）
+| 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
+|---|---|---|---|---|---|
+| **[S1 总览](workflow/phase-1-core-loop/S1-site-auth-topup/README.md)** | — | 全部 4 业务仓 | `0001`~`0003` | 多国站点配置 + Mock OTP 登录 + 模拟充值入账 | `⬜ 待开工` |
+| [S1.1 后台 RBAC 与多国站点/策略/汇率配置](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md) | `HIGH` | core / admin | `0001`: `sys_*`, `cnf_sites/policies/fx` | 管理员权限、站点配置、策略版本（未配即关）、手动双边汇率 | `⬜ 待开工` |
+| [S1.2 玩家 Mock OTP 注册登录与双端会话](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) | `NORMAL` | core / hub | `0002`: `bd_users`, `bd_user_identities`, `bd_user_sessions`, `bd_user_verification_claims` | 零 PII 注册、Mock OTP、7d 滑动/30d 绝对 Opaque Token 与 `session_sign_key` | `⬜ 待开工` |
+| [S1.3 三桶钱包、水位线与 Mock 充值入账](workflow/phase-1-core-loop/S1-site-auth-topup/S1.3-wallet-and-mock-topup.md) | `HIGH` | core / hub | `0003`: `br_wallet*`, `br_user_rail_net*`, `br_payment_attempts`, `br_treasury*`, `br_outbox_events` | Mock Cashier 回调 → NATS → Zone 2 Pull 入账与 Cover 守恒 | `⬜ 待开工` |
+| [S1.4 Web 消费端壳、4 语切换与登录/充值联调](workflow/phase-1-core-loop/S1-site-auth-topup/S1.4-web-shell-i18n-and-cashier.md) | `NORMAL` | web | 无 | 游客态、泰/英/简/繁静态包、Mock OTP 弹窗与模拟收银台对接 | `⬜ 待开工` |
+| **[S2 总览](workflow/phase-1-core-loop/S2-catalog-inventory-packs/README.md)** | — | ops / core / web / admin | `0004`~`0006` | 共享渲染包 + 统一建品 + 主仓入库 + 概率组包与上下架 | `⬜ 待开工` |
+| [S2.0a 双端共享渲染包底座与评级卡外壳域](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0a-shared-render-kit-slab.md) | `NORMAL` | ops / web / admin | 无 | `@luckplay/render-kit/slab`：6 家评级壳 + SVG 脱敏标牌 + `AUTO_SLAB`/`DIRECT_PHOTO` | `⬜ 待开工` |
+| [S2.0b 双端共享卡包静态模板库与 WebGL 容器域](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0b-shared-render-kit-pack-webgl.md) | `NORMAL` | ops / web / admin | 无 | `@luckplay/render-kit/pack` & `containers`：200 套静态清单 + 叠层合成 + `FOIL_POUCH` WebGL | `⬜ 待开工` |
+| [S2.1 IP 字典、媒体库与统一 SKU 建档核价](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md) | `NORMAL` | core / admin | `0004`: `cnf_catalog_ips`, `bd_public_media`, `bd_skus`, `bd_sku_site_prices` | 单卡 + 标品统一建档、正背图与套壳预览、5 列高频筛选与站点核价 | `⬜ 待开工` |
+| [S2.2 主仓库位、现货入库与先挂配额](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.2-warehouse-and-intake.md) | `HIGH` | core / admin | `0005`: `bd_warehouses/bins`, `cnf_site_warehouses`, `br_inv_*` | 库位管理、原币成本入库、评级证号防重、五态库存与显式选源 | `⬜ 待开工` |
+| [S2.3 Pack Studio 概率组包、5.5% 毛利与发布](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.3-pack-studio-and-publish.md) | `HIGH` | core / admin | `0006`: `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions/items` | 3~6 档 `1e8` 票表、5.5% 地板校验、Steam 式站点上架 | `⬜ 待开工` |
+| [S2.4 卡包/商品下架停售、修订与重新上架](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.4-pack-unpublish-relist.md) | `HIGH` | core / admin | 无 | 线上发现问题紧急下架、保留历史快照禁物理删除、修订发新版重上 | `⬜ 待开工` |
+| **[S3 总览](workflow/phase-1-core-loop/S3-draw-vault-buyback/README.md)** | — | core / web | `0007` | 选包开包 + 5 步揭晓验真 + 藏品库 + 卖回 | `⬜ 待开工` |
+| [S3.1 原子抽包引擎、公平算奖与藏品入库](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md) | `HIGH` | core | `0007`: `br_pack_draw_orders`, `br_vault_items` | 锁序扣款、Cover/库存/配额预占、1e8 算奖、快照入库与 Outbox 埋点 | `⬜ 待开工` |
+| [S3.2 Web 大厅、奖池、5 步开包动画与验真](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) | `NORMAL` | web | 无 | IP/类型筛选大厅、奖池概率、WebGL2 5 步开包动画、Provably Fair 验真 | `⬜ 待开工` |
+| [S3.3 藏品库、一键 93% 卖回与订单 5 页签外壳](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.3-vault-sellback-and-orders.md) | `HIGH` | core / web | 无 | 藏品库单/批量卖回回原桶与释库、单表游标订单记录 | `⬜ 待开工` |
+| **[S4 总览](workflow/phase-1-core-loop/S4-cashout-and-risk/README.md)** | — | 全部 4 业务仓 | `0008`~`0009` | 折现拆单 + 风控审核 + Mock 代付 | `⬜ 待开工` |
+| [S4.1 收款账户绑定与原路退本瀑布报价](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md) | `HIGH` | core / web | `0008`: `bd_user_payout_accounts` | 银行/电子钱包/USDT 绑定、1~2 leg 瀑布拆单与双通道计费试算 | `⬜ 待开工` |
+| [S4.2 折现下单、24h 计数与模拟双签审批](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.2-cashout-order-and-approval.md) | `HIGH` | core / web / admin | `0009`: `br_buyback_orders*`, `br_payout_*` | 不可逆状态机、24h 双独立锁、风控抽屉与 Dev 双人审批 | `⬜ 待开工` |
+| [S4.3 Mock 代付执行、失败改付与未知查单](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.3-mock-payout-and-reconcile.md) | `HIGH` | core / hub / admin | 无 | External Hub Mock 代付控制台、原单查证、终态释库与水位结算 | `⬜ 待开工` |
+| **[S5 总览](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/README.md)** | — | 全部 4 业务仓 | `0010`~`0012` | 邮编运区 + 邮费计算引擎 + 发货支付 + Mock 盲发 | `⬜ 待开工` |
+| [S5.1 邮编运区费率配置与零 PII 加密地址簿](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.1-shipping-zones-and-addresses.md) | `NORMAL` | core / web / admin | `0010`: `cnf_shipping_zones`, `bd_user_addresses` | 邮编区间/前缀运区、卡箱/按件/保价配置、客户端加密地址簿 | `⬜ 待开工` |
+| [S5.2 邮费计算与试算引擎（方案 B + Luka 逐卡分摊）](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.2-shipping-fee-calculator.md) | `HIGH` | core | 无 | `1/5/15` 卡箱 + 大件按件、整单取整/最大余数法分摊、退差重算 | `⬜ 待开工` |
+| [S5.3 藏品发货下单、0 元免付与 Mock 运费支付](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.3-parcel-checkout-and-mock-pay.md) | `HIGH` | core / hub / web | `0011`: `br_shipment_parcels`, `br_shipment_parcel_items` | 藏品库发货模式、锁卡锁价、0 元免付直通、30m 超时查单 | `⬜ 待开工` |
+| [S5.4 待买签收、Mock `:8444` 盲发与缺货退差](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.4-procurement-blind3pl-shortage.md) | `HIGH` | core / hub / web / admin | `0012`: `br_procurement_tasks`, `br_compensation_payables` | 先挂卡两步签收、Mock 盲发核销、录运单号与缺货赔付退差 | `⬜ 待开工` |
+
+### Phase 2 · 异步事件中心宽表 + 运营增长
+| 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
+|---|---|---|---|---|---|
+| **[S6 总览](workflow/phase-2-events-and-growth/S6-event-center-and-reports/README.md)** | — | core / admin | `0013`~`0014` | 统一事件投递、3 次重试 Worker、Admin 事件中心与统计宽表 | `⬜ 待开工` |
+| [S6.1 事件投递表与 3 次自动重试 Worker](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md) | `HIGH` | core | `0013`: `br_event_deliveries` | 按消费者独立追踪、`SKIP LOCKED` 扫描、3 次退避与死信告警 | `⬜ 待开工` |
+| [S6.2 Admin 事件中心查询与手动重试](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.2-admin-event-console.md) | `NORMAL` | core / admin | 无 | 查事件状态/报错堆栈、单条与批量手动重投（强制幂等） | `⬜ 待开工` |
+| [S6.3 首批经营与单包损益统计宽表](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.3-reporting-wide-tables.md) | `NORMAL` | core / admin | `0014`: `rpt_site_daily_stats`, `rpt_pack_pnl_daily`, `rpt_order_wide` | 消费事件幂等写宽表，财务总览单表秒查 | `⬜ 待开工` |
+| **[S7 总览](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/README.md)** | — | core / web / admin | `0015+` | 首充/周签/卡券/兑换码/邀请/FAQ 与账号安全 | `⬜ 待开工` |
+| [S7.1 首充、周签、运费券/加赠券与兑换码](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.1-vouchers-and-checkin.md) | `HIGH` | core / web / admin | `0015`: `mkt_weekly_*`, `mkt_user_vouchers`, `mkt_redeem_*` | 含部分缺货“最后卡箱消失退原券/过期补 7 天”闭环 | `⬜ 待开工` |
+| [S7.2 C2C 邀请与四语 FAQ](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.2-referral-and-faq.md) | `NORMAL` | core / web / admin | `0016`: `mkt_referral_*`, `mkt_cms_faqs` | 注册期绑码、月限额防刷、首页与藏品库同源四语 FAQ | `⬜ 待开工` |
+| [S7.3 个人资料、头像与双步换邮](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.3-profile-and-account-security.md) | `NORMAL` | core / web / admin | 无 | 昵称校验与风控屏蔽、像素头像、在途折现锁定换邮 | `⬜ 待开工` |
+
+### Phase 3 · 真实第三方接入与生产硬化
+| 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
+|---|---|---|---|---|---|
+| **[S8 总览](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/README.md)** | — | hub / core | 按需 | 五源夜间抓价 + 策略 A 切版 + 内存脱敏图床 | `⬜ 待开工` |
+| [S8.1 五源夜间采集接入](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) | `NORMAL` | hub / core | 按需 | Yuyu-tei / SNKRDUNK / Renaiss / PriceCharting / Collectr | `⬜ 待开工` |
+| [S8.2 策略 A 自动切版与 `libvips` 内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) | `HIGH` | hub / core | 无 | 暴跌停抽、暴涨对称防护、证书/条码内存遮蔽 | `⬜ 待开工` |
+| **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
+| [S9.1 真邮件 OTP、泰国官方零资金充值与代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core | 无 | 替换 Mock OTP 与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
+| [S9.2 真 YubiKey 双签与 5-Zone 生产硬化部署](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) | `HIGH` | 全部 5 仓 | 无 | 关闭 Dev 开关、拆出 Zone 4 物流节点、气隙防火墙与压测 | `⬜ 待开工` |
+
+---
+
+## 二、按功能 / 数据表快速反查表（改小功能只开对应 1 份文档）
+
+| 你要改什么业务 / 表 | 直接打开这 1 份小切片 |
+|---|---|
+| 防死锁锁序 / 5.5% 地板 / Cover 110% | [00-top0-invariants.md](00-top0-invariants.md) |
+| 管理员账号/菜单权限 / 站点开关 / 汇率（`sys_*`, `cnf_sites/policies/fx`） | [S1.1](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md) |
+| 玩家 Mock OTP 登录 / 会话（`bd_users`, `bd_user_identities`） | [S1.2](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) |
+| 钱包三桶 / 模拟充值入账 / 净充值水位（`br_wallet*`, `br_payment_attempts`） | [S1.3](workflow/phase-1-core-loop/S1-site-auth-topup/S1.3-wallet-and-mock-topup.md) |
+| 玩家端 4 语菜单 / 收银台前端 | [S1.4](workflow/phase-1-core-loop/S1-site-auth-topup/S1.4-web-shell-i18n-and-cashier.md) |
+| 评级卡外壳 / 脱敏标牌 / `AUTO_SLAB` 与 `DIRECT_PHOTO`（共享渲染包） | [S2.0a](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0a-shared-render-kit-slab.md) |
+| 卡包静态 200 套模板清单 / 前景卡叠加 / WebGL 开箱容器扩展 | [S2.0b](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0b-shared-render-kit-pack-webgl.md) |
+| IP 字典 / 正背图 / 统一 `bd_skus` 筛选与核价 | [S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md) |
+| 仓库 / 库位 / 现货入库 / 评级证号 / 先挂配额（`br_inv_*`） | [S2.2](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.2-warehouse-and-intake.md) |
+| 卡包概率配置 / `1e8` 票表 / 上架国家（`bd_packs`, `bd_pack_site_listings`） | [S2.3](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.3-pack-studio-and-publish.md) |
+| 卡包/商品下架停售、修改再重上 | [S2.4](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.4-pack-unpublish-relist.md) |
+| 抽包扣款 / 公平算奖 / 藏品入库（`br_pack_draw_orders`, `br_vault_items`） | [S3.1](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md) |
+| 首页大厅 / 5 步开包动画 / 离线验真 | [S3.2](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) |
+| 藏品库 / 一键 93% 卖回 / 订单 5 页签列表 | [S3.3](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.3-vault-sellback-and-orders.md) |
+| 收款方式绑定 / 折现拆单报价（`bd_user_payout_accounts`） | [S4.1](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md) |
+| 折现下单 / 24h 计数 / 审批与模拟双签（`br_buyback_orders*`, `br_payout_*`） | [S4.2](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.2-cashout-order-and-approval.md) |
+| Mock 代付 / 失败改收款 / 未知查单 | [S4.3](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.3-mock-payout-and-reconcile.md) |
+| 邮编区间运区费率 / 加密地址簿（`cnf_shipping_zones`, `bd_user_addresses`） | [S5.1](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.1-shipping-zones-and-addresses.md) |
+| 邮费计算公式（方案 B 格数+按件、Luka 最大余数法逐卡分摊、退差重算） | [S5.2](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.2-shipping-fee-calculator.md) |
+| 藏品发货下单 / 0 元免付 / Mock 运费支付（`br_shipment_parcels*`） | [S5.3](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.3-parcel-checkout-and-mock-pay.md) |
+| 待买清单 / Mock `:8444` 盲发核销 / 缺货赔付执行（`br_procurement_tasks`） | [S5.4](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.4-procurement-blind3pl-shortage.md) |
+| 异步事件重试 Worker / Admin 事件中心 / `rpt_*` 统计宽表 | [S6.1](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md) · [S6.2](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.2-admin-event-console.md) · [S6.3](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.3-reporting-wide-tables.md) |

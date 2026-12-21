@@ -1,0 +1,5 @@
+{
+  "app.title": "Luckplay",
+  "app.bootstrap": "基礎骨架已就緒，核心業務模組將在 Phase 1 逐步接入。",
+  "status.health": "核心服務健康狀態"
+}

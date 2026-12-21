@@ -1,0 +1,27 @@
+# Luckplay 工作区总指引（`AGENTS.md`）
+
+本工作区包含 5 个模块：`luckplay-ops`、`luckplay-core-server`、`luckplay-external-hub`、`luckplay-web`、`luckplay-admin`。
+
+## 一、开场自动唤醒协议（当用户说「我要开发 luckplay」/「继续开发」时）
+收到用户开启开发指令后，**第一步自动读取以下文件**（无需用户手动指定）：
+1. `luckplay-ops/docs/PROGRESS.md`（当前进度断点与上次停下位置）
+2. `luckplay-ops/docs/INDEX.md`（各 Phase 完成度与下一片路径）
+3. 当前待进行（或上次中断）的 L2 小切片文档
+4. 关联红线：`luckplay-ops/docs/00-top0-invariants.md`
+
+随后**禁止直接闷头写代码**，先向用户输出结构化「开工对齐简报」：
+1. **当前进度**：已完成统计、上次停下的断点、当前所处 **Phase**
+2. **本次目标**：要进行的 **大分片** 与 **小分片**（含 `Risk: HIGH | NORMAL` 级别）
+3. **本片功能清单**：做什么、不做什么、关键接口与改动目录（Scope）
+4. **表结构与 DDL 草案**：若本片涉及建表/改表，列出每张表的用途、表间关系简短解释与可直接执行的 MySQL 8 DDL 草案（无建表则标明「本片无新增表」）
+5. **询问确认**：等待用户确认或微调后再落盘 DDL SQL 与编写业务代码。
+
+## 二、开发与收尾铁律（详见 `luckplay-ops/AGENTS.md`）
+- **DDL 双交付与审计公共字段**：凡涉及建表的小切片，同步在小切片文档第 2 节补全表结构/关系解释，并在 `luckplay-core-server/migrations/000X_*.{up,down}.sql` 落盘可执行 DDL；所有关键业务与基础表统一必带 `is_delete`（`0` 正常 / `1` 删除）、`create_by`、`update_by`、`created_at`、`updated_at`（见 `02-schema-and-i18n-blueprint.md` §1.5）。
+- **小切片只增不重排**：补漏功能直接在对应大切片目录下顺延追加（如 `S2.5`），不改后续编号。
+- **Mango-Lite 分级验收**：`Risk: HIGH` 必须跑迁移往返 + 核心单测 + 1 次独立只读 Reviewer 对照 `00-top0-invariants.md` 审计 Diff。
+- **收尾强制 3 处同步打标**：完成或中途暂停时，必须同步更新「小切片 `Status`」「`luckplay-ops/docs/INDEX.md` 状态与计数」「`luckplay-ops/docs/PROGRESS.md` 当前断点与流水」。
+
+## 三、数据库环境隔离铁律（local / dev / prod）
+- **当前阶段仅允许操作 `local` 本地数据库**（如本地 MySQL 或 Docker Compose MySQL）；
+- 严禁未经负责人显式授权连接或写入 `dev`；**严禁 Agent 直接对 `prod` 生产库执行任何写/删/DDL 操作**。

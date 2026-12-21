@@ -1,0 +1,18 @@
+# Luckplay MySQL 8 Mandatory Configuration Snippet (Windows local & Linux server native)
+# Include under [mysqld] in my.cnf (Linux: /etc/mysql/mysql.conf.d/99-luckplay.cnf) or my.ini (Windows).
+
+[mysqld]
+# Invariant: all database storage & clocks MUST run strictly in UTC+0
+default-time-zone = '+00:00'
+
+# UTF-8 full support (multilingual TH/EN/ZH-Hans/ZH-Hant & emoji-safe)
+character-set-server = utf8mb4
+collation-server = utf8mb4_0900_ai_ci
+
+# Strict SQL mode to prevent silent truncation / zero dates in ledger tables
+sql_mode = STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+
+# Ledger durability & InnoDB deadlock diagnostics
+innodb_flush_log_at_trx_commit = 1
+transaction_isolation = REPEATABLE-READ
+innodb_lock_wait_timeout = 10

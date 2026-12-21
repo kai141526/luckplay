@@ -1,0 +1,109 @@
+name: luckplay-local-5zone
+
+services:
+  # Zone 2: Air-gapped Core Database (forced UTC+0)
+  mysql:
+    image: mysql:8.4
+    container_name: luckplay-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-luckplay_root_pass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-luckplay_local}
+      MYSQL_USER: ${MYSQL_USER:-luckplay}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-luckplay_local_pass}
+      TZ: UTC
+    command:
+      - --default-time-zone=+00:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --sql-mode=STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - luckplay_mysql_data:/var/lib/mysql
+    networks:
+      - zone2_core
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Zone 2: RAM-only Redis 7 (RDB and AOF strictly disabled)
+  redis:
+    image: redis:7-alpine
+    container_name: luckplay-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks:
+      - zone2_core
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Zone 3: NATS JetStream buffer for Pull-Only external callbacks
+  nats:
+    image: nats:2.10-alpine
+    container_name: luckplay-nats
+    restart: unless-stopped
+    command:
+      - -js
+      - -m
+      - "8222"
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    networks:
+      - zone3_bridge
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Zone 1: Edge Nginx + njs (strips forged headers, hard-injects X-Site-Country & dual-window IP hashes)
+  nginx-edge:
+    image: nginx:1.27-alpine
+    container_name: luckplay-edge-nginx
+    restart: unless-stopped
+    environment:
+      RISK_IP_SECRET_CURR: ${RISK_IP_SECRET_CURR:-local-dev-risk-ip-secret-curr-change-me}
+      RISK_IP_SECRET_PREV: ${RISK_IP_SECRET_PREV:-local-dev-risk-ip-secret-prev-change-me}
+    ports:
+      - "127.0.0.1:${EDGE_HTTP_PORT:-8088}:80"
+    volumes:
+      - ../edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../edge/snippets:/etc/nginx/snippets:ro
+      - ../edge/njs:/etc/nginx/njs:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - zone1_edge
+
+networks:
+  zone1_edge:
+    driver: bridge
+  # Air-gapped Zone 2 internal network (no direct outbound internet)
+  zone2_core:
+    driver: bridge
+    internal: true
+  # Zone 3 Pull-Only bridge between core-server and external-hub
+  zone3_bridge:
+    driver: bridge
+    internal: true
+
+volumes:
+  luckplay_mysql_data:

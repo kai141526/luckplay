@@ -1,0 +1,28 @@
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+bin/
+coverage/
+*.out
+*.exe
+*.dll
+*.test
+*.log
+
+# Local environment & secrets (never commit real credentials)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.pfx
+*.p12

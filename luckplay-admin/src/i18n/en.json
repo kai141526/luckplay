@@ -1,0 +1,4 @@
+{
+  "admin.title": "Luckplay Admin Console (Zone 5)",
+  "admin.bootstrap": "Admin skeleton ready. Connects exclusively via internal :9443 listener."
+}
