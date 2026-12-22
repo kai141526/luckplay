@@ -1,4 +1,12 @@
 {
   "admin.title": "Luckplay Admin Console (Zone 5)",
-  "admin.bootstrap": "Admin skeleton ready. Connects exclusively via internal :9443 listener."
+  "admin.bootstrap": "Connected exclusively via internal :9443 listener with RBAC & site-scope isolation.",
+  "nav.collapse": "Collapse sidebar",
+  "nav.expand": "Expand sidebar",
+  "nav.logout": "Sign out",
+  "top.siteScope": "Active Site Scope",
+  "top.noSite": "No authorized sites",
+  "status.enabled": "Live",
+  "status.disabled": "Disabled",
+  "status.verifying": "Verifying Zone 5 admin session..."
 }

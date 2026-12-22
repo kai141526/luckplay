@@ -10,6 +10,7 @@
 2. [S1.2 玩家 Mock OTP 注册登录与会话](S1.2-mock-otp-auth.md)（`NORMAL` · 迁移 `0002`）
 3. [S1.3 三桶钱包、水位线与 Mock 充值入账](S1.3-wallet-and-mock-topup.md)（`HIGH` · 迁移 `0003`）
 4. [S1.4 Web 消费端壳、4 语切换与登录/充值联调](S1.4-web-shell-i18n-and-cashier.md)（`NORMAL`）
+5. [S1.5 Admin Luka 风格侧边栏壳与公共配置菜单升级](S1.5-admin-luka-shell-and-config-menus.md)（`NORMAL`）
 
 ## 大切片串联验收（`luckplay-ops/scripts/verify-s1.*`）
 1. Admin 登录 → 启用 `TH` 站点 → 配置充值策略与双边汇率（`THB per 1 USDT`）→ 注资站点测试储备；

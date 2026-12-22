@@ -9,6 +9,7 @@
 1. [S3.1 原子抽包引擎、公平算奖与藏品入库](S3.1-draw-engine-and-fairness.md)（`HIGH` · 迁移 `0007`）
 2. [S3.2 Web 大厅、奖池、5 步开包动画与验真](S3.2-web-lobby-and-5step-reveal.md)（`NORMAL`）
 3. [S3.3 藏品库、一键 93% 卖回与订单 5 页签外壳](S3.3-vault-sellback-and-orders.md)（`HIGH`）
+4. [S3.4 首页轮播、24 小时神卡榜与实时开卡动态](S3.4-home-banners-top24h-and-live-feed.md)（`NORMAL` · 迁移 `0007b`）
 
 ## 大切片串联验收（`luckplay-ops/scripts/verify-s3.*`）
 1. 玩家充值后在 Web 大厅选包 → 查奖池与概率 → 抽 1x 与 3x 连抽 → 观看 5 步开包动画并核对离线验真 `pool_hash`；

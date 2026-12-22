@@ -8,9 +8,9 @@
 ## 当前进度断点（一秒捡起）
 
 - **当前进行中**：`无` → **下一片待启动**：[S2.0a 双端共享渲染包底座与评级卡外壳域](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0a-shared-render-kit-slab.md)
-- **最近已完成**：`S1.4 Web 消费端壳、4 语切换与登录/充值联调（S1 大切片 4/4 全闭环通过）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **最近已完成**：`S1.5 Admin Luka 风格侧边栏壳与公共配置菜单升级（S1 大切片 5/5 全部收官）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 4/19` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `6/31`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 5/21` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `7/33`）
 
 ---
 
@@ -28,11 +28,12 @@
 ### Phase 1 · 无第三方核心业务主链路（优先启动）
 | 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
 |---|---|---|---|---|---|
-| **[S1 总览](workflow/phase-1-core-loop/S1-site-auth-topup/README.md)** | — | 全部 4 业务仓 | `0001`~`0003` | 多国站点配置 + Mock OTP 登录 + 模拟充值入账 | `✅ 已完成` |
+| **[S1 总览](workflow/phase-1-core-loop/S1-site-auth-topup/README.md)** | — | 全部 4 业务仓 | `0001`~`0003` | 多国站点配置 + Mock OTP 登录 + 模拟充值入账 + Admin Luka 壳 | `✅ 已完成` |
 | [S1.1 后台 RBAC 与多国站点/策略/汇率配置](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md) | `HIGH` | core / admin | `0001`: `sys_*`, `cnf_sites/policies/fx` | 管理员权限、站点配置、策略版本（未配即关）、手动双边汇率 | `✅ 已完成` |
 | [S1.2 玩家 Mock OTP 注册登录与双端会话](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) | `NORMAL` | core / hub | `0002`: `bd_users`, `bd_user_identities`, `bd_user_sessions`, `bd_user_verification_claims` | 零 PII 注册、Mock OTP、7d 滑动/30d 绝对 Opaque Token 与 `session_sign_key` | `✅ 已完成` |
 | [S1.3 三桶钱包、水位线与 Mock 充值入账](workflow/phase-1-core-loop/S1-site-auth-topup/S1.3-wallet-and-mock-topup.md) | `HIGH` | core / hub | `0003`: `br_wallet*`, `br_user_rail_net*`, `br_payment_attempts`, `br_treasury*`, `br_outbox_events` | Mock Cashier 回调 → NATS → Zone 2 Pull 入账与 Cover 守恒 | `✅ 已完成` |
 | [S1.4 Web 消费端壳、4 语切换与登录/充值联调](workflow/phase-1-core-loop/S1-site-auth-topup/S1.4-web-shell-i18n-and-cashier.md) | `NORMAL` | web | 无 | 游客态、泰/英/简/繁静态包、Mock OTP 弹窗与模拟收银台对接 | `✅ 已完成` |
+| [S1.5 Admin Luka 风格侧边栏壳与公共配置菜单升级](workflow/phase-1-core-loop/S1-site-auth-topup/S1.5-admin-luka-shell-and-config-menus.md) | `NORMAL` | admin | 无 | 移植 `luka-admin.css` 左侧分组侧边栏、单行顶栏与「站点与公共配置」4 子页 | `✅ 已完成` |
 | **[S2 总览](workflow/phase-1-core-loop/S2-catalog-inventory-packs/README.md)** | — | ops / core / web / admin | `0004`~`0006` | 共享渲染包 + 统一建品 + 主仓入库 + 概率组包与上下架 | `⬜ 待开工` |
 | [S2.0a 双端共享渲染包底座与评级卡外壳域](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0a-shared-render-kit-slab.md) | `NORMAL` | ops / web / admin | 无 | `@luckplay/render-kit/slab`：6 家评级壳 + SVG 脱敏标牌 + `AUTO_SLAB`/`DIRECT_PHOTO` | `⬜ 待开工` |
 | [S2.0b 双端共享卡包静态模板库与 WebGL 容器域](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0b-shared-render-kit-pack-webgl.md) | `NORMAL` | ops / web / admin | 无 | `@luckplay/render-kit/pack` & `containers`：200 套静态清单 + 叠层合成 + `FOIL_POUCH` WebGL | `⬜ 待开工` |
@@ -44,6 +45,7 @@
 | [S3.1 原子抽包引擎、公平算奖与藏品入库](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md) | `HIGH` | core | `0007`: `br_pack_draw_orders`, `br_vault_items` | 锁序扣款、Cover/库存/配额预占、1e8 算奖、快照入库与 Outbox 埋点 | `⬜ 待开工` |
 | [S3.2 Web 大厅、奖池、5 步开包动画与验真](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) | `NORMAL` | web | 无 | IP/类型筛选大厅、奖池概率、WebGL2 5 步开包动画、Provably Fair 验真 | `⬜ 待开工` |
 | [S3.3 藏品库、一键 93% 卖回与订单 5 页签外壳](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.3-vault-sellback-and-orders.md) | `HIGH` | core / web | 无 | 藏品库单/批量卖回回原桶与释库、单表游标订单记录 | `⬜ 待开工` |
+| [S3.4 首页轮播、24 小时神卡榜与实时开卡动态](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.4-home-banners-top24h-and-live-feed.md) | `NORMAL` | core / web / admin | `0007b`: `br_public_pull_feed`, `mkt_cms_banners` | 独立脱敏开奖流表 + Redis 短缓存、首页轮播 CMS 与 3 列玩法引导（零扫资产表） | `⬜ 待开工` |
 | **[S4 总览](workflow/phase-1-core-loop/S4-cashout-and-risk/README.md)** | — | 全部 4 业务仓 | `0008`~`0009` | 折现拆单 + 风控审核 + Mock 代付 | `⬜ 待开工` |
 | [S4.1 收款账户绑定与原路退本瀑布报价](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md) | `HIGH` | core / web | `0008`: `bd_user_payout_accounts` | 银行/电子钱包/USDT 绑定、1~2 leg 瀑布拆单与双通道计费试算 | `⬜ 待开工` |
 | [S4.2 折现下单、24h 计数与模拟双签审批](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.2-cashout-order-and-approval.md) | `HIGH` | core / web / admin | `0009`: `br_buyback_orders*`, `br_payout_*` | 不可逆状态机、24h 双独立锁、风控抽屉与 Dev 双人审批 | `⬜ 待开工` |
@@ -87,6 +89,7 @@
 | 玩家 Mock OTP 登录 / 会话（`bd_users`, `bd_user_identities`） | [S1.2](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) |
 | 钱包三桶 / 模拟充值入账 / 净充值水位（`br_wallet*`, `br_payment_attempts`） | [S1.3](workflow/phase-1-core-loop/S1-site-auth-topup/S1.3-wallet-and-mock-topup.md) |
 | 玩家端 4 语菜单 / 收银台前端 | [S1.4](workflow/phase-1-core-loop/S1-site-auth-topup/S1.4-web-shell-i18n-and-cashier.md) |
+| Admin Luka 风格侧边栏壳 / 站点与公共配置菜单 / 储备注资 | [S1.5](workflow/phase-1-core-loop/S1-site-auth-topup/S1.5-admin-luka-shell-and-config-menus.md) |
 | 评级卡外壳 / 脱敏标牌 / `AUTO_SLAB` 与 `DIRECT_PHOTO`（共享渲染包） | [S2.0a](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0a-shared-render-kit-slab.md) |
 | 卡包静态 200 套模板清单 / 前景卡叠加 / WebGL 开箱容器扩展 | [S2.0b](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0b-shared-render-kit-pack-webgl.md) |
 | IP 字典 / 正背图 / 统一 `bd_skus` 筛选与核价 | [S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md) |
@@ -96,6 +99,7 @@
 | 抽包扣款 / 公平算奖 / 藏品入库（`br_pack_draw_orders`, `br_vault_items`） | [S3.1](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md) |
 | 首页大厅 / 5 步开包动画 / 离线验真 | [S3.2](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) |
 | 藏品库 / 一键 93% 卖回 / 订单 5 页签列表 | [S3.3](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.3-vault-sellback-and-orders.md) |
+| 首页轮播图 / 24h 神卡榜 / 实时开卡动态（`br_public_pull_feed`, `mkt_cms_banners`） | [S3.4](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.4-home-banners-top24h-and-live-feed.md) |
 | 收款方式绑定 / 折现拆单报价（`bd_user_payout_accounts`） | [S4.1](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md) |
 | 折现下单 / 24h 计数 / 审批与模拟双签（`br_buyback_orders*`, `br_payout_*`） | [S4.2](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.2-cashout-order-and-approval.md) |
 | Mock 代付 / 失败改收款 / 未知查单 | [S4.3](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.3-mock-payout-and-reconcile.md) |

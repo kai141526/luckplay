@@ -1,13 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { adminFetch, type MenuItem, type Operator } from '../../app/api';
+import { adminFetch, type AuthSessionData } from '../../app/api';
 
-interface LoginResponse {
-  operator: Operator;
-  perms: string[];
-  menus: MenuItem[];
-}
-
-export function LoginPage({ onLoggedIn }: { onLoggedIn: (res: LoginResponse) => void }) {
+export function LoginPage({ onLoggedIn }: { onLoggedIn: (res: AuthSessionData) => void }) {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -18,36 +12,61 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: (res: LoginResponse) => 
     setError('');
     setLoading(true);
     try {
-      const data = await adminFetch<LoginResponse>('/api/v1/admin/auth/login', {
+      const data = await adminFetch<AuthSessionData>('/api/v1/admin/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       });
       onLoggedIn(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      setError(err instanceof Error ? err.message : '登录失败，请检查账号密码');
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div style={{ maxWidth: 380, margin: '80px auto', padding: 24, border: '1px solid #e2e8f0', borderRadius: 12 }}>
-      <h2 style={{ marginTop: 0 }}>Luckplay Admin · Zone 5 (:9443)</h2>
-      <p style={{ color: '#64748b', fontSize: 13 }}>有状态 Opaque Session（HttpOnly Cookie · 3h 空闲 / 12h 绝对上限）</p>
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span>用户名</span>
-          <input value={username} onChange={(e) => setUsername(e.target.value)} required style={{ padding: 8 }} />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span>密码</span>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required style={{ padding: 8 }} />
-        </label>
-        {error && <div style={{ color: '#dc2626', fontSize: 13 }}>{error}</div>}
-        <button type="submit" disabled={loading} style={{ padding: '10px 16px', cursor: 'pointer' }}>
-          {loading ? '登录中...' : '登录管理台'}
-        </button>
-      </form>
+    <div className="luka-login-page">
+      <div className="luka-login-card">
+        <div className="luka-login-brand">
+          <img src="/assets/brands/luckplay-symbol-cobalt.svg" alt="Luckplay" />
+          <div>
+            <h1 className="luka-login-title">Luckplay Admin</h1>
+            <span className="luka-brand-tag">Zone 5 · Internal :9443</span>
+          </div>
+        </div>
+        <p className="luka-login-sub">
+          有状态 Opaque Session（HttpOnly Cookie · 3h 空闲 / 12h 绝对上限），所有操作均受 RBAC 与授权站点范围隔离。
+        </p>
+
+        {error && <div className="luka-toast is-err">{error}</div>}
+
+        <form onSubmit={handleSubmit} className="luka-form-grid">
+          <label>
+            <span>操作员账号</span>
+            <input
+              className="luka-input"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              required
+            />
+          </label>
+          <label>
+            <span>密码</span>
+            <input
+              className="luka-input"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+          </label>
+          <button type="submit" className="luka-btn primary" disabled={loading} style={{ width: '100%', marginTop: 4 }}>
+            {loading ? '正在验证会话...' : '登录运营管理台'}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

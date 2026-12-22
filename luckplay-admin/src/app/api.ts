@@ -64,6 +64,19 @@ export interface MenuItem {
   sort_order: number;
 }
 
+export interface AuthSessionData {
+  operator: Operator;
+  perms: string[];
+  menus: MenuItem[];
+}
+
+export function hasPerm(operator: Operator | null, perms: string[], permCode?: string): boolean {
+  if (!operator) return false;
+  if (!permCode) return true;
+  if (operator.is_super_admin) return true;
+  return perms.includes(permCode);
+}
+
 export interface Site {
   site_code: string;
   site_name_i18n: Record<string, string>;
@@ -124,4 +137,11 @@ export interface ApprovalRecord {
   status: string;
   expires_at: string;
   consumed_at?: string;
+}
+
+export interface TreasurySeedResponse {
+  site_code: string;
+  site_reserve_micro_usd: number;
+  rail: 'FIAT' | 'CRYPTO_USDT';
+  rail_reserve_micro_usd: number;
 }

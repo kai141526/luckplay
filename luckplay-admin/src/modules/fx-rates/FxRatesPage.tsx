@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { adminFetch, type ApprovalRecord, type FxRateVersion } from '../../app/api';
+import { adminFetch, hasPerm, type ApprovalRecord, type FxRateVersion, type Operator } from '../../app/api';
 
 interface FxListResponse {
   active_version: number;
@@ -14,7 +14,16 @@ interface PublishFxReceipt {
   rate: FxRateVersion;
 }
 
-export function FxRatesPage({ activeSite }: { activeSite: string }) {
+interface FxRatesPageProps {
+  operator: Operator;
+  perms: string[];
+  activeSite: string;
+}
+
+export function FxRatesPage({ operator, perms, activeSite }: FxRatesPageProps) {
+  const canWriteFx = hasPerm(operator, perms, 'fx:rate:write');
+  const canConfirmApproval = hasPerm(operator, perms, 'approval:cosign:write');
+
   const [fxData, setFxData] = useState<FxListResponse | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [buyMicro, setBuyMicro] = useState('');
@@ -23,8 +32,9 @@ export function FxRatesPage({ activeSite }: { activeSite: string }) {
   const [trc20Fee, setTrc20Fee] = useState('0');
   const [bep20Fee, setBep20Fee] = useState('0');
   const [approvalId, setApprovalId] = useState('');
-  const [msg, setMsg] = useState('');
+  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   async function fetchSiteFx(site: string, isCancelled?: () => boolean) {
     setLoading(true);
@@ -45,9 +55,10 @@ export function FxRatesPage({ activeSite }: { activeSite: string }) {
         setTrc20Fee('0');
         setBep20Fee('0');
       }
-    } catch {
+    } catch (err) {
       if (!isCancelled?.()) {
         setFxData(null);
+        setToast({ kind: 'err', text: `读取汇率失败：${err instanceof Error ? err.message : String(err)}` });
       }
     } finally {
       if (!isCancelled?.()) setLoading(false);
@@ -76,7 +87,7 @@ export function FxRatesPage({ activeSite }: { activeSite: string }) {
     setTrc20Fee('0');
     setBep20Fee('0');
     setApprovalId('');
-    setMsg('');
+    setToast(null);
     if (!activeSite) return;
     void fetchSiteFx(activeSite, () => cancelled);
     return () => {
@@ -86,11 +97,13 @@ export function FxRatesPage({ activeSite }: { activeSite: string }) {
 
   async function publishRate(e: FormEvent) {
     e.preventDefault();
-    setMsg('');
+    if (!canWriteFx) return;
+    setToast(null);
     if (!fxData) {
-      setMsg('站点汇率数据尚未加载完成，请稍候重试');
+      setToast({ kind: 'err', text: '站点汇率数据尚未加载完成，请稍候重试' });
       return;
     }
+    setSubmitting(true);
     try {
       const receipt = await adminFetch<PublishFxReceipt>(`/api/v1/admin/sites/${activeSite}/fx-rates`, {
         method: 'POST',
@@ -104,76 +117,294 @@ export function FxRatesPage({ activeSite }: { activeSite: string }) {
           approval_id: approvalId.trim() || undefined,
         }),
       });
-      setMsg(
-        `发布成功：回执版本 v${receipt.submitted_version} / 当前生效 v${receipt.active_version}（ID: ${receipt.rate.id}）`,
-      );
+      setToast({
+        kind: 'ok',
+        text: `发布成功：回执版本 v${receipt.submitted_version} / 当前生效 v${receipt.active_version}（ID: ${receipt.rate.id}）`,
+      });
       setApprovalId('');
       await fetchSiteFx(activeSite);
     } catch (err) {
-      setMsg(`发布失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast({ kind: 'err', text: `发布失败：${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setSubmitting(false);
     }
   }
 
   async function confirmApproval(id: string) {
-    setMsg('');
+    if (!canConfirmApproval) return;
+    setToast(null);
     try {
       await adminFetch<ApprovalRecord>(`/api/v1/admin/approvals/${id}/confirm`, { method: 'POST' });
-      setMsg(`双签审批 ${id} 已复核通过`);
+      setToast({ kind: 'ok', text: `双签审批 ${id} 已复核通过，可填入审批 ID 执行高危发布` });
       await fetchSiteFx(activeSite);
     } catch (err) {
-      setMsg(`复核失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast({ kind: 'err', text: `复核失败：${err instanceof Error ? err.message : String(err)}` });
     }
   }
 
   if (!activeSite) {
-    return <div>请先在顶部选择站点。</div>;
+    return (
+      <div className="luka-card">
+        <div className="luka-empty">请先在顶部选择已授权站点。</div>
+      </div>
+    );
   }
 
+  const active = fxData?.active ?? null;
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-      <section style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 16 }}>
-        <h3 style={{ marginTop: 0 }}>不可变双边汇率发布（{activeSite} · 当前 v{fxData?.active_version ?? 0}）</h3>
-        <p style={{ fontSize: 12, color: '#64748b' }}>
-          单位：`1,000,000 = 1.000000` 本币/1 USD；约束 `sell &gt;= buy`；单次或 24h 累计调幅 &gt; 5% 须附异员双签审批 ID。
-        </p>
-        <form onSubmit={publishRate} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <label>买入汇率 (buy_rate_micro)：<input value={buyMicro} onChange={(e) => setBuyMicro(e.target.value)} required /></label>
-          <label>卖出汇率 (sell_rate_micro)：<input value={sellMicro} onChange={(e) => setSellMicro(e.target.value)} required /></label>
-          <label>本地法币代付费 (minor)：<input value={fiatFee} onChange={(e) => setFiatFee(e.target.value)} required /></label>
-          <label>TRC20 链费 (micro_usd)：<input value={trc20Fee} onChange={(e) => setTrc20Fee(e.target.value)} required /></label>
-          <label>BEP20 链费 (micro_usd)：<input value={bep20Fee} onChange={(e) => setBep20Fee(e.target.value)} required /></label>
-          <label>双签审批 ID（调幅 &gt; 5% 时填）：<input value={approvalId} onChange={(e) => setApprovalId(e.target.value)} placeholder="雪花审批ID字符串" /></label>
-          {msg && <div style={{ fontSize: 13, color: '#0369a1' }}>{msg}</div>}
-          <button type="submit" disabled={loading || !fxData}>
-            {loading ? '加载中...' : `发布新汇率版本（乐观锁 v${fxData?.active_version ?? 0}）`}
-          </button>
+    <div>
+      <div className="luka-page-head">
+        <div>
+          <h1>双边汇率与双签审批（{activeSite}）</h1>
+          <p>
+            不可变版本化汇率表（1,000,000 = 1.000000 本币 / 1 USD），硬约束 <code>sell &gt;= buy</code>；单次或 24h 累计调幅 &gt; 5% 强制异员双签。
+          </p>
+        </div>
+        <span className={`l-badge ${active ? 'green' : 'amber'}`}>
+          {loading ? '读取中...' : active ? `当前生效 v${fxData?.active_version}` : '尚未配置汇率'}
+        </span>
+      </div>
+
+      <div className="luka-kpi-3">
+        <div>
+          <div className="luka-kpi-label">生效版本 / 币种</div>
+          <div className="luka-kpi-val">
+            v{fxData?.active_version ?? 0} {active ? `· ${active.currency}` : ''}
+          </div>
+        </div>
+        <div>
+          <div className="luka-kpi-label">买入价 Buy Rate（充值折算）</div>
+          <div className="luka-kpi-val">
+            {active ? formatMicroRate(active.buy_rate_micro) : '—'}
+          </div>
+        </div>
+        <div>
+          <div className="luka-kpi-label">卖出价 Sell Rate（折现出金）</div>
+          <div className="luka-kpi-val">
+            {active ? formatMicroRate(active.sell_rate_micro) : '—'}
+          </div>
+        </div>
+      </div>
+
+      {toast && <div className={`luka-toast ${toast.kind === 'ok' ? 'is-ok' : 'is-err'}`}>{toast.text}</div>}
+
+      <section className="luka-card">
+        <div className="luka-card-head">
+          <h2 className="luka-card-title">发布不可变汇率新版本</h2>
+          {!canWriteFx && <span className="l-badge amber">只读权限（缺少 fx:rate:write）</span>}
+        </div>
+        <form onSubmit={publishRate} className="luka-form-grid luka-form-grid-3">
+          <label>
+            <span>买入汇率 (buy_rate_micro)</span>
+            <input
+              className="luka-input luka-mono"
+              value={buyMicro}
+              onChange={(e) => setBuyMicro(e.target.value)}
+              disabled={!canWriteFx}
+              placeholder="如 35000000"
+              required
+            />
+          </label>
+          <label>
+            <span>卖出汇率 (sell_rate_micro)</span>
+            <input
+              className="luka-input luka-mono"
+              value={sellMicro}
+              onChange={(e) => setSellMicro(e.target.value)}
+              disabled={!canWriteFx}
+              placeholder="如 35500000"
+              required
+            />
+          </label>
+          <label>
+            <span>法币代付费 (minor)</span>
+            <input
+              className="luka-input luka-mono"
+              value={fiatFee}
+              onChange={(e) => setFiatFee(e.target.value)}
+              disabled={!canWriteFx}
+              required
+            />
+          </label>
+          <label>
+            <span>TRC20 链费 (micro_usd)</span>
+            <input
+              className="luka-input luka-mono"
+              value={trc20Fee}
+              onChange={(e) => setTrc20Fee(e.target.value)}
+              disabled={!canWriteFx}
+              required
+            />
+          </label>
+          <label>
+            <span>BEP20 链费 (micro_usd)</span>
+            <input
+              className="luka-input luka-mono"
+              value={bep20Fee}
+              onChange={(e) => setBep20Fee(e.target.value)}
+              disabled={!canWriteFx}
+              required
+            />
+          </label>
+          <label>
+            <span>双签审批 ID（调幅 &gt; 5% 时填）</span>
+            <input
+              className="luka-input luka-mono"
+              value={approvalId}
+              onChange={(e) => setApprovalId(e.target.value)}
+              disabled={!canWriteFx}
+              placeholder="雪花审批 ID 字符串"
+            />
+          </label>
+          {canWriteFx && (
+            <div className="luka-span-full">
+              <button type="submit" className="luka-btn primary" disabled={loading || submitting || !fxData}>
+                {submitting
+                  ? '发布中...'
+                  : `发布新汇率版本（乐观锁 v${fxData?.active_version ?? 0}）`}
+              </button>
+            </div>
+          )}
         </form>
       </section>
 
-      <section style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 16 }}>
-        <h3 style={{ marginTop: 0 }}>汇率不可变历史 &amp; Dev 双签列表</h3>
-        <h4>最近汇率版本</h4>
-        <ul style={{ paddingLeft: 18, fontSize: 13 }}>
-          {(fxData?.history ?? []).map((item) => (
-            <li key={item.id}>
-              v{item.version}：buy={item.buy_rate_micro} / sell={item.sell_rate_micro} ({item.currency}) · {item.create_by}
-            </li>
-          ))}
-        </ul>
-        <h4>站点双签记录（`sys_maker_checker_approvals`）</h4>
-        <ul style={{ paddingLeft: 18, fontSize: 13 }}>
-          {approvals.map((a) => (
-            <li key={a.id} style={{ marginBottom: 6 }}>
-              [{a.status}] {a.approval_no} ({a.action_type} / {a.target_order_id})
-              {a.status === 'PENDING_CHECKER' && (
-                <button type="button" onClick={() => confirmApproval(a.id)} style={{ marginLeft: 8 }}>
-                  异员复核确认
-                </button>
+      <section className="luka-card">
+        <div className="luka-card-head">
+          <h2 className="luka-card-title">汇率不可变历史（{fxData?.history?.length ?? 0}）</h2>
+        </div>
+        <div className="luka-table-wrap">
+          <table className="luka-table">
+            <thead>
+              <tr>
+                <th>版本</th>
+                <th>币种</th>
+                <th>买入 (Buy)</th>
+                <th>卖出 (Sell)</th>
+                <th>法币代付费</th>
+                <th>TRC20 / BEP20 链费</th>
+                <th>发布人</th>
+                <th>生效时间 (UTC)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(fxData?.history ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="luka-empty">
+                    暂无汇率历史记录。
+                  </td>
+                </tr>
+              ) : (
+                (fxData?.history ?? []).map((item) => (
+                  <tr key={item.id}>
+                    <td className="luka-num-nowrap">
+                      <strong>v{item.version}</strong>
+                    </td>
+                    <td>{item.currency}</td>
+                    <td className="luka-num-nowrap luka-mono">{formatMicroRate(item.buy_rate_micro)}</td>
+                    <td className="luka-num-nowrap luka-mono">{formatMicroRate(item.sell_rate_micro)}</td>
+                    <td className="luka-num-nowrap luka-mono">{item.fiat_payout_fee_minor}</td>
+                    <td className="luka-num-nowrap luka-mono">
+                      {item.usdt_trc20_fee_micro_usd} / {item.usdt_bep20_fee_micro_usd}
+                    </td>
+                    <td>{item.create_by}</td>
+                    <td className="luka-num-nowrap">{item.effective_at}</td>
+                  </tr>
+                ))
               )}
-            </li>
-          ))}
-        </ul>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="luka-card">
+        <div className="luka-card-head">
+          <h2 className="luka-card-title">站点异员双签记录（<code>sys_maker_checker_approvals</code> · {approvals.length}）</h2>
+        </div>
+        <div className="luka-table-wrap">
+          <table className="luka-table">
+            <thead>
+              <tr>
+                <th>审批单号 / ID</th>
+                <th>动作类型</th>
+                <th>目标单号</th>
+                <th>模式</th>
+                <th>发起人 / 复核人</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {approvals.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="luka-empty">
+                    当前站点暂无双签审批单。
+                  </td>
+                </tr>
+              ) : (
+                approvals.map((a) => {
+                  const isSelfMaker = a.maker_operator_id === operator.id;
+                  return (
+                    <tr key={a.id}>
+                      <td>
+                        <div className="luka-mono" style={{ fontSize: 12, fontWeight: 700 }}>
+                          {a.approval_no}
+                        </div>
+                        <div className="luka-field-hint luka-mono">ID: {a.id}</div>
+                      </td>
+                      <td>
+                        <span className="l-badge blue">{a.action_type}</span>
+                      </td>
+                      <td className="luka-mono">{a.target_order_id}</td>
+                      <td>{a.auth_mode}</td>
+                      <td className="luka-num-nowrap">
+                        op:{a.maker_operator_id}
+                        {a.checker_operator_id ? ` → op:${a.checker_operator_id}` : ''}
+                      </td>
+                      <td>
+                        <span
+                          className={`l-badge ${
+                            a.status === 'APPROVED' || a.status === 'CONSUMED'
+                              ? 'green'
+                              : a.status === 'PENDING_CHECKER'
+                                ? 'amber'
+                                : 'gray'
+                          }`}
+                        >
+                          {a.status}
+                        </span>
+                      </td>
+                      <td>
+                        {a.status === 'PENDING_CHECKER' && canConfirmApproval ? (
+                          isSelfMaker ? (
+                            <span className="luka-field-hint">需异员复核</span>
+                          ) : (
+                            <button type="button" className="luka-btn primary sm" onClick={() => confirmApproval(a.id)}>
+                              异员复核确认
+                            </button>
+                          )
+                        ) : a.status === 'APPROVED' && canWriteFx ? (
+                          <button type="button" className="luka-btn sm" onClick={() => setApprovalId(a.id)}>
+                            填入审批 ID
+                          </button>
+                        ) : (
+                          <span className="luka-field-hint">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
+}
+
+function formatMicroRate(micro: number): string {
+  const whole = Math.floor(micro / 1_000_000);
+  const frac = String(Math.abs(micro % 1_000_000)).padStart(6, '0').replace(/0+$/, '');
+  return frac ? `${whole}.${frac}` : `${whole}.00`;
 }

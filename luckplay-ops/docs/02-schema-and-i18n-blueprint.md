@@ -127,6 +127,7 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 | `0005` | `S2.2` | `bd_warehouses`, `bd_warehouse_bins`, `cnf_site_warehouses`, `br_inv_supply_ledger`, `br_inv_sku_supply_state`, `br_inv_futures_quota_ledger`, `br_inv_stock_lots` |
 | `0006` | `S2.3` | `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions`, `bd_pool_version_items` |
 | `0007` | `S3.1` | `br_pack_draw_orders`, `br_vault_items` |
+| `0007b` | `S3.4` | `br_public_pull_feed`, `mkt_cms_banners` |
 | `0008` | `S4.1` | `bd_user_payout_accounts` |
 | `0009` | `S4.2` | `br_buyback_orders`, `br_buyback_order_items`, `br_payout_legs`, `br_payout_attempts`, `br_payout_velocity_locks`, `br_payout_velocity_events` |
 | `0010` | `S5.1` | `cnf_shipping_zones`, `bd_user_addresses` |

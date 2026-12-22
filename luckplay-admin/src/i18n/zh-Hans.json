@@ -1,4 +1,12 @@
 {
   "admin.title": "Luckplay 运营管理台（Zone 5）",
-  "admin.bootstrap": "管理端工程骨架已就绪，仅通过 :9443 内网管理端口接入。"
+  "admin.bootstrap": "仅通过 :9443 内网管理端口接入，所有写操作受 RBAC 与站点白名单隔离。",
+  "nav.collapse": "折叠侧边栏",
+  "nav.expand": "展开侧边栏",
+  "nav.logout": "退出登录",
+  "top.siteScope": "当前授权站点",
+  "top.noSite": "暂无授权站点",
+  "status.enabled": "已启用",
+  "status.disabled": "已停用",
+  "status.verifying": "正在验证 Zone 5 管理会话..."
 }

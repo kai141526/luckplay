@@ -115,7 +115,7 @@
 ### 5.7 Phase 1 全接口准入级别速查矩阵
 | 准入标签 | 覆盖接口清单（Phase 1） |
 |---|---|
-| **`ANON`**（匿名可访，仅限流与站点注入） | `GET /healthz`、`GET /api/v1/public/site-bootstrap`、`POST /api/v1/auth/otp/request`、`POST /api/v1/auth/otp/verify`、`GET /api/v1/packs`、`GET /api/v1/packs/{pack_id}`、`GET /api/v1/public/cms/{banners,faqs}` |
+| **`ANON`**（匿名可访，仅限流与站点注入） | `GET /healthz`、`GET /api/v1/public/site-bootstrap`、`POST /api/v1/auth/otp/request`、`POST /api/v1/auth/otp/verify`、`GET /api/v1/packs`、`GET /api/v1/packs/{pack_id}`、`GET /api/v1/public/lobby/highlights`、`GET /api/v1/public/cms/{banners,faqs}` |
 | **`AUTH_PLAYER`**（需玩家登录；写请求自动叠加 `session_sign_key` HMAC + Nonce） | `GET /api/v1/auth/me`、`POST /api/v1/auth/logout{,-all}`、`GET /api/v1/wallet/{summary,topups}`、`POST /api/v1/cashier/topups`、`POST /api/v1/packs/{pack_id}/draw`、`GET /api/v1/draws/{draw_id}/fairness`、`GET /api/v1/vault/items`、`POST /api/v1/vault/sell-back`、`GET /api/v1/orders/{tab}`、`/api/v1/account/{payout-accounts,addresses}`、`POST /api/v1/cashout/{quote,orders}`、`POST /api/v1/shipping/{quote,parcels}`、`POST /api/v1/orders/shipping/{parcel_id}/shortage-choice` |
 | **`AUTH_ADMIN + PERM(code)`**（仅 `:9443`；仅 `POST /api/v1/admin/auth/login` 与 `GET /admin/healthz` 除外） | 全部 `/api/v1/admin/*` 接口均强制绑定具体权限码与 `site_code` 归属（如 `site:config:write`、`fx:rate:write`、`catalog:sku:write`、`warehouse:intake:write`、`pack:publish`、`cashout:approve`、`fulfillment:dispatch`） |
 | **`INTERNAL_S2S`**（S2S `HMAC-SHA256` ±300s） | `core-server` ↔ `external-hub` 全部 `/internal/v1/{otp,captcha,payin,payout,logistics}/*` 内部接口 |
