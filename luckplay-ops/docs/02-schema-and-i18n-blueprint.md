@@ -12,7 +12,7 @@
 |---|---|---|
 | **`sys_`** | 后台账号、RBAC 菜单权限、会话、双签、熔断与风控审计 | `sys_operators`, `sys_operator_sessions`, `sys_roles`, `sys_menus`, `sys_operator_roles`, `sys_role_menus`, `sys_webauthn_*`, `sys_maker_checker_approvals`, `sys_kill_switches`, `sys_risk_alerts`, `sys_audit_logs` |
 | **`cnf_`** | 多国站点、版本化策略、仓库映射、运区、汇率与 IP 字典 | `cnf_sites`, `cnf_site_policies`, `cnf_site_warehouses`, `cnf_shipping_zones`, `cnf_fx_rate_versions`, `cnf_catalog_ips` |
-| **`bd_`** | 基础主数据（玩家、认证、收款/地址、仓库/库位、媒体、统一商品 SKU、卡包与概率池定义） | `bd_users`, `bd_user_identities`, `bd_user_verification_claims`, `bd_user_payout_accounts`, `bd_user_addresses`, `bd_warehouses`, `bd_warehouse_bins`, `bd_public_media`, `bd_skus`, `bd_sku_site_prices`, `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions`, `bd_pool_version_items` |
+| **`bd_`** | 基础主数据（玩家、认证、公平种子、收款/地址、仓库/库位、媒体、统一商品 SKU、卡包与概率池定义） | `bd_users`, `bd_user_identities`, `bd_user_verification_claims`, `bd_user_fairness_seeds`, `bd_user_payout_accounts`, `bd_user_addresses`, `bd_warehouses`, `bd_warehouse_bins`, `bd_public_media`, `bd_skus`, `bd_sku_site_prices`, `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions`, `bd_pool_version_items` |
 | **`br_`** | 所有业务流水、库存实物账（`br_inv_*`）、资金账本、订单与异步事件 | `br_inv_*`, `br_wallet_*`, `br_user_rail_net_deposits*`, `br_treasury_*`, `br_rail_cover_buckets`, `br_payment_attempts`, `br_pack_draw_orders`, `br_vault_items`, `br_buyback_orders*`, `br_payout_*`, `br_shipment_*`, `br_procurement_tasks`, `br_compensation_payables`, `br_outbox_events`, `br_event_deliveries` |
 | **`mkt_`** *(Phase 2)* | 运营活动、周签、卡券、兑换码、C2C 邀请与 FAQ | `mkt_weekly_login_*`, `mkt_user_vouchers`, `mkt_topup_bonus_*`, `mkt_redeem_codes*`, `mkt_referral_*`, `mkt_cms_*` |
 | **`rpt_`** *(Phase 2)* | 异步事件消费写入的统计宽表（零大表 JOIN） | `rpt_site_daily_stats`, `rpt_pack_pnl_daily`, `rpt_order_wide` |
@@ -52,6 +52,7 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
    - 允许“逻辑删除后重建”的唯一键（如账号名、角色码、草稿编码、地址/收款绑定），采用 MySQL 8 生成列唯一索引：`GENERATED ALWAYS AS (IF(is_delete = 0, <col>, NULL)) STORED`；
    - 永久不可复用的安全/历史唯一键（`public_uid`、`pool_hash`、`idempotency_key`、`(grade_entity, cert_number)`、已停用库位 `bin_code`），保持全局 `UNIQUE`（软删也不允许复用）。
 4. **查询与索引配合**：所有常规 `SELECT` 强制带 `is_delete = 0`，核心列表复合索引视查询选择度纳入 `is_delete`。
+5. **唯一允许物理清理的纯草稿例外**：`bd_public_media` 中**从未被任何业务表引用且已超过 `expires_at`（24h）的 `status = 'PENDING'` 临时孤儿上传记录**，允许后台清理任务在删除 `tmp/` 临时文件后同步物理 `DELETE` 该行，防止媒体表被废弃草稿膨胀；**已转正的 `ACTIVE` 正式媒体仍严禁物理删除**（最多标 `DISABLED`，保护历史藏品不裂图）。
 
 ---
 
@@ -104,6 +105,7 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
   - 定价与运费计量：`pricing_mode`, `base_fmv_micro_usd`, `shipping_billing_mode`（`SLOT_BOX` / `PER_PIECE`）, `slot_units`（裸卡/散卡标品 1、评级卡/原封散包 5、原封盒/整箱 0）
 - **低频/品类专属属性统一放 `attributes_json JSON`**：如 `year`、`card_rarity`、`internal_condition`（后台分档，前台统一展示流通品相）、`package_unit`、`contained_qty`、`random_scope`、`show_image_disclaimer`、`extra_note_i18n` 及未来新商类扩展字段。（如后期某 JSON 字段变高频查询，直接用 MySQL 8 虚拟生成列 + 索引即可，零拆表。）
 - **评级证号不进 `bd_skus`**：同一评级 SKU 可对应多张实物，证号严格落在 **`br_inv_stock_lots`** 并建 `UNIQUE(grade_entity, cert_number)`，支持毫秒级证号反查与全生命周期追踪。
+- **公开媒体统一走通用 `bd_public_media` + 业务表单列相对路径（0 JOIN 直出，不冗余 `*_media_id`，严禁存带域名 URL）**：`bd_public_media` 支持图片/视频/SVG 图标/文档，以 `UNIQUE(storage_key)` 为索引承载归属站点校验、`PENDING → ACTIVE` 转正、`meta_json` 与 `is_manual_priority`；业务表仅存 1 列相对路径（如 `bd_skus.front_image_url`、`cnf_catalog_ips.default_back_image_url`，不含域名），后端按 `PUBLIC_MEDIA_BASE_URL` 统一拼域名（本地走 `LocalFSStore`，生产切 Cloudflare R2 CDN）；超时未提交的 `PENDING` 孤儿图随 `tmp/` 文件物理清理。
 
 ---
 
@@ -126,7 +128,7 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 | `0004` | `S2.1` | `cnf_catalog_ips`, `bd_public_media`, `bd_skus`, `bd_sku_site_prices` |
 | `0005` | `S2.2` | `bd_warehouses`, `bd_warehouse_bins`, `cnf_site_warehouses`, `br_inv_supply_ledger`, `br_inv_sku_supply_state`, `br_inv_futures_quota_ledger`, `br_inv_stock_lots` |
 | `0006` | `S2.3` | `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions`, `bd_pool_version_items` |
-| `0007` | `S3.1` | `br_pack_draw_orders`, `br_vault_items` |
+| `0007` | `S3.1` | `bd_user_fairness_seeds`, `br_pack_draw_orders`, `br_vault_items` |
 | `0007b` | `S3.4` | `br_public_pull_feed`, `mkt_cms_banners` |
 | `0008` | `S4.1` | `bd_user_payout_accounts` |
 | `0009` | `S4.2` | `br_buyback_orders`, `br_buyback_order_items`, `br_payout_legs`, `br_payout_attempts`, `br_payout_velocity_locks`, `br_payout_velocity_events` |

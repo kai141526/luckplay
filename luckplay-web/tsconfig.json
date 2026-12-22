@@ -15,7 +15,15 @@
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "paths": {
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "@luckplay/render-kit": ["../luckplay-ops/shared/render-kit/src/index.ts"],
+      "@luckplay/render-kit/slab": ["../luckplay-ops/shared/render-kit/src/slab/index.ts"],
+      "@luckplay/render-kit/pack": ["../luckplay-ops/shared/render-kit/src/pack/index.ts"],
+      "@luckplay/render-kit/containers": ["../luckplay-ops/shared/render-kit/src/containers/index.ts"]
+    }
   },
   "include": ["src"]
 }

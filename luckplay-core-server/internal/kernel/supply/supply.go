@@ -116,6 +116,27 @@ func (r SupplyRow) AllocateToPool(qty int64) (SupplyRow, error) {
 	return next, next.ValidateConservation()
 }
 
+// RecallFromPool moves stock from PoolAllocatedAvailable -> Unallocated while preserving conservation.
+func (r SupplyRow) RecallFromPool(qty int64) (SupplyRow, error) {
+	if err := r.ValidateConservation(); err != nil {
+		return r, err
+	}
+	if qty <= 0 {
+		return r, ErrInvalidQuantity
+	}
+	if r.PoolAllocatedAvailable < qty {
+		return r, ErrInsufficientStock
+	}
+	next := r
+	next.PoolAllocatedAvailable -= qty
+	var err error
+	if next.Unallocated, err = checkedAdd(next.Unallocated, qty); err != nil {
+		return r, err
+	}
+	next.Version++
+	return next, next.ValidateConservation()
+}
+
 // ReserveForDraw conditionally decrements PoolAllocatedAvailable >= qty into OrderPreReserved.
 // Returns lowStockHardStop=true whenever remaining PoolAllocatedAvailable <= LowStockHardStopThreshold (5).
 func (r SupplyRow) ReserveForDraw(qty int64) (next SupplyRow, lowStockHardStop bool, err error) {

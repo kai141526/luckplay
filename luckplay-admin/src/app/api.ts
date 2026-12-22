@@ -145,3 +145,238 @@ export interface TreasurySeedResponse {
   rail: 'FIAT' | 'CRYPTO_USDT';
   rail_reserve_micro_usd: number;
 }
+
+export async function adminUploadMedia(
+  siteCode: string,
+  bizTag: string,
+  file: File,
+  isManualPriority = true,
+): Promise<PublicMediaRecord> {
+  const fd = new FormData();
+  fd.append('site_code', siteCode);
+  fd.append('biz_tag', bizTag);
+  fd.append('is_manual_priority', isManualPriority ? '1' : '0');
+  fd.append('file', file);
+
+  const res = await fetch('/api/v1/admin/media/upload', {
+    method: 'POST',
+    credentials: 'include',
+    body: fd,
+  });
+  const serverHeader = res.headers.get('X-Server-Time-Ms');
+  if (serverHeader) {
+    syncServerTime(Number(serverHeader));
+  }
+  const env = (await res.json()) as ApiEnvelope<PublicMediaRecord>;
+  if (env?.server_time_ms) {
+    syncServerTime(env.server_time_ms);
+  }
+  if (!res.ok || env.code !== 'OK') {
+    throw new ApiError(res.status, env?.code ?? 'HTTP_ERROR', env?.message ?? res.statusText);
+  }
+  return env.data;
+}
+
+export interface PublicMediaRecord {
+  id: string;
+  owner_site_code: string;
+  media_type: 'IMAGE' | 'VIDEO' | 'ICON' | 'DOCUMENT';
+  biz_tag: string;
+  storage_key: string;
+  mime_type: string;
+  byte_size: number;
+  sha256: string;
+  status: 'PENDING' | 'ACTIVE' | 'DISABLED';
+  expires_at?: string;
+  preview_url: string;
+  public_url?: string;
+}
+
+export interface CatalogIP {
+  id: string;
+  ip_code: string;
+  name_en: string;
+  name_i18n: Record<string, string>;
+  icon_key: string;
+  icon_url: string;
+  default_back_image_key: string;
+  default_back_image_url: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export type SKUType =
+  | 'RAW_CARD'
+  | 'GRADED_CARD'
+  | 'STANDARD_CARD'
+  | 'SEALED_PACK'
+  | 'SEALED_BOX'
+  | 'SEALED_CASE';
+
+export interface SKUSitePrice {
+  sku_id: string;
+  site_code: string;
+  currency: string;
+  approved_fmv_minor: number;
+  approved_fmv_micro_usd: number;
+  pricing_status: 'APPROVED' | 'UNRESOLVED';
+  effective_status: 'APPROVED' | 'UNRESOLVED';
+  valid_until: string;
+  valuation_version: number;
+}
+
+export interface CatalogSKU {
+  id: string;
+  sku_code: string;
+  public_id: string;
+  owner_site_code: string;
+  ip_id: string;
+  ip_code: string;
+  sku_type: SKUType;
+  delivery_mode: 'FIXED' | 'RANDOM';
+  print_lang: string;
+  display_name: string;
+  display_name_i18n: Record<string, string>;
+  front_image_key: string;
+  front_image_url: string;
+  back_image_key: string;
+  back_image_url: string;
+  card_render_mode: 'AUTO_SLAB' | 'DIRECT_PHOTO';
+  set_code: string | null;
+  card_no: string | null;
+  grade_entity: string | null;
+  grade_score: number | null;
+  grade_label: string | null;
+  pricing_mode: 'MANUAL_APPROVED' | 'ORACLE_SYNC';
+  base_fmv_micro_usd: number;
+  shipping_billing_mode: 'SLOT_BOX' | 'PER_PIECE';
+  slot_units: number;
+  disabled_for_gacha: boolean;
+  attributes_json: Record<string, unknown>;
+  revision: number;
+  site_price?: SKUSitePrice;
+  effective_pricing_status: 'APPROVED' | 'UNRESOLVED';
+}
+
+export type SupplySource = 'IN_VAULT' | 'PREORDER_QUOTA';
+
+export interface SiteWarehouse {
+  site_code: string;
+  warehouse_id: string;
+  is_default: boolean;
+  priority: number;
+  is_enabled: boolean;
+}
+
+export interface Warehouse {
+  id: string;
+  warehouse_code: string;
+  warehouse_name: string;
+  country_code: string;
+  iana_timezone: string;
+  is_enabled: boolean;
+  mapped_sites?: SiteWarehouse[];
+}
+
+export interface WarehouseBin {
+  id: string;
+  warehouse_id: string;
+  bin_code: string;
+  zone_label: string;
+  description: string;
+  is_enabled: boolean;
+  active_lot_count: number;
+}
+
+export interface SKUSupplyState {
+  warehouse_id: string;
+  sku_id: string;
+  selected_source: SupplySource | null;
+  active_quota_revision: number;
+  latest_quota_revision: number;
+  version: number;
+  update_by: string;
+  updated_at: string;
+}
+
+export interface SupplyLedger {
+  warehouse_id: string;
+  sku_id: string;
+  physical_on_hand: number;
+  unallocated: number;
+  pool_allocated_available: number;
+  order_pre_reserved: number;
+  granted_shippable: number;
+  locked_in_transfer_or_ship: number;
+  version: number;
+}
+
+export interface FuturesQuotaLedger {
+  warehouse_id: string;
+  sku_id: string;
+  supply_revision: number;
+  intake_ref: string;
+  idempotency_key: string;
+  quota_total: number;
+  quota_reserved: number;
+  quota_granted: number;
+  quota_fulfilled: number;
+  quota_available: number;
+  budget_currency: string;
+  max_budget_minor: number;
+  budget_precision: number;
+  status: 'ACTIVE' | 'CLOSED';
+}
+
+export interface StockLot {
+  id: string;
+  warehouse_id: string;
+  sku_id: string;
+  bin_id: string;
+  bin_code?: string;
+  sku_code?: string;
+  sku_display_name?: string;
+  grade_entity?: string | null;
+  cert_number?: string | null;
+  intake_ref: string;
+  idempotency_key: string;
+  unit_seq: number;
+  cost_currency: string;
+  unit_cost_minor: number;
+  cost_precision: number;
+  allocated_vault_item_id?: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface SKUInventorySummary {
+  sku_id: string;
+  sku_code: string;
+  owner_site_code: string;
+  ip_code: string;
+  sku_type: SKUType;
+  display_name: string;
+  grade_entity?: string | null;
+  grade_score?: number | null;
+  grade_label?: string | null;
+  state: SKUSupplyState;
+  ledger: SupplyLedger;
+  quotas: FuturesQuotaLedger[];
+  pool_publish_ready: boolean;
+  pool_publish_block_reason?: string;
+}
+
+export interface IntakeReceipt {
+  mode: 'SPOT' | 'PREORDER_QUOTA';
+  replayed: boolean;
+  warehouse_id: string;
+  sku_id: string;
+  intake_ref: string;
+  idempotency_key: string;
+  qty: number;
+  allocated_to_pool_qty?: number;
+  state: SKUSupplyState;
+  ledger?: SupplyLedger;
+  quota?: FuturesQuotaLedger;
+  lots?: StockLot[];
+}

@@ -9,7 +9,7 @@
 所有跨表写事务（开包、卖回、折现建单/审批/改付、发货、采购、补偿、退款、核损）必须**先无锁收齐全部待锁主键集合，再严格按以下从上到下的单向顺序加 `FOR UPDATE` 锁（同表按主键升序）**；持后序锁后严禁回查或补锁前序可变表，发现遗漏键必须回滚重取：
 
 1. **玩家与钱包层**
-   `bd_users(id ASC)` → `br_wallet_accounts(user_id ASC)` → `br_user_rail_net_deposits(user_id, rail ASC)` → `br_payout_velocity_locks(USER 先于 DEST_HASH ASC)`
+   `bd_users(id ASC)` → `bd_user_fairness_seeds(id ASC)` → `br_wallet_accounts(user_id ASC)` → `br_user_rail_net_deposits(user_id, rail ASC)` → `br_payout_velocity_locks(USER 先于 DEST_HASH ASC)`
 2. **收款、充值与履约订单层**
    `bd_user_payout_accounts(id ASC)` → `br_payment_attempts(id ASC)` → `cnf_shipping_zones(id ASC)` → `br_shipment_parcels(id ASC)` → `br_shipment_parcel_items(id ASC)` → `br_procurement_tasks(id ASC)` → `br_compensation_payables(id ASC)` → `br_buyback_orders(id ASC)` → `br_payout_legs(id ASC)` → `br_payout_attempts(id ASC)`
 3. **藏品与商品库存层**

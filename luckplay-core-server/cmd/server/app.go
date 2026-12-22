@@ -13,10 +13,13 @@ import (
 	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/auth"
 	"luckplay-core-server/internal/modules/cashier"
+	"luckplay-core-server/internal/modules/catalog"
 	"luckplay-core-server/internal/modules/fxrates"
 	"luckplay-core-server/internal/modules/siteconfig"
+	"luckplay-core-server/internal/modules/warehouse"
 	"luckplay-core-server/internal/platform/httpx"
 	"luckplay-core-server/internal/platform/idgen"
+	"luckplay-core-server/internal/platform/mediastore"
 	"luckplay-core-server/internal/platform/signing"
 )
 
@@ -39,6 +42,8 @@ type ServerConfig struct {
 	AllowedOrigins     []string
 	RiskIPFallbackKey  string
 	NATSURL            string
+	MediaStorageDir    string
+	PublicMediaBaseURL string
 
 	RedisClient *redis.Client
 	Clock       httpx.ClockFunc
@@ -51,6 +56,8 @@ type AppDeps struct {
 	FXRates    *fxrates.Service
 	PlayerAuth *auth.Service
 	Cashier    *cashier.Service
+	Catalog    *catalog.Service
+	Warehouse  *warehouse.Service
 	Nonces     signing.NonceStore
 }
 
@@ -141,12 +148,16 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var fxRepo fxrates.Repository
 	var playerRepo auth.Repository
 	var cashierRepo cashier.Repository
+	var catalogRepo catalog.Repository
+	var warehouseRepo warehouse.Repository
 	if dbConn != nil {
 		authRepo = adminauth.NewMySQLRepository(dbConn)
 		siteRepo = siteconfig.NewMySQLRepository(dbConn)
 		fxRepo = fxrates.NewMySQLRepository(dbConn, cfg.AllowDevDualCoSign)
 		playerRepo = auth.NewMySQLRepository(dbConn)
 		cashierRepo = cashier.NewMySQLRepository(dbConn)
+		catalogRepo = catalog.NewMySQLRepository(dbConn)
+		warehouseRepo = warehouse.NewMySQLRepository(dbConn)
 	} else {
 		memAuth := adminauth.NewMemoryRepository()
 		authRepo = memAuth
@@ -154,6 +165,8 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		fxRepo = fxrates.NewMemoryRepository(memAuth, cfg.AllowDevDualCoSign)
 		playerRepo = auth.NewMemoryRepository()
 		cashierRepo = cashier.NewMemoryRepository()
+		catalogRepo = catalog.NewMemoryRepository()
+		warehouseRepo = warehouse.NewMemoryRepository(catalogRepo)
 	}
 
 	adminSvc := adminauth.NewService(authRepo, gen, adminauth.ServiceConfig{
@@ -211,6 +224,17 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	payinHub := cashier.NewHTTPPayinHubClient(hubURL, s2sKeyID, s2sSecret, cashier.DefaultHubTimeout, clock)
 	cashierSvc := cashier.NewService(cashierRepo, cashierConfigAdapter{sites: siteSvc, fx: fxSvc}, payinHub, gen, clock)
 
+	mediaDir := strings.TrimSpace(cfg.MediaStorageDir)
+	if mediaDir == "" {
+		mediaDir = "./data/media"
+	}
+	objStore, err := mediastore.NewLocalFSStore(mediaDir)
+	if err != nil {
+		return nil, err
+	}
+	catalogSvc := catalog.NewService(catalogRepo, objStore, siteRepo, gen, adminSvc, cfg.PublicMediaBaseURL, clock)
+	warehouseSvc := warehouse.NewService(warehouseRepo, siteRepo, gen, adminSvc, nil, clock)
+
 	return &AppDeps{
 		IDGen:      gen,
 		AdminAuth:  adminSvc,
@@ -218,6 +242,8 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		FXRates:    fxSvc,
 		PlayerAuth: playerSvc,
 		Cashier:    cashierSvc,
+		Catalog:    catalogSvc,
+		Warehouse:  warehouseSvc,
 		Nonces:     nonceStore,
 	}, nil
 }
@@ -262,6 +288,9 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.Cashier != nil {
 		cashier.NewHTTPHandler(deps.Cashier, deps.AdminAuth).RegisterPublicRoutes(pr)
 	}
+	if deps != nil && deps.Catalog != nil {
+		catalog.NewHTTPHandler(deps.Catalog).RegisterPublicRoutes(pr)
+	}
 	return pr.Handler()
 }
 
@@ -295,6 +324,12 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.Cashier != nil {
 		cashier.NewHTTPHandler(deps.Cashier, deps.AdminAuth).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Catalog != nil {
+		catalog.NewHTTPHandler(deps.Catalog).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Warehouse != nil {
+		warehouse.NewHTTPHandler(deps.Warehouse).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

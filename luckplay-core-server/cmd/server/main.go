@@ -95,6 +95,8 @@ func main() {
 		AllowedOrigins:     envList("PLAYER_ALLOWED_ORIGINS"),
 		RiskIPFallbackKey:  envOrDefault("RISK_IP_SECRET_CURR", "local-dev-risk-ip-secret-curr-change-me"),
 		NATSURL:            strings.TrimSpace(os.Getenv("NATS_URL")),
+		MediaStorageDir:    envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
+		PublicMediaBaseURL: strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
 		RedisClient:        redisClient,
 		Clock:              defaultClock,
 	}
@@ -165,6 +167,28 @@ func main() {
 		}
 		pullConsumer = pc
 		go pullConsumer.Run(workerCtx)
+	}
+	// Hourly orphan PENDING media cleanup worker (MySQL GET_LOCK protected against multi-instance overlap)
+	if (cfg.Role == "all" || cfg.Role == "worker") && deps.Catalog != nil {
+		go func() {
+			ticker := time.NewTicker(1 * time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-ticker.C:
+					gcCtx, gcCancel := context.WithTimeout(workerCtx, 30*time.Second)
+					n, gcErr := deps.Catalog.CleanupExpiredPendingMedia(gcCtx, 500)
+					gcCancel()
+					if gcErr != nil {
+						log.Printf("[luckplay-core-server] media GC error: %v", gcErr)
+					} else if n > 0 {
+						log.Printf("[luckplay-core-server] media GC removed %d expired PENDING object(s)", n)
+					}
+				}
+			}
+		}()
 	}
 	// Cancel workerCtx BEFORE closing NATS connection so in-flight Ack() calls finish cleanly (LIFO order).
 	defer func() {

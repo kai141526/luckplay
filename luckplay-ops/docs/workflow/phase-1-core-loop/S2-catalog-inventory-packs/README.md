@@ -12,6 +12,7 @@
 4. [S2.2 主仓库位、现货入库与先挂配额](S2.2-warehouse-and-intake.md)（`HIGH` · 迁移 `0005`）
 5. [S2.3 Pack Studio 概率组包、5.5% 毛利与发布](S2.3-pack-studio-and-publish.md)（`HIGH` · 迁移 `0006`）
 6. [S2.4 卡包/商品下架停售、修订与重新上架](S2.4-pack-unpublish-relist.md)（`HIGH`）
+7. [S2.5 Pack Studio 独立分页表格 SKU 选择弹窗与多条件筛选](S2.5-pack-sku-picker-modal.md)（`NORMAL` · 无迁移）
 
 ## 大切片串联验收（`luckplay-ops/scripts/verify-s2.*`）
 1. Admin 建好 PKM / OP 两个 IP、上传正背图、建齐裸卡 + PSA 10 评级卡 + 随机散卡标品 + 原封盒 SKU 并人工核准 THB 价格；

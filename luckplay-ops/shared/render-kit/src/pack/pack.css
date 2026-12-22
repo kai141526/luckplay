@@ -1,0 +1,107 @@
+/* @luckplay/render-kit · Pack cover 2D/CSS composer styles (zero WebGL in lists) */
+.lp-pack-cover {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  aspect-ratio: 512 / 740;
+  user-select: none;
+}
+
+.lp-pack-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.lp-pack-base-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.lp-pack-cover.is-photo-cover .lp-pack-base-img {
+  object-fit: contain;
+}
+
+.lp-pack-fallback-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(155deg, #1e293b 0%, #0f172a 100%);
+}
+
+.lp-pack-title-lockup {
+  position: absolute;
+  top: 10%;
+  left: 10%;
+  right: 10%;
+  text-align: center;
+  z-index: 2;
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: clamp(12px, 3vw, 18px);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.lp-pack-title-lockup.is-dark-ink {
+  color: #0f172a;
+  text-shadow: 0 1px 4px rgba(255, 255, 255, 0.5);
+}
+
+.lp-pack-layers-stage {
+  position: absolute;
+  left: 8%;
+  top: 6%;
+  width: 84%;
+  height: 88%;
+  z-index: 3;
+  overflow: hidden;
+}
+
+.lp-pack-layer {
+  position: absolute;
+  width: 48%;
+  aspect-ratio: 3 / 4.2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 6px 10px rgba(8, 6, 16, 0.58));
+}
+
+.lp-pack-layer.is-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.lp-pack-layer.is-draggable:active {
+  cursor: grabbing;
+}
+
+.lp-pack-layer.is-selected {
+  outline: 2px dashed #3b82f6;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.lp-pack-layer img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.lp-pack-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(122deg, transparent 20%, rgba(255, 255, 255, 0.14) 48%, transparent 66%);
+  opacity: 0.55;
+}

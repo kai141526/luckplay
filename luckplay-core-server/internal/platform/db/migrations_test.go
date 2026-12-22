@@ -90,6 +90,12 @@ func TestMigration0001Standards(t *testing.T) {
 		if p.Version == "0003" && cnt != 10 {
 			t.Fatalf("expected exactly 10 CREATE TABLE statements in 0003, got %d", cnt)
 		}
+		if p.Version == "0004" && cnt != 4 {
+			t.Fatalf("expected exactly 4 CREATE TABLE statements in 0004, got %d", cnt)
+		}
+		if p.Version == "0005" && cnt != 7 {
+			t.Fatalf("expected exactly 7 CREATE TABLE statements in 0005, got %d", cnt)
+		}
 	}
 }
 
@@ -130,6 +136,25 @@ func TestMigrationRoundTripLocalMySQL(t *testing.T) {
 	}
 	if _, err := ApplyUp(ctx, conn, migrationsDir); err != nil {
 		t.Fatalf("second ApplyUp (round-trip) failed: %v", err)
+	}
+
+	// Verify S2.1 composite index idx_bd_skus_filter hits without full table scan
+	_, _ = conn.ExecContext(ctx, `INSERT IGNORE INTO cnf_catalog_ips (id, ip_code, name_en, name_i18n, create_by, update_by) VALUES (90001, 'PKM', 'Pokemon', JSON_OBJECT('en','Pokemon'), 'sys:test', 'sys:test')`)
+	_, err = conn.ExecContext(ctx, `INSERT IGNORE INTO bd_skus (id, sku_code, public_id, owner_site_code, ip_id, ip_code, sku_type, delivery_mode, display_name, display_name_i18n, card_render_mode, grade_entity, grade_score, grade_label, shipping_billing_mode, slot_units, attributes_json, create_by, update_by)
+		VALUES (90002, 'SKU-TEST-EXPLAIN', 'pub_90002', 'TH', 90001, 'PKM', 'GRADED_CARD', 'FIXED', 'Charizard PSA 10', JSON_OBJECT('en','Charizard PSA 10'), 'AUTO_SLAB', 'PSA', 100, 'Standard', 'SLOT_BOX', 5, JSON_OBJECT(), 'sys:test', 'sys:test')`)
+	if err != nil {
+		t.Fatalf("seed explain sku failed: %v", err)
+	}
+	var idCol sql.NullInt64
+	var selType, tbl, partitions, accessType, possibleKeys, keyUsed, keyLen, refCol, filtered, extra sql.NullString
+	var rowsEst sql.NullInt64
+	err = conn.QueryRowContext(ctx, `EXPLAIN SELECT id, sku_code FROM bd_skus FORCE INDEX (idx_bd_skus_filter) WHERE owner_site_code='TH' AND is_delete=0 AND ip_code='PKM' AND sku_type='GRADED_CARD' AND grade_entity='PSA' AND grade_score=100 ORDER BY id DESC LIMIT 20`).
+		Scan(&idCol, &selType, &tbl, &partitions, &accessType, &possibleKeys, &keyUsed, &keyLen, &refCol, &rowsEst, &filtered, &extra)
+	if err != nil {
+		t.Fatalf("EXPLAIN bd_skus failed: %v", err)
+	}
+	if keyUsed.String != "idx_bd_skus_filter" || strings.EqualFold(accessType.String, "ALL") {
+		t.Fatalf("expected idx_bd_skus_filter index hit (non-ALL), got key=%q type=%q extra=%q", keyUsed.String, accessType.String, extra.String)
 	}
 }
 

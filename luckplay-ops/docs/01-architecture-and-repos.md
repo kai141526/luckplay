@@ -115,7 +115,7 @@
 ### 5.7 Phase 1 全接口准入级别速查矩阵
 | 准入标签 | 覆盖接口清单（Phase 1） |
 |---|---|
-| **`ANON`**（匿名可访，仅限流与站点注入） | `GET /healthz`、`GET /api/v1/public/site-bootstrap`、`POST /api/v1/auth/otp/request`、`POST /api/v1/auth/otp/verify`、`GET /api/v1/packs`、`GET /api/v1/packs/{pack_id}`、`GET /api/v1/public/lobby/highlights`、`GET /api/v1/public/cms/{banners,faqs}` |
+| **`ANON`**（匿名可访，仅限流与站点注入） | `GET /healthz`、`GET /api/v1/public/site-bootstrap`、`GET /api/v1/public/media/{id}`、`POST /api/v1/auth/otp/request`、`POST /api/v1/auth/otp/verify`、`GET /api/v1/packs`、`GET /api/v1/packs/{pack_id}`、`GET /api/v1/public/lobby/highlights`、`GET /api/v1/public/cms/{banners,faqs}` |
 | **`AUTH_PLAYER`**（需玩家登录；写请求自动叠加 `session_sign_key` HMAC + Nonce） | `GET /api/v1/auth/me`、`POST /api/v1/auth/logout{,-all}`、`GET /api/v1/wallet/{summary,topups}`、`POST /api/v1/cashier/topups`、`POST /api/v1/packs/{pack_id}/draw`、`GET /api/v1/draws/{draw_id}/fairness`、`GET /api/v1/vault/items`、`POST /api/v1/vault/sell-back`、`GET /api/v1/orders/{tab}`、`/api/v1/account/{payout-accounts,addresses}`、`POST /api/v1/cashout/{quote,orders}`、`POST /api/v1/shipping/{quote,parcels}`、`POST /api/v1/orders/shipping/{parcel_id}/shortage-choice` |
 | **`AUTH_ADMIN + PERM(code)`**（仅 `:9443`；仅 `POST /api/v1/admin/auth/login` 与 `GET /admin/healthz` 除外） | 全部 `/api/v1/admin/*` 接口均强制绑定具体权限码与 `site_code` 归属（如 `site:config:write`、`fx:rate:write`、`catalog:sku:write`、`warehouse:intake:write`、`pack:publish`、`cashout:approve`、`fulfillment:dispatch`） |
 | **`INTERNAL_S2S`**（S2S `HMAC-SHA256` ±300s） | `core-server` ↔ `external-hub` 全部 `/internal/v1/{otp,captcha,payin,payout,logistics}/*` 内部接口 |
@@ -146,4 +146,23 @@
 3. **三段式防持锁调外部 HTTP（防 DB 锁雪崩）**：**严禁在 MySQL `FOR UPDATE` 事务持锁期间向 Zone 3 发起任何 HTTP 调用**；一律拆为「短事务 1 落单置状态并释放锁 → 带 `5~8s` 超时调 Zone 3 → 短事务 2 按结果幂等推进状态」。
 4. **半可信域交叉复核**：Zone 2 接收 Zone 3 查单响应或 NATS 回调消息时，必须强制核对 `attempt_id`、`currency`、`amount_minor` 与本地冻结记录完全一致才允许入账，防止 Zone 3 被控后伪造金额回执。
 5. **Zone 2 / Zone 3 存储与缓存物理隔离**：Zone 3 严禁持有 Zone 2 MySQL 或 Zone 2 Redis 任何凭据与网络可达性；Zone 3 自身防重/限流/缓冲所需的 Redis 通过独立环境变量 `HUB_REDIS_ADDR` / `HUB_REDIS_PASSWORD` / `HUB_REDIS_DB` 接入独立实例（本地单机开发暂以 `REDIS_DB=0` 与 `HUB_REDIS_DB=1` 分库隔离，生产部署须物理拆分为各自独立 Redis 实例）。
+
+### 5.11 公开媒体对象存储模块、Cloudflare R2 演进与 `tmp/` → `perm/` 孤儿图治理
+1. **统一 `ObjectStore` 接口（不自建 MinIO，R2 / OSS / S3 随时可互换）**：
+   - 平台层 `luckplay-core-server/internal/platform/mediastore` 抽象统一 `ObjectStore` 接口（`Put / Move / Open / Delete`）。
+   - **本地开发**（Windows/Linux 原生）：`MEDIA_STORAGE_DRIVER=local` 走 `LocalFSStore` 写入本机 `MEDIA_STORAGE_DIR`，零额外中间件；
+   - **生产部署**：统一对接 **Cloudflare R2**（S3 兼容协议、绑定自定义二级域名自带全球边缘 CDN、**\$0 免出网流量费**）；如需切换阿里云 OSS 或 AWS S3，仅换环境变量与驱动配置，数据库与前端零改动。
+   - **契合 5-Zone 气隙边界**：生产上线后 Zone 2 依然不直连公网，R2 读写走 Zone 3（`luckplay-external-hub`）单向 S2S 媒体代理，并在 Phase 3 `S8.2` 顺势串联 `libvips` 内存去 EXIF 与评级证号遮蔽。
+2. **单列相对路径 0 JOIN 读路径（业务表不冗余 `*_media_id`，严禁存带域名 URL）**：
+   - **`bd_public_media` 通用媒体管理表**：统一承接图片（PNG/JPEG/WebP/GIF/AVIF）、图标/矢量（ICO/SVG，自动拦截脚本防 XSS）、视频（MP4/WebM）与文档上传；每次上传落 1 条记录（`UNIQUE(storage_key)`、`media_type`、`biz_tag`、`mime_type`、`byte_size`、`sha256`、`meta_json`、`is_manual_priority`、`status`、`expires_at`，不存二进制 BLOB）。
+   - **业务表仅存 1 列相对路径（无 `*_media_id` 冗余，0 额外查表）**：`cnf_catalog_ips.default_back_image_url`、`bd_skus.front_image_url` / `back_image_url` 及后续卡包封面、轮播图等字段均只存相对路径 `perm/{site}/{yyyy}/{mm}/{id}.{ext}`（绝不含域名或 `http://`）。表单提交时后端拿前端传入的相对路径走 `uq_bd_media_key` 精确校验归属站点与状态并转正（杜绝路径穿越与跨站盗用）；查商品列表/奖池/藏品时 **100% 单表直出、0 JOIN、0 额外查媒体表**。
+   - **后端统一拼域名输出**：返回 JSON 时后端按 `PUBLIC_MEDIA_BASE_URL` 统一拼完整可用 URL（本地开发留空拼 `/api/v1/public/media/<rel_key>`；生产 R2 拼 `https://media.<domain>/<rel_key>`），前端拿到 `front_image_url` 直接渲染。
+3. **`tmp/` → `perm/` 两阶段转正与差异化清理（防媒体表膨胀）**：
+   - **上传阶段（`PENDING`）**：后台选图/视频即上传（按 `media_type` 校验魔数、安全规则与大小上限：图片 `<=10MB`、图标/SVG `<=2MB`、视频 `<=50MB`），文件落 `tmp/{site}/{yyyy}/{mm}/{id}.{ext}`，`bd_public_media.status = 'PENDING'`、`expires_at = UTC_TIMESTAMP(6) + 24h`。
+   - **访问严格隔离**：Admin 内网预览（`:9443 GET /api/v1/admin/media/{id}`）放行 `PENDING + ACTIVE`；玩家公网读（`:9999 GET /api/v1/public/media/{key...}`）及生产 R2 公开读**仅放行 `perm/` 下的 `ACTIVE`**，未提交草稿绝不外泄；SVG 响应头强加 `Content-Security-Policy: sandbox` 与 `X-Content-Type-Options: nosniff`。
+   - **表单提交转正（`ACTIVE`）**：提交 IP / SKU / 卡包封面 / 轮播图表单时，后端按 `storage_key` 校验归属站点后将 `PENDING` 文件从 `tmp/` 迁入 `perm/`（本地 `os.Rename`，R2 `CopyObject + DeleteObject`），同事务将 `bd_public_media` 置为 `ACTIVE`（`expires_at = NULL`、更新 `storage_key`）并把最终 `perm/...` 相对路径写入业务表 `*_url`。
+   - **两类差异化清理策略**：
+     - **超时未提交的 `PENDING` 临时孤儿图**（从未被任何业务引用）：后台定时清理任务（每小时 `LIMIT 500` + MySQL `GET_LOCK` 防多实例重跑）删除 `tmp/` 物理文件（幂等兼容 R2 桶 `tmp/` **1 天自动过期 Lifecycle Rule**）后，**直接物理 `DELETE` 掉该条无效草稿记录**，确保 `bd_public_media` 体积始终与真实有效商品数成正比、绝不因草稿膨胀；
+     - **已转正的 `ACTIVE` 正式图**：**永不物理删除**（商品换图或下架最多标 `DISABLED`），保障历史藏品快照与中奖记录永不裂图。
+
 

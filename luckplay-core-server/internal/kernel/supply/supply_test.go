@@ -15,6 +15,15 @@ func TestFiveStateConservationAndLowStockHardStop(t *testing.T) {
 	if row, err = row.AllocateToPool(7); err != nil {
 		t.Fatalf("AllocateToPool failed: %v", err)
 	}
+	if row, err = row.RecallFromPool(1); err != nil {
+		t.Fatalf("RecallFromPool failed: %v", err)
+	}
+	if row.Unallocated != 4 || row.PoolAllocatedAvailable != 6 {
+		t.Fatalf("unexpected buckets after RecallFromPool: %+v", row)
+	}
+	if row, err = row.AllocateToPool(1); err != nil {
+		t.Fatalf("re-AllocateToPool failed: %v", err)
+	}
 
 	// Reserve 1 -> remaining available 6 (> 5, no hard stop yet)
 	row, hardStop, err := row.ReserveForDraw(1)

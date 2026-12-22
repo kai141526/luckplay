@@ -97,7 +97,7 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
       'zh-Hant': 'TCG 商品與倉配',
       en: 'TCG Catalog & Packs',
     },
-    defaultOpen: false,
+    defaultOpen: true,
     items: [
       {
         id: 'tcg-catalog',
@@ -106,13 +106,9 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
           'zh-Hant': '商品庫與評級卡',
           en: 'TCG SKU Catalog',
         },
-        status: 'planned',
+        status: 'live',
         sliceTag: 'S2.1',
-        plannedSummary: {
-          'zh-Hans': '维护分级卡/原盒 SKU、市场指导价与 FMV 校验基准，待 S2.1 切片接入。',
-          'zh-Hant': '維護分級卡/原盒 SKU、市場指導價與 FMV 校驗基準，待 S2.1 切片接入。',
-          en: 'Manage graded slabs, sealed boxes, and FMV pricing references. Unlocked in S2.1.',
-        },
+        requiredPerm: 'catalog:sku:read',
       },
       {
         id: 'tcg-stock',
@@ -121,13 +117,9 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
           'zh-Hant': '主倉與庫位 WMS',
           en: 'Warehouse & Bins',
         },
-        status: 'planned',
+        status: 'live',
         sliceTag: 'S2.2',
-        plannedSummary: {
-          'zh-Hans': '入库质检、库位管理、实物条码绑定与库存核销，待 S2.2 切片接入。',
-          'zh-Hant': '入庫質檢、庫位管理、實物條碼綁定與庫存核銷，待 S2.2 切片接入。',
-          en: 'Warehouse intake, bin assignment, slab certification binding, and stock ledger. Unlocked in S2.2.',
-        },
+        requiredPerm: 'warehouse:bin:read',
       },
       {
         id: 'pack-studio',

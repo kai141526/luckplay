@@ -7,6 +7,8 @@ import { LoginPage } from '../modules/auth/LoginPage';
 import { PoliciesPage, SitesPage } from '../modules/site-config/SiteConfigPage';
 import { FxRatesPage } from '../modules/fx-rates/FxRatesPage';
 import { TreasurySeedPage } from '../modules/treasury/TreasurySeedPage';
+import { CatalogPage } from '../modules/catalog/CatalogPage';
+import { WarehousePage } from '../modules/warehouse/WarehousePage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -105,6 +107,10 @@ export function App() {
         return <FxRatesPage operator={operator} perms={perms} activeSite={activeSite} />;
       case 'treasury':
         return <TreasurySeedPage operator={operator} perms={perms} activeSite={activeSite} />;
+      case 'tcg-catalog':
+        return <CatalogPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'tcg-stock':
+        return <WarehousePage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       default:
         return (
           <div>

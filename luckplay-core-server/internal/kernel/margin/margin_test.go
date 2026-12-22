@@ -170,10 +170,55 @@ func TestOracleSymmetricGateAndProvablyFairMapping(t *testing.T) {
 		t.Fatalf("expected ErrNegativeOrZeroValue for zero Trough3dMicroUSD, got %v", err)
 	}
 
-	// Provably Fair determinism
-	t1, h1, err := DeriveProvablyFairTicket("server-secret-seed", "player-seed", 0)
-	t2, h2, _ := DeriveProvablyFairTicket("server-secret-seed", "player-seed", 0)
-	if err != nil || t1 != t2 || h1 != h2 || t1 < 1 || t1 > TotalWeightScale {
-		t.Fatalf("unexpected fairness output: t1=%d t2=%d err=%v", t1, t2, err)
+	// Provably Fair determinism & byte-for-byte parity with Web offline verifier (HMAC-SHA256-53bit-u21hi-u32lo-rejection-1e8)
+	golden := []struct {
+		serverSeed string
+		clientSeed string
+		nonce      int64
+		wantTicket int64
+		wantHMAC   string
+	}{
+		{
+			serverSeed: "3b47bece06d8a06803839788fb26122acb7024b90d8feef2aff4304d8034cc4a",
+			clientSeed: "collector-kl-20261207",
+			nonce:      0,
+			wantTicket: 94024959,
+			wantHMAC:   "8e93f76716c863fea00d91987369fb1e51ba2116154d3e3e7eac4c4e5721008a",
+		},
+		{
+			serverSeed: "3b47bece06d8a06803839788fb26122acb7024b90d8feef2aff4304d8034cc4a",
+			clientSeed: "collector-kl-20261207",
+			nonce:      41,
+			wantTicket: 240865,
+			wantHMAC:   "55cc8511bf226fe074f1d484ff678fa4ea76bc345a3f9c007b7cb5c0118fab61",
+		},
+		{
+			serverSeed: "c2e03a400d2fb582a4d652962722f3f041f0901f49d229ba86732d993ab923cf",
+			clientSeed: "collector-kl-20261207",
+			nonce:      1,
+			wantTicket: 1507686,
+			wantHMAC:   "f947a8af58e4a26544a6c452cd90b35d7bafd22075ab13216ef4985de3ce6b28",
+		},
+		{
+			serverSeed: "server-secret-seed",
+			clientSeed: "player-seed",
+			nonce:      0,
+			wantTicket: 29960297,
+			wantHMAC:   "35e5c91acb8890684cf6f0195c9f3e286e55cd70b89f776763fffe13281d68b1",
+		},
+	}
+	for _, tc := range golden {
+		gotTicket, gotHMAC, err := DeriveProvablyFairTicket(tc.serverSeed, tc.clientSeed, tc.nonce)
+		if err != nil || gotTicket != tc.wantTicket || gotHMAC != tc.wantHMAC {
+			t.Fatalf("fairness golden mismatch (nonce=%d): got ticket=%d hmac=%s err=%v; want ticket=%d hmac=%s",
+				tc.nonce, gotTicket, gotHMAC, err, tc.wantTicket, tc.wantHMAC)
+		}
+	}
+	// Verify 53-bit upper bound & exact multiple of 1e8 rejection threshold
+	if FairnessRejectLimit%uint64(TotalWeightScale) != 0 || FairnessRejectLimit >= (1<<53) {
+		t.Fatalf("invalid FairnessRejectLimit: %d", FairnessRejectLimit)
+	}
+	if maxU53 := extractU53([]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}); maxU53 != (1<<53)-1 || maxU53 < FairnessRejectLimit {
+		t.Fatalf("expected all-ones 53-bit extract to be >= FairnessRejectLimit, got %d", maxU53)
 	}
 }

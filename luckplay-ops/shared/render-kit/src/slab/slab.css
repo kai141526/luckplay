@@ -1,0 +1,165 @@
+/* @luckplay/render-kit · Slab domain styles (3:5 photographic acrylic case + neutral gray fallback + direct photo) */
+.lp-slab-root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 3 / 5;
+  width: 100%;
+  max-width: 100%;
+  user-select: none;
+}
+
+.lp-slab-root.lp-sz-mini { max-width: 96px; }
+.lp-slab-root.lp-sz-vault { max-width: 164px; }
+.lp-slab-root.lp-sz-grid { max-width: 220px; }
+.lp-slab-root.lp-sz-hero { max-width: 280px; }
+.lp-slab-root.lp-sz-inspector { max-width: 340px; }
+
+.lp-direct-photo {
+  background: transparent;
+}
+
+.lp-direct-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.lp-case .lp-glass {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 4% / 2.4%;
+  overflow: hidden;
+  isolation: isolate;
+  background: #20252d;
+  box-shadow: 0 0 0 1px rgba(39, 35, 43, 0.48), 0 8px 20px rgba(11, 14, 23, 0.28);
+}
+
+.lp-case.is-neutral-slab .lp-glass {
+  background: linear-gradient(160deg, #e5e9ef 0%, #cfd6df 100%);
+  border: 2px solid #94a3b8;
+  --shot-lx: 8%;
+  --shot-ly: 4.5%;
+  --shot-lw: 84%;
+  --shot-lh: 15.5%;
+  --shot-wx: 8.5%;
+  --shot-wy: 24%;
+  --shot-ww: 83%;
+  --shot-wh: 70%;
+}
+
+.lp-case .lp-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.lp-case .lp-window {
+  position: absolute;
+  z-index: 1;
+  left: var(--shot-wx);
+  top: var(--shot-wy);
+  width: var(--shot-ww);
+  height: var(--shot-wh);
+  border-radius: 4% / 3%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lp-case .lp-card-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 4% / 3%;
+}
+
+.lp-case .lp-label {
+  position: absolute;
+  z-index: 3;
+  left: var(--shot-lx);
+  top: var(--shot-ly);
+  width: var(--shot-lw);
+  height: var(--shot-lh);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lp-case .lp-psa-paper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+.lp-case .lp-label-svg-host,
+.lp-case .lp-slab-label-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.lp-case[data-photo="black"] .lp-label text,
+.lp-case[data-photo="pristine"] .lp-label text[fill="#ecc36e"] {
+  paint-order: stroke fill;
+  stroke: rgba(255, 242, 187, 0.52);
+  stroke-width: 0.8;
+}
+
+.lp-case[data-photo="tag"] .lp-label {
+  filter: drop-shadow(0 0.3px 0.38px rgba(184, 245, 255, 0.29));
+}
+
+.lp-case[data-photo="ars"]:not(.is-back) .lp-label {
+  filter: drop-shadow(0 0.5px 0.32px rgba(255, 255, 255, 0.6));
+}
+
+.lp-case .lp-specular {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(102% 80% at 24% 8%, rgba(252, 245, 232, 0.14), transparent 61%),
+    linear-gradient(116deg, transparent 0 36%, rgba(228, 239, 255, 0.1) 43%, rgba(255, 255, 255, 0.13) 48%, transparent 54%);
+  opacity: 0.34;
+}
+
+.lp-slab-flip-btn {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 5;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  background: rgba(255, 255, 255, 0.9);
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+}
+
+.lp-slab-flip-btn:hover {
+  background: #ffffff;
+}
