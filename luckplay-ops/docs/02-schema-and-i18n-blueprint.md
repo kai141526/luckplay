@@ -19,6 +19,20 @@
 
 ---
 
+## 1.4 主键统一规范（方案 A：雪花 `id` 主键 + 可读对外编号 + JSON 强类型防丢精度）
+
+1. **全库单列主键统一命名 `id`（雪花 `BIGINT UNSIGNED`，非自增）**：
+   - 所有单列代理主键表一律采用 **`id BIGINT UNSIGNED NOT NULL PRIMARY KEY COMMENT '雪花主键ID'`**，由平台包 `luckplay-core-server/internal/platform/idgen` 生成（时间趋势递增，天然贴合 MySQL 8 InnoDB B+ 树顺序写，跨库迁移与多实例生成永不冲突）。
+   - **天然多对多/维度映射表保留复合业务主键**（无需强塞代理 `id`）：如 `sys_operator_roles(operator_id, role_id)`、`bd_sku_site_prices(sku_id, site_code)`、`bd_pack_site_listings(pack_id, site_code)`、`br_inv_supply_ledger(warehouse_id, sku_id)`、`br_treasury_solvency(site_code)` 等。
+2. **对外业务编号紧跟 `id` 下方，内部表间关联统一走 `id`**：
+   - 玩家/商品/卡包/订单等实体在 `id` 紧下方配置**带语义前缀的唯一可读业务编号**（如 `public_uid`、`sku_code`、`pack_code`、`order_no`、`parcel_ref`、`intake_ref`），专门用于前端展示、客服查单、支付/物流外部通道对账与防遍历；
+   - **内部表间外键关联一律使用 `BIGINT UNSIGNED` 指向目标表主键 `id`**，列名统一为 `<实体>_id`（如 `user_id`、`sku_id`、`pack_id`、`buyback_order_id`、`parcel_id`），彻底避免二级索引回表膨胀与两套 ID 混淆。
+3. **雪花发号器防撞号与前端防丢精度铁律**：
+   - **节点唯一与防时钟回拨**：每台部署实例配置唯一 `SNOWFLAKE_NODE_ID`（`0~1023`，单机默认 `1`，新加坡双活分别为 `1`/`2`）；`idgen` 内置时钟回拨保护（轻微回拨 `<= 50ms` 短暂等待追平，大回拨直接报错拒发，绝不重复发号）。
+   - **编译期防 JS 精度丢失（禁止裸露 `int64/uint64` ID）**：64 位雪花 ID 超过前端 JS 安全整数上限（`2^53 - 1 = 9007199254740991`），`internal/platform/idgen` 定义强类型 **`idgen.ID`**（底层 `uint64`，`MarshalJSON` **强制输出为 JSON 字符串**如 `"1870745238912345601"`，`UnmarshalJSON` 解析字符串并校验边界，同时实现 `driver.Valuer` / `sql.Scanner` 直连 MySQL `BIGINT UNSIGNED`）。所有 HTTP 请求/响应 DTO 的 ID 字段必须使用 `idgen.ID`，前端 TypeScript 一律按 `string` 处理，从类型层根绝漏加 `,string` 导致丢精度的事故。
+
+---
+
 ## 1.5 公共审计与逻辑删除标准字段（全库强制规范，自 `0001` 起适用）
 
 所有 `sys_` / `cnf_` / `bd_` / `br_` / `mkt_` 关键表**禁止物理 `DELETE`**，建表 DDL 必须统一包含以下标准字段（带 `CHECK (is_delete IN (0, 1))`）：
@@ -38,6 +52,18 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
    - 允许“逻辑删除后重建”的唯一键（如账号名、角色码、草稿编码、地址/收款绑定），采用 MySQL 8 生成列唯一索引：`GENERATED ALWAYS AS (IF(is_delete = 0, <col>, NULL)) STORED`；
    - 永久不可复用的安全/历史唯一键（`public_uid`、`pool_hash`、`idempotency_key`、`(grade_entity, cert_number)`、已停用库位 `bin_code`），保持全局 `UNIQUE`（软删也不允许复用）。
 4. **查询与索引配合**：所有常规 `SELECT` 强制带 `is_delete = 0`，核心列表复合索引视查询选择度纳入 `is_delete`。
+
+---
+
+## 1.6 表与字段强制中文 `COMMENT` 规范（全库 DDL 验收硬门槛）
+
+自 `0001` 迁移起，所有 `luckplay-core-server/migrations/*.up.sql` 必须满足：
+1. **每张表**的 `CREATE TABLE ...` 末尾必须带中文表注释 `COMMENT='表中文名称与核心用途'`；
+2. **每个字段**必须带清晰的中文 `COMMENT '...'`，不得留空或仅写英文缩写，且必须写明：
+   - **枚举取值含义**（如 `COMMENT '逻辑删除：0正常 1删除'`、`COMMENT '渲染模式：AUTO_SLAB自动套壳 DIRECT_PHOTO原图直出'`）；
+   - **金额/数量/分数单位**（如 `COMMENT '本地售价(最小货币整数单位，如THB萨当/分)'`、`COMMENT '基准估值(micro_usd，1USD=1000000)'`、`COMMENT '评级分数整数(100=10分，95=9.5分)'`）；
+   - **时区与敏感口径**（如 `COMMENT '创建时间(UTC)'`、`COMMENT '邮箱HMAC-SHA256摘要，严禁明文PII'`）。
+3. **切片文档同步**：每个建表切片开工对齐时，文档第 2 节同步列出表与关键字段中文解释，确保库内 `SHOW CREATE TABLE` 与文档口径一致。
 
 ---
 
@@ -72,7 +98,7 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 ## 4. 统一 `bd_skus` 单表 + JSON 模型（消灭多品类扩展表）
 
 - **高频筛选/排序/计费列直接放 `bd_skus` 主表**：
-  - 归属与分类：`sku_id`, `sku_code`, `public_id`, `owner_site_code`, `ip_code`（关联 `cnf_catalog_ips`）, `sku_type`（`RAW_CARD` / `GRADED_CARD` / `STANDARD_CARD` / `SEALED_PACK` / `SEALED_BOX` / `SEALED_CASE`）, `delivery_mode`（`FIXED` / `RANDOM`）, `print_lang`（可空）
+  - 归属与分类：`id`（雪花主键）, `sku_code`, `public_id`, `owner_site_code`, `ip_code`（关联 `cnf_catalog_ips`）, `sku_type`（`RAW_CARD` / `GRADED_CARD` / `STANDARD_CARD` / `SEALED_PACK` / `SEALED_BOX` / `SEALED_CASE`）, `delivery_mode`（`FIXED` / `RANDOM`）, `print_lang`（可空）
   - 公共展示：`display_name`（规范英文主名）, `display_name_i18n JSON`, `front_media_id`, `back_media_id`, `card_render_mode`（`AUTO_SLAB` 评级裸图自动套壳 / `DIRECT_PHOTO` 原图直出，防带壳整图重复渲染评级壳）
   - **5 个高频卡牌/评级筛选列（可空，走组合索引）**：`set_code`, `card_no`, `grade_entity`（`PSA`/`BGS`/`CGC`等）, `grade_score`（整数如 `100=10分`、`95=9.5分`）, `grade_label`（如 `BLACK_LABEL`/`GOLD_LABEL`）
   - 定价与运费计量：`pricing_mode`, `base_fmv_micro_usd`, `shipping_billing_mode`（`SLOT_BOX` / `PER_PIECE`）, `slot_units`（裸卡/散卡标品 1、评级卡/原封散包 5、原封盒/整箱 0）

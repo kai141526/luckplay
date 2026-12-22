@@ -17,7 +17,7 @@
 5. **询问确认**：等待用户确认或微调后再落盘 DDL SQL 与编写业务代码。
 
 ## 二、开发与收尾铁律（详见 `luckplay-ops/AGENTS.md`）
-- **DDL 双交付与审计公共字段**：凡涉及建表的小切片，同步在小切片文档第 2 节补全表结构/关系解释，并在 `luckplay-core-server/migrations/000X_*.{up,down}.sql` 落盘可执行 DDL；所有关键业务与基础表统一必带 `is_delete`（`0` 正常 / `1` 删除）、`create_by`、`update_by`、`created_at`、`updated_at`（见 `02-schema-and-i18n-blueprint.md` §1.5）。
+- **DDL 双交付、雪花主键与中文注释铁律**：凡涉及建表的小切片，同步在小切片文档第 2 节补全表结构/关系解释，并在 `luckplay-core-server/migrations/000X_*.{up,down}.sql` 落盘可执行 DDL；严格遵守 `02-schema-and-i18n-blueprint.md` §1.4~§1.6：① 单列主键统一为雪花 `id BIGINT UNSIGNED NOT NULL PRIMARY KEY`（对外编号紧跟其下，HTTP DTO 必用强类型 `idgen.ID` 强制 JSON 字符串化防 JS 丢精度）；② 必带 `is_delete`（`0` 正常 / `1` 删除）、`create_by`、`update_by`、`created_at`、`updated_at`；③ **每张表与每个字段必须带完整中文 `COMMENT`**。
 - **小切片只增不重排**：补漏功能直接在对应大切片目录下顺延追加（如 `S2.5`），不改后续编号。
 - **Mango-Lite 分级验收**：`Risk: HIGH` 必须跑迁移往返 + 核心单测 + 1 次独立只读 Reviewer 对照 `00-top0-invariants.md` 审计 Diff。
 - **收尾强制 3 处同步打标**：完成或中途暂停时，必须同步更新「小切片 `Status`」「`luckplay-ops/docs/INDEX.md` 状态与计数」「`luckplay-ops/docs/PROGRESS.md` 当前断点与流水」。

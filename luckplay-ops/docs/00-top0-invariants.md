@@ -11,13 +11,13 @@
 1. **玩家与钱包层**
    `bd_users(id ASC)` → `br_wallet_accounts(user_id ASC)` → `br_user_rail_net_deposits(user_id, rail ASC)` → `br_payout_velocity_locks(USER 先于 DEST_HASH ASC)`
 2. **收款、充值与履约订单层**
-   `bd_user_payout_accounts(id ASC)` → `br_payment_attempts(attempt_id ASC)` → `cnf_shipping_zones(zone_id ASC)` → `br_shipment_parcels(parcel_id ASC)` → `br_shipment_parcel_items(parcel_item_id ASC)` → `br_procurement_tasks(task_id ASC)` → `br_compensation_payables(payable_id ASC)` → `br_buyback_orders(order_id ASC)` → `br_payout_legs(leg_id ASC)` → `br_payout_attempts(attempt_id ASC)`
+   `bd_user_payout_accounts(id ASC)` → `br_payment_attempts(id ASC)` → `cnf_shipping_zones(id ASC)` → `br_shipment_parcels(id ASC)` → `br_shipment_parcel_items(id ASC)` → `br_procurement_tasks(id ASC)` → `br_compensation_payables(id ASC)` → `br_buyback_orders(id ASC)` → `br_payout_legs(id ASC)` → `br_payout_attempts(id ASC)`
 3. **藏品与商品库存层**
-   `br_vault_items(id ASC)` → `bd_skus(sku_id ASC)` → `bd_sku_site_prices(sku_id, site_code ASC)` → `br_inv_sku_supply_state(warehouse_id, sku_id ASC)` → `br_inv_supply_ledger(warehouse_id, sku_id ASC)` → `br_inv_futures_quota_ledger(warehouse_id, sku_id, supply_revision ASC)` → `br_inv_stock_lots(lot_id ASC)`
+   `br_vault_items(id ASC)` → `bd_skus(id ASC)` → `bd_sku_site_prices(sku_id, site_code ASC)` → `br_inv_sku_supply_state(warehouse_id, sku_id ASC)` → `br_inv_supply_ledger(warehouse_id, sku_id ASC)` → `br_inv_futures_quota_ledger(warehouse_id, sku_id, supply_revision ASC)` → `br_inv_stock_lots(id ASC)`
 4. **卡包与概率池层**
-   `bd_packs(pack_id ASC)` → `bd_pack_site_listings(pack_id, site_code ASC)` → `bd_pool_versions(id ASC)`
+   `bd_packs(id ASC)` → `bd_pack_site_listings(pack_id, site_code ASC)` → `bd_pool_versions(id ASC)`
 5. **全站偿付、双签与托管层**
-   `br_treasury_solvency(site_code ASC)` → `br_rail_cover_buckets(site_code, rail ASC)` → `sys_maker_checker_approvals(approval_id ASC)` → `br_treasury_escrow_pools(pool_code ASC)`
+   `br_treasury_solvency(site_code ASC)` → `br_rail_cover_buckets(site_code, rail ASC)` → `sys_maker_checker_approvals(id ASC)` → `br_treasury_escrow_pools(pool_code ASC)`
 
 > **高频避坑铁律**：缺货等值积分补偿等涉及入账钱包的场景，**必须先锁 `bd_users` 和 `br_wallet_accounts`，再锁包裹与藏品**；严禁拿着包裹/藏品锁回头补锁钱包！
 
