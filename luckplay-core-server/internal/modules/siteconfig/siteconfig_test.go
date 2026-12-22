@@ -102,4 +102,37 @@ func TestSiteIsolationUnconfiguredClosedAndOptimisticLock(t *testing.T) {
 	if _, err := svc.GetPublicBootstrap(context.Background(), "SG"); !errors.Is(err, ErrSiteDisabled) {
 		t.Fatalf("expected unconfigured SG site to fail closed with ErrSiteDisabled, got %v", err)
 	}
+
+	// Publish TOPUP v2 with structured channels: only enabled valid channels are exposed in bootstrap
+	_, err = svc.PublishPolicy(context.Background(), thOp, "TH", PurposeTopup, PublishPolicyRequest{
+		ExpectedVersion: 1,
+		ConfigJSON: json.RawMessage(`{
+			"enabled": true,
+			"quote_ttl_seconds": 900,
+			"channels": [
+				{"channel_code":"TH_PROMPTPAY","rail":"FIAT","wire_currency":"THB","enabled":true,"min_credit_minor":10000,"max_credit_minor":5000000},
+				{"channel_code":"USDT_TRC20","rail":"CRYPTO_USDT","wire_currency":"USD","enabled":false,"min_credit_minor":10000,"max_credit_minor":5000000}
+			]
+		}`),
+	}, "req-5")
+	if err != nil {
+		t.Fatalf("PublishPolicy v2 failed: %v", err)
+	}
+	boot3, err := svc.GetPublicBootstrap(context.Background(), "TH")
+	if err != nil || len(boot3.TopupChannels) != 1 || boot3.TopupChannels[0].ChannelCode != "TH_PROMPTPAY" || boot3.TopupChannels[0].MinCreditMinor != 10000 {
+		t.Fatalf("expected 1 enabled TH_PROMPTPAY channel in bootstrap, got %+v err=%v", boot3.TopupChannels, err)
+	}
+
+	// Disabled TOPUP policy closes PurposesOpen["TOPUP"] and empties TopupChannels
+	_, err = svc.PublishPolicy(context.Background(), thOp, "TH", PurposeTopup, PublishPolicyRequest{
+		ExpectedVersion: 2,
+		ConfigJSON:      json.RawMessage(`{"enabled":false,"channels":[{"channel_code":"TH_PROMPTPAY","rail":"FIAT","wire_currency":"THB","enabled":true,"min_credit_minor":10000,"max_credit_minor":5000000}]}`),
+	}, "req-6")
+	if err != nil {
+		t.Fatalf("PublishPolicy v3 failed: %v", err)
+	}
+	boot4, _ := svc.GetPublicBootstrap(context.Background(), "TH")
+	if boot4.PurposesOpen["TOPUP"] || len(boot4.TopupChannels) != 0 {
+		t.Fatalf("expected closed TOPUP and empty topup_channels, got open=%v channels=%+v", boot4.PurposesOpen["TOPUP"], boot4.TopupChannels)
+	}
 }

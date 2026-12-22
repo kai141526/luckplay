@@ -1,0 +1,334 @@
+package cashier
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"luckplay-core-server/internal/kernel/ledger"
+	"luckplay-core-server/internal/platform/idgen"
+)
+
+type Service struct {
+	repo  Repository
+	cfg   ConfigProvider
+	hub   PayinHubClient
+	idGen *idgen.Generator
+	clock func() time.Time
+}
+
+func NewService(repo Repository, cfg ConfigProvider, hub PayinHubClient, idGen *idgen.Generator, clock func() time.Time) *Service {
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
+	return &Service{
+		repo:  repo,
+		cfg:   cfg,
+		hub:   hub,
+		idGen: idGen,
+		clock: clock,
+	}
+}
+
+func generateAttemptNo(nowUTC time.Time) (string, error) {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("PAY%s%s", nowUTC.UTC().Format("20060102"), strings.ToUpper(hex.EncodeToString(b[:]))), nil
+}
+
+// GetWalletSummary returns the player's single merged playable balance (100% Zone 2 MySQL read).
+func (s *Service) GetWalletSummary(ctx context.Context, userID idgen.ID) (WalletSummary, error) {
+	siteCode, homeCur, isFrozen, firstDep, primaryRail, err := s.repo.GetUserSummaryState(ctx, userID)
+	if err != nil {
+		return WalletSummary{}, err
+	}
+	if isFrozen {
+		return WalletSummary{}, ErrAccountFrozen
+	}
+	site, err := s.cfg.GetActiveSite(ctx, siteCode)
+	if err != nil {
+		return WalletSummary{}, ErrSiteUnavailable
+	}
+	acc, exists, err := s.repo.GetWalletAccount(ctx, userID)
+	if err != nil {
+		return WalletSummary{}, err
+	}
+	var playable int64
+	if exists {
+		playable, err = acc.PlayableBalanceMinor()
+		if err != nil {
+			return WalletSummary{}, err
+		}
+	}
+	return WalletSummary{
+		SiteCode:              siteCode,
+		Currency:              homeCur,
+		DisplaySymbol:         site.DisplaySymbol,
+		DisplayDecimals:       site.DisplayDecimals,
+		PlayableBalanceMinor:  playable,
+		FirstDepositCompleted: firstDep,
+		ActivePrimaryRail:     primaryRail,
+	}, nil
+}
+
+// ListTopups returns cursor-paginated top-up attempts for the player (0 JOIN, no OFFSET).
+func (s *Service) ListTopups(ctx context.Context, siteCode string, userID idgen.ID, cursorID idgen.ID, limit int) ([]PaymentAttempt, error) {
+	return s.repo.ListTopupAttemptsCursor(ctx, strings.ToUpper(strings.TrimSpace(siteCode)), userID, cursorID, limit)
+}
+
+type CreateTopupInput struct {
+	UserID            idgen.ID
+	UserPublicUID     string
+	SiteCode          string
+	ChannelCode       string
+	CreditAmountMinor int64
+	IdempotencyKey    string
+}
+
+func findEnabledChannel(pol TopupPolicyConfig, channelCode string) (TopupChannelConfig, bool) {
+	want := strings.ToUpper(strings.TrimSpace(channelCode))
+	for _, ch := range pol.Channels {
+		if strings.EqualFold(strings.TrimSpace(ch.ChannelCode), want) && ch.Enabled {
+			return ch, true
+		}
+	}
+	return TopupChannelConfig{}, false
+}
+
+func findChannelAnyStatus(pol TopupPolicyConfig, channelCode string) (TopupChannelConfig, bool) {
+	want := strings.ToUpper(strings.TrimSpace(channelCode))
+	for _, ch := range pol.Channels {
+		if strings.EqualFold(strings.TrimSpace(ch.ChannelCode), want) {
+			return ch, true
+		}
+	}
+	return TopupChannelConfig{}, false
+}
+
+// CreateTopup follows §5.10.3 strictly:
+// Phase 1: short DB tx to validate policy/FX and persist INITIATED attempt (release all locks).
+// Phase 2: lock-free S2S call to external-hub :18712 (6s hard timeout).
+// Phase 3: short DB tx to transition INITIATED -> PENDING_PAY.
+func (s *Service) CreateTopup(ctx context.Context, in CreateTopupInput) (PaymentAttempt, error) {
+	idemKey := strings.TrimSpace(in.IdempotencyKey)
+	if idemKey == "" {
+		return PaymentAttempt{}, ErrInvalidIdempotencyKey
+	}
+	siteCode := strings.ToUpper(strings.TrimSpace(in.SiteCode))
+	now := s.clock().UTC()
+
+	// Verify user state & site
+	uSite, uCur, isFrozen, _, _, err := s.repo.GetUserSummaryState(ctx, in.UserID)
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	if isFrozen {
+		return PaymentAttempt{}, ErrAccountFrozen
+	}
+	if !strings.EqualFold(uSite, siteCode) {
+		return PaymentAttempt{}, ErrSiteUnavailable
+	}
+	site, err := s.cfg.GetActiveSite(ctx, siteCode)
+	if err != nil {
+		return PaymentAttempt{}, ErrSiteUnavailable
+	}
+	if !strings.EqualFold(uCur, site.Currency) {
+		return PaymentAttempt{}, ErrSiteUnavailable
+	}
+
+	// Verify TOPUP policy & channel (Unconfigured = Closed)
+	topupPol, ok, err := s.cfg.GetActiveTopupPolicy(ctx, siteCode, now)
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	if !ok || !topupPol.Enabled {
+		return PaymentAttempt{}, ErrTopupPolicyClosed
+	}
+	ch, ok := findEnabledChannel(topupPol, in.ChannelCode)
+	if !ok || !ledger.ValidActiveRail(ch.Rail) {
+		return PaymentAttempt{}, ErrTopupPolicyClosed
+	}
+	if ch.MinCreditMinor <= 0 || ch.MaxCreditMinor <= 0 || ch.MinCreditMinor > ch.MaxCreditMinor {
+		return PaymentAttempt{}, ErrTopupPolicyClosed
+	}
+	if in.CreditAmountMinor < ch.MinCreditMinor || in.CreditAmountMinor > ch.MaxCreditMinor {
+		return PaymentAttempt{}, ErrInvalidAmount
+	}
+
+	// Lock active FX version (zero default fallback!)
+	fx, ok, err := s.cfg.GetActiveFXRate(ctx, siteCode, now)
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	if !ok {
+		return PaymentAttempt{}, ErrFXRateUnavailable
+	}
+
+	wireMinor, frozenMicroUSD, err := ComputeQuoteAmounts(ch.Rail, uCur, site.DisplayDecimals, ch.WireCurrency, in.CreditAmountMinor, fx)
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+
+	ttlSec := topupPol.QuoteTTLSeconds
+	if ttlSec <= 0 {
+		ttlSec = DefaultQuoteTTLSeconds
+	}
+
+	attID, err := s.idGen.NextID()
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	attNo, err := generateAttemptNo(now)
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	fxID := fx.ID
+	actor := "usr:" + strings.TrimSpace(in.UserPublicUID)
+
+	// Phase 1: short DB transaction — persist INITIATED and release locks before any external HTTP.
+	createdRes, err := s.repo.CreateInitiatedAttemptTx(ctx, PaymentAttempt{
+		ID:                attID,
+		AttemptNo:         attNo,
+		SiteCode:          siteCode,
+		UserID:            in.UserID,
+		Purpose:           PurposeTopup,
+		Rail:              string(ch.Rail),
+		ChannelCode:       strings.ToUpper(strings.TrimSpace(ch.ChannelCode)),
+		IdempotencyKey:    idemKey,
+		FXRateSnapshotID:  &fxID,
+		WireCurrency:      strings.ToUpper(strings.TrimSpace(ch.WireCurrency)),
+		WireAmountMinor:   wireMinor,
+		CreditCurrency:    uCur,
+		CreditAmountMinor: in.CreditAmountMinor,
+		FrozenMicroUSD:    frozenMicroUSD,
+		FeeMinor:          0,
+		Status:            StatusInitiated,
+		PayExpiresAt:      now.Add(time.Duration(ttlSec) * time.Second),
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}, actor)
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	if createdRes.Existing {
+		if createdRes.Attempt.Status != StatusInitiated {
+			return createdRes.Attempt, nil
+		}
+		if now.After(createdRes.Attempt.PayExpiresAt.UTC()) {
+			_ = s.repo.MarkAttemptExpiredTx(ctx, createdRes.Attempt.ID, "sys:cashier", now)
+			return PaymentAttempt{}, ErrAttemptExpired
+		}
+		return PaymentAttempt{}, ErrIdempotencyInProgress
+	}
+	att := createdRes.Attempt
+
+	// Phase 2: lock-free outbound S2S call to external-hub :18712 (6s hard timeout)
+	if s.hub == nil {
+		_ = s.repo.MarkAttemptCreateFailedTx(ctx, att.ID, "HUB_CLIENT_UNCONFIGURED", "sys:cashier", s.clock().UTC())
+		return PaymentAttempt{}, ErrProviderUnavailable
+	}
+	hubResp, err := s.hub.CreatePayin(ctx, HubCreatePayinRequest{
+		AttemptNo:       att.AttemptNo,
+		SiteCode:        att.SiteCode,
+		Purpose:         att.Purpose,
+		Rail:            att.Rail,
+		ChannelCode:     att.ChannelCode,
+		WireCurrency:    att.WireCurrency,
+		WireAmountMinor: att.WireAmountMinor,
+		PayExpiresAtUTC: att.PayExpiresAt.UTC().Format(time.RFC3339),
+	})
+	if err != nil {
+		_ = s.repo.MarkAttemptCreateFailedTx(ctx, att.ID, "HUB_CREATE_FAILED", "sys:cashier", s.clock().UTC())
+		return PaymentAttempt{}, fmt.Errorf("%w: %v", ErrProviderUnavailable, err)
+	}
+
+	// Phase 3: short DB transaction — transition INITIATED -> PENDING_PAY
+	return s.repo.MarkAttemptPendingPayTx(ctx, att.ID, hubResp.ProviderCode, hubResp.ProviderOrderNo, hubResp.CashierURL, "sys:cashier", s.clock().UTC())
+}
+
+// ProcessPayinCallback handles a pulled callback message from NATS JetStream idempotently.
+func (s *Service) ProcessPayinCallback(ctx context.Context, cb PayinCallbackMessage) (SettlementOutcome, error) {
+	status := strings.ToUpper(strings.TrimSpace(cb.Status))
+	if status != "SUCCEEDED" && status != "FAILED" {
+		return SettlementOutcome{}, fmt.Errorf("%w: unsupported status %q", ErrInvalidCallback, cb.Status)
+	}
+	cb.Status = status
+	if status == "SUCCEEDED" && (strings.TrimSpace(cb.ProviderCode) == "" || strings.TrimSpace(cb.ProviderTxID) == "") {
+		return SettlementOutcome{}, fmt.Errorf("%w: SUCCEEDED callback requires non-empty provider_code and provider_tx_id", ErrInvalidCallback)
+	}
+
+	now := s.clock().UTC()
+	var paidAt time.Time
+	if rawPaid := strings.TrimSpace(cb.PaidAtUTC); rawPaid != "" {
+		parsed, err := time.Parse(time.RFC3339, rawPaid)
+		if err != nil {
+			parsed, err = time.Parse(time.RFC3339Nano, rawPaid)
+		}
+		if err != nil {
+			return SettlementOutcome{}, fmt.Errorf("%w: invalid paid_at_utc", ErrInvalidCallback)
+		}
+		paidAt = parsed.UTC()
+	} else if status == "SUCCEEDED" {
+		return SettlementOutcome{}, fmt.Errorf("%w: missing paid_at_utc on SUCCEEDED callback", ErrInvalidCallback)
+	} else {
+		paidAt = now
+	}
+
+	att, err := s.repo.FindAttemptByNo(ctx, cb.AttemptNo)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	if att.Purpose != PurposeTopup {
+		return SettlementOutcome{}, fmt.Errorf("%w: unsupported attempt purpose %q", ErrInvalidCallback, att.Purpose)
+	}
+
+	// Determine first-deposit qualification & channel cooldown from active site policies (fail-closed on DB errors & unconfigured).
+	pol, polOK, err := s.cfg.GetActiveTopupPolicy(ctx, att.SiteCode, now)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	var cooldownSec int64
+	if polOK {
+		if ch, found := findChannelAnyStatus(pol, att.ChannelCode); found && ch.CooldownSeconds > 0 {
+			cooldownSec = ch.CooldownSeconds
+		}
+	}
+
+	// T0-6 Unconfigured = Closed: require an active, enabled FIRST_DEPOSIT policy to trigger first-deposit unlock.
+	fdPol, fdOK, err := s.cfg.GetActiveFirstDepositPolicy(ctx, att.SiteCode, now)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	qualifiesFirstDep := att.Purpose == PurposeTopup && fdOK && fdPol.Enabled &&
+		(fdPol.MinQualifyingMinor <= 0 || att.CreditAmountMinor >= fdPol.MinQualifyingMinor)
+
+	return s.repo.SettlePayinCallbackTx(ctx, SettleAttemptParams{
+		AttemptID:             att.ID,
+		Callback:              cb,
+		PaidAtUTC:             paidAt,
+		NowUTC:                now,
+		QualifiesFirstDeposit: qualifiesFirstDep,
+		CooldownSeconds:       cooldownSec,
+		Actor:                 "sys:payin_pull_worker",
+		NewID:                 s.idGen.NextID,
+	})
+}
+
+func (s *Service) SeedTreasuryReserve(ctx context.Context, siteCode string, rail ledger.Rail, addMicroUSD int64, actor string) (TreasurySeedResult, error) {
+	code := strings.ToUpper(strings.TrimSpace(siteCode))
+	if _, err := s.cfg.GetActiveSite(ctx, code); err != nil {
+		return TreasurySeedResult{}, ErrSiteUnavailable
+	}
+	return s.repo.SeedTreasuryReserveTx(ctx, code, rail, addMicroUSD, strings.TrimSpace(actor), s.clock().UTC())
+}
+
+// Helper for verifying errors outside package
+func IsDuplicateProviderTx(err error) bool {
+	return errors.Is(err, ErrProviderTxDuplicate)
+}

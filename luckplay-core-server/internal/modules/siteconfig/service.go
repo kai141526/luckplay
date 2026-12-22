@@ -273,10 +273,45 @@ func (s *Service) GetPublicBootstrap(ctx context.Context, siteCode string) (Site
 		return SiteBootstrap{}, err
 	}
 	now := s.clock().UTC()
+	topupChannels := make([]PublicTopupChannel, 0)
 	for _, pol := range activePolicies {
-		if pol.IsActive && !pol.EffectiveAt.After(now) {
-			openMap[string(pol.Purpose)] = true
+		if !pol.IsActive || pol.EffectiveAt.After(now) {
+			continue
 		}
+		if pol.Purpose == PurposeTopup {
+			var parsed struct {
+				Enabled  *bool `json:"enabled"`
+				Channels []struct {
+					ChannelCode    string `json:"channel_code"`
+					Rail           string `json:"rail"`
+					WireCurrency   string `json:"wire_currency"`
+					Enabled        bool   `json:"enabled"`
+					MinCreditMinor int64  `json:"min_credit_minor"`
+					MaxCreditMinor int64  `json:"max_credit_minor"`
+				} `json:"channels"`
+			}
+			if err := json.Unmarshal(pol.ConfigJSON, &parsed); err == nil {
+				if parsed.Enabled != nil && !*parsed.Enabled {
+					openMap[string(PurposeTopup)] = false
+					continue
+				}
+				openMap[string(PurposeTopup)] = true
+				for _, ch := range parsed.Channels {
+					if !ch.Enabled || strings.TrimSpace(ch.ChannelCode) == "" || ch.MinCreditMinor <= 0 || ch.MaxCreditMinor < ch.MinCreditMinor {
+						continue
+					}
+					topupChannels = append(topupChannels, PublicTopupChannel{
+						ChannelCode:    strings.ToUpper(strings.TrimSpace(ch.ChannelCode)),
+						Rail:           strings.ToUpper(strings.TrimSpace(ch.Rail)),
+						WireCurrency:   strings.ToUpper(strings.TrimSpace(ch.WireCurrency)),
+						MinCreditMinor: ch.MinCreditMinor,
+						MaxCreditMinor: ch.MaxCreditMinor,
+					})
+				}
+				continue
+			}
+		}
+		openMap[string(pol.Purpose)] = true
 	}
 
 	return SiteBootstrap{
@@ -291,5 +326,22 @@ func (s *Service) GetPublicBootstrap(ctx context.Context, siteCode string) (Site
 		DefaultLanguage: site.DefaultLanguage,
 		SettlementMode:  site.SettlementMode,
 		PurposesOpen:    openMap,
+		TopupChannels:   topupChannels,
 	}, nil
+}
+
+// GetEffectivePolicy returns the active, already-effective policy for internal Zone 2 business modules.
+func (s *Service) GetEffectivePolicy(ctx context.Context, siteCode string, purpose PolicyPurpose, nowUTC time.Time) (SitePolicy, bool, error) {
+	code := normalizeSiteCode(siteCode)
+	if !isValidSiteCode(code) || !ValidPurpose(purpose) {
+		return SitePolicy{}, false, nil
+	}
+	pol, ok, err := s.repo.GetActivePolicy(ctx, code, purpose)
+	if err != nil || !ok {
+		return SitePolicy{}, false, err
+	}
+	if !pol.IsActive || pol.EffectiveAt.After(nowUTC.UTC()) {
+		return SitePolicy{}, false, nil
+	}
+	return pol, true, nil
 }

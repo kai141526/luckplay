@@ -87,6 +87,9 @@ func TestMigration0001Standards(t *testing.T) {
 		if p.Version == "0002" && cnt != 4 {
 			t.Fatalf("expected exactly 4 CREATE TABLE statements in 0002, got %d", cnt)
 		}
+		if p.Version == "0003" && cnt != 10 {
+			t.Fatalf("expected exactly 10 CREATE TABLE statements in 0003, got %d", cnt)
+		}
 	}
 }
 

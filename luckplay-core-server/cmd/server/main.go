@@ -17,6 +17,7 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/redis/go-redis/v9"
 
+	"luckplay-core-server/internal/modules/cashier"
 	platformdb "luckplay-core-server/internal/platform/db"
 )
 
@@ -93,6 +94,7 @@ func main() {
 		CaptchaRequired:    envBool("CAPTCHA_REQUIRED", appEnv != "local"),
 		AllowedOrigins:     envList("PLAYER_ALLOWED_ORIGINS"),
 		RiskIPFallbackKey:  envOrDefault("RISK_IP_SECRET_CURR", "local-dev-risk-ip-secret-curr-change-me"),
+		NATSURL:            strings.TrimSpace(os.Getenv("NATS_URL")),
 		RedisClient:        redisClient,
 		Clock:              defaultClock,
 	}
@@ -150,11 +152,34 @@ func main() {
 		}
 	}
 
+	// Start Zone 2 Pull-Only NATS JetStream consumer when role is all|worker and NATS_URL is configured (§5.9 & T0-6).
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	var pullConsumer *cashier.NATSPullConsumer
+	if (cfg.Role == "all" || cfg.Role == "worker") && cfg.NATSURL != "" {
+		initCtx, initCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		pc, err := cashier.NewNATSPullConsumer(initCtx, cfg.NATSURL, deps.Cashier)
+		initCancel()
+		if err != nil {
+			workerCancel()
+			log.Fatalf("[luckplay-core-server] NATS JetStream pull consumer init failed (%s): %v", cfg.NATSURL, err)
+		}
+		pullConsumer = pc
+		go pullConsumer.Run(workerCtx)
+	}
+	// Cancel workerCtx BEFORE closing NATS connection so in-flight Ack() calls finish cleanly (LIFO order).
+	defer func() {
+		workerCancel()
+		if pullConsumer != nil {
+			pullConsumer.Close()
+		}
+	}()
+
 	if cfg.Role == "worker" {
 		log.Printf("[luckplay-core-server] running in worker-only mode (env=%s); waiting for signal", cfg.Env)
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 		<-sigCh
+		workerCancel()
 		return
 	}
 

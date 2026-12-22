@@ -14,6 +14,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"luckplay-external-hub/internal/payment"
 	"luckplay-external-hub/internal/s2s"
 )
 
@@ -57,8 +58,22 @@ func main() {
 		log.Printf("[luckplay-external-hub] connected to Zone 3 Redis (%s db=%d)", redisAddr, dbNum)
 	}
 
+	var payinPub payment.CallbackPublisher = payment.NewMemoryPublisher()
+	if natsURL := strings.TrimSpace(os.Getenv("NATS_URL")); natsURL != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		np, err := payment.NewNATSPublisher(ctx, natsURL)
+		cancel()
+		if err != nil {
+			log.Fatalf("[luckplay-external-hub] NATS JetStream init failed (%s): %v", natsURL, err)
+		}
+		defer np.Close()
+		payinPub = np
+		log.Printf("[luckplay-external-hub] connected to NATS JetStream (%s)", natsURL)
+	}
+
 	cfg := HubConfig{
 		PublicAddr:      envOrDefault("HUB_PUBLIC_ADDR", ":18711"),
+		PublicBaseURL:   envOrDefault("HUB_PUBLIC_BASE_URL", "http://127.0.0.1:18711"),
 		InternalAddr:    envOrDefault("HUB_INTERNAL_ADDR", ":18712"),
 		LogisticsAddr:   envOrDefault("HUB_LOGISTICS_ADDR", ":8444"),
 		Env:             appEnv,
@@ -67,6 +82,7 @@ func main() {
 		S2SKeyID:        envOrDefault("S2S_KEY_ID", "hub-local-v1"),
 		S2SSecret:       envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
 		NonceStore:      nonceStore,
+		PayinPublisher:  payinPub,
 		Clock:           clock,
 	}
 

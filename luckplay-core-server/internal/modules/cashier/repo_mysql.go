@@ -1,0 +1,994 @@
+package cashier
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
+
+	"luckplay-core-server/internal/kernel/ledger"
+	"luckplay-core-server/internal/kernel/solvency"
+	"luckplay-core-server/internal/platform/idgen"
+)
+
+type MySQLRepository struct {
+	db *sql.DB
+}
+
+func NewMySQLRepository(db *sql.DB) *MySQLRepository {
+	return &MySQLRepository{db: db}
+}
+
+func isMySQLDup(err error) bool {
+	var me *mysql.MySQLError
+	return errors.As(err, &me) && me.Number == 1062
+}
+
+func (r *MySQLRepository) GetWalletAccount(ctx context.Context, userID idgen.ID) (ledger.Account, bool, error) {
+	const q = `
+SELECT user_id, site_code, currency,
+       paid_balance_minor, paid_balance_micro_usd,
+       free_balance_minor, free_balance_micro_usd,
+       free_locked_balance_minor, free_locked_balance_micro_usd,
+       fresh_paid_remaining_minor, version
+FROM br_wallet_accounts
+WHERE user_id = ? AND is_delete = 0
+LIMIT 1`
+	var uid idgen.ID
+	var acc ledger.Account
+	var cur string
+	err := r.db.QueryRowContext(ctx, q, userID).Scan(
+		&uid, &acc.SiteCode, &cur,
+		&acc.PaidMinor, &acc.PaidMicroUSD,
+		&acc.FreeMinor, &acc.FreeMicroUSD,
+		&acc.FreeLockedMinor, &acc.FreeLockedMicroUSD,
+		&acc.FreshPaidRemainingMinor, &acc.Version,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ledger.Account{}, false, nil
+	}
+	if err != nil {
+		return ledger.Account{}, false, err
+	}
+	acc.UserID = int64(uid)
+	acc.Currency = ledger.Currency(cur)
+	return acc, true, nil
+}
+
+func (r *MySQLRepository) GetUserSummaryState(ctx context.Context, userID idgen.ID) (siteCode, homeCurrency string, isFrozen, firstDepCompleted bool, activePrimaryRail string, err error) {
+	const q = `
+SELECT site_code, home_currency, is_frozen, first_deposit_completed, active_primary_rail
+FROM bd_users
+WHERE id = ? AND is_delete = 0
+LIMIT 1`
+	var frozenInt, firstInt int
+	err = r.db.QueryRowContext(ctx, q, userID).Scan(&siteCode, &homeCurrency, &frozenInt, &firstInt, &activePrimaryRail)
+	if err != nil {
+		return "", "", false, false, "", err
+	}
+	return siteCode, homeCurrency, frozenInt == 1, firstInt == 1, activePrimaryRail, nil
+}
+
+func scanPaymentAttempt(scanner interface{ Scan(dest ...any) error }) (PaymentAttempt, error) {
+	var a PaymentAttempt
+	var provTx sql.NullString
+	var fxID sql.NullInt64
+	var paidAt, settledAt sql.NullTime
+	err := scanner.Scan(
+		&a.ID, &a.AttemptNo, &a.SiteCode, &a.UserID, &a.Purpose, &a.Rail, &a.ChannelCode,
+		&a.ProviderCode, &a.ProviderOrderNo, &provTx, &a.IdempotencyKey, &fxID,
+		&a.WireCurrency, &a.WireAmountMinor, &a.CreditCurrency, &a.CreditAmountMinor,
+		&a.FrozenMicroUSD, &a.FeeMinor, &a.Status, &a.CashierURL,
+		&a.PayExpiresAt, &paidAt, &settledAt, &a.FailureReason, &a.Version,
+		&a.CreatedAt, &a.UpdatedAt,
+	)
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	if provTx.Valid {
+		a.ProviderTxID = provTx.String
+	}
+	if fxID.Valid && fxID.Int64 > 0 {
+		v := idgen.ID(fxID.Int64)
+		a.FXRateSnapshotID = &v
+	}
+	if paidAt.Valid {
+		t := paidAt.Time.UTC()
+		a.PaidAt = &t
+	}
+	if settledAt.Valid {
+		t := settledAt.Time.UTC()
+		a.SettledAt = &t
+	}
+	a.PayExpiresAt = a.PayExpiresAt.UTC()
+	a.CreatedAt = a.CreatedAt.UTC()
+	a.UpdatedAt = a.UpdatedAt.UTC()
+	return a, nil
+}
+
+const selectAttemptCols = `
+id, attempt_no, site_code, user_id, purpose, rail, channel_code,
+provider_code, provider_order_no, provider_tx_id, idempotency_key, fx_rate_snapshot_id,
+wire_currency, wire_amount_minor, credit_currency, credit_amount_minor,
+frozen_micro_usd, fee_minor, status, cashier_url,
+pay_expires_at, paid_at, settled_at, failure_reason, version,
+created_at, updated_at`
+
+func (r *MySQLRepository) ListTopupAttemptsCursor(ctx context.Context, siteCode string, userID idgen.ID, cursorID idgen.ID, limit int) ([]PaymentAttempt, error) {
+	if limit <= 0 || limit > MaxTopupListLimit {
+		limit = DefaultTopupListLimit
+	}
+	var rows *sql.Rows
+	var err error
+	if cursorID > 0 {
+		q := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts
+WHERE site_code = ? AND user_id = ? AND purpose = 'TOPUP' AND is_delete = 0 AND id < ?
+ORDER BY id DESC LIMIT ?`
+		rows, err = r.db.QueryContext(ctx, q, siteCode, userID, cursorID, limit)
+	} else {
+		q := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts
+WHERE site_code = ? AND user_id = ? AND purpose = 'TOPUP' AND is_delete = 0
+ORDER BY id DESC LIMIT ?`
+		rows, err = r.db.QueryContext(ctx, q, siteCode, userID, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]PaymentAttempt, 0, limit)
+	for rows.Next() {
+		a, err := scanPaymentAttempt(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *MySQLRepository) FindAttemptByNo(ctx context.Context, attemptNo string) (PaymentAttempt, error) {
+	q := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts WHERE attempt_no = ? AND is_delete = 0 LIMIT 1`
+	a, err := scanPaymentAttempt(r.db.QueryRowContext(ctx, q, strings.TrimSpace(attemptNo)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return PaymentAttempt{}, ErrAttemptNotFound
+	}
+	return a, err
+}
+
+func sameAttemptIdemParams(a, b PaymentAttempt) bool {
+	return a.SiteCode == b.SiteCode &&
+		a.Purpose == b.Purpose &&
+		a.Rail == b.Rail &&
+		a.ChannelCode == b.ChannelCode &&
+		a.CreditCurrency == b.CreditCurrency &&
+		a.CreditAmountMinor == b.CreditAmountMinor
+}
+
+func (r *MySQLRepository) CreateInitiatedAttemptTx(ctx context.Context, attempt PaymentAttempt, actor string) (CreateAttemptResult, error) {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return CreateAttemptResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Check idempotency first
+	qExisting := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts WHERE user_id = ? AND purpose = ? AND idempotency_key = ? AND is_delete = 0 LIMIT 1`
+	if existing, err := scanPaymentAttempt(tx.QueryRowContext(ctx, qExisting, attempt.UserID, attempt.Purpose, attempt.IdempotencyKey)); err == nil {
+		if !sameAttemptIdemParams(existing, attempt) {
+			return CreateAttemptResult{}, ErrIdempotencyConflict
+		}
+		return CreateAttemptResult{Attempt: existing, Existing: true}, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return CreateAttemptResult{}, err
+	}
+
+	var fxArg any
+	if attempt.FXRateSnapshotID != nil {
+		fxArg = *attempt.FXRateSnapshotID
+	}
+	const ins = `
+INSERT INTO br_payment_attempts (
+    id, attempt_no, site_code, user_id, purpose, rail, channel_code,
+    provider_code, provider_order_no, provider_tx_id, idempotency_key, fx_rate_snapshot_id,
+    wire_currency, wire_amount_minor, credit_currency, credit_amount_minor,
+    frozen_micro_usd, fee_minor, status, cashier_url, pay_expires_at,
+    failure_reason, version, is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, '', '', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, '', 1, 0, ?, ?, ?, ?)`
+	if _, err := tx.ExecContext(ctx, ins,
+		attempt.ID, attempt.AttemptNo, attempt.SiteCode, attempt.UserID, attempt.Purpose, attempt.Rail, attempt.ChannelCode,
+		attempt.IdempotencyKey, fxArg,
+		attempt.WireCurrency, attempt.WireAmountMinor, attempt.CreditCurrency, attempt.CreditAmountMinor,
+		attempt.FrozenMicroUSD, attempt.FeeMinor, StatusInitiated, attempt.PayExpiresAt.UTC(),
+		actor, actor, attempt.CreatedAt.UTC(), attempt.UpdatedAt.UTC(),
+	); err != nil {
+		if isMySQLDup(err) {
+			_ = tx.Rollback()
+			existing, findErr := scanPaymentAttempt(r.db.QueryRowContext(ctx, qExisting, attempt.UserID, attempt.Purpose, attempt.IdempotencyKey))
+			if findErr != nil {
+				return CreateAttemptResult{}, err
+			}
+			if !sameAttemptIdemParams(existing, attempt) {
+				return CreateAttemptResult{}, ErrIdempotencyConflict
+			}
+			return CreateAttemptResult{Attempt: existing, Existing: true}, nil
+		}
+		return CreateAttemptResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CreateAttemptResult{}, err
+	}
+	attempt.Status = StatusInitiated
+	attempt.Version = 1
+	return CreateAttemptResult{Attempt: attempt, Existing: false}, nil
+}
+
+func (r *MySQLRepository) MarkAttemptPendingPayTx(ctx context.Context, attemptID idgen.ID, providerCode, providerOrderNo, cashierURL, actor string, nowUTC time.Time) (PaymentAttempt, error) {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	const upd = `
+UPDATE br_payment_attempts
+SET status = ?, provider_code = ?, provider_order_no = ?, cashier_url = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE id = ? AND status = ? AND is_delete = 0`
+	res, err := tx.ExecContext(ctx, upd, StatusPendingPay, providerCode, providerOrderNo, cashierURL, actor, nowUTC.UTC(), attemptID, StatusInitiated)
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	aff, _ := res.RowsAffected()
+	q := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts WHERE id = ? AND is_delete = 0 LIMIT 1`
+	a, err := scanPaymentAttempt(tx.QueryRowContext(ctx, q, attemptID))
+	if err != nil {
+		return PaymentAttempt{}, err
+	}
+	if aff == 0 && a.Status != StatusPendingPay {
+		return PaymentAttempt{}, fmt.Errorf("%w: attempt status transitioned to %s concurrently", ErrProviderUnavailable, a.Status)
+	}
+	if err := tx.Commit(); err != nil {
+		return PaymentAttempt{}, err
+	}
+	return a, nil
+}
+
+func (r *MySQLRepository) MarkAttemptCreateFailedTx(ctx context.Context, attemptID idgen.ID, reason, actor string, nowUTC time.Time) error {
+	const upd = `
+UPDATE br_payment_attempts
+SET status = ?, failure_reason = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE id = ? AND status = ? AND is_delete = 0`
+	_, err := r.db.ExecContext(ctx, upd, StatusFailed, reason, actor, nowUTC.UTC(), attemptID, StatusInitiated)
+	return err
+}
+
+func (r *MySQLRepository) MarkAttemptExpiredTx(ctx context.Context, attemptID idgen.ID, actor string, nowUTC time.Time) error {
+	const upd = `
+UPDATE br_payment_attempts
+SET status = ?, failure_reason = 'PAY_WINDOW_EXPIRED', version = version + 1, update_by = ?, updated_at = ?
+WHERE id = ? AND status IN (?, ?) AND is_delete = 0`
+	_, err := r.db.ExecContext(ctx, upd, StatusExpired, actor, nowUTC.UTC(), attemptID, StatusInitiated, StatusPendingPay)
+	return err
+}
+
+func lockOrInitWalletTx(ctx context.Context, tx *sql.Tx, userID idgen.ID, siteCode, currency, actor string, nowUTC time.Time) (ledger.Account, error) {
+	const sel = `
+SELECT user_id, site_code, currency,
+       paid_balance_minor, paid_balance_micro_usd,
+       free_balance_minor, free_balance_micro_usd,
+       free_locked_balance_minor, free_locked_balance_micro_usd,
+       fresh_paid_remaining_minor, version
+FROM br_wallet_accounts
+WHERE user_id = ? AND is_delete = 0
+FOR UPDATE`
+	scanWallet := func() (ledger.Account, error) {
+		var uid idgen.ID
+		var acc ledger.Account
+		var cur string
+		err := tx.QueryRowContext(ctx, sel, userID).Scan(
+			&uid, &acc.SiteCode, &cur,
+			&acc.PaidMinor, &acc.PaidMicroUSD,
+			&acc.FreeMinor, &acc.FreeMicroUSD,
+			&acc.FreeLockedMinor, &acc.FreeLockedMicroUSD,
+			&acc.FreshPaidRemainingMinor, &acc.Version,
+		)
+		if err != nil {
+			return ledger.Account{}, err
+		}
+		acc.UserID = int64(uid)
+		acc.Currency = ledger.Currency(cur)
+		return acc, nil
+	}
+
+	acc, err := scanWallet()
+	if err == nil {
+		return acc, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return ledger.Account{}, err
+	}
+	// Use ON DUPLICATE KEY UPDATE (X-lock) instead of INSERT IGNORE (S-lock) to avoid InnoDB S->X deadlock.
+	const ins = `
+INSERT INTO br_wallet_accounts (
+    user_id, site_code, currency,
+    paid_balance_minor, paid_balance_micro_usd,
+    free_balance_minor, free_balance_micro_usd,
+    free_locked_balance_minor, free_locked_balance_micro_usd,
+    fresh_paid_remaining_minor, version, is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 1, 0, ?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE version = version`
+	if _, err := tx.ExecContext(ctx, ins, userID, siteCode, currency, actor, actor, nowUTC.UTC(), nowUTC.UTC()); err != nil {
+		return ledger.Account{}, err
+	}
+	return scanWallet()
+}
+
+func lockOrInitRailNetTx(ctx context.Context, tx *sql.Tx, userID idgen.ID, rail ledger.Rail, siteCode, currency, actor string, nowUTC time.Time) (ledger.RailWatermarkState, uint64, error) {
+	const sel = `
+SELECT cooling_minor, settled_remaining_minor, settled_remaining_micro_usd,
+       inflight_reserved_minor, inflight_reserved_micro_usd,
+       chargeback_deficit_minor, chargeback_deficit_micro_usd, version
+FROM br_user_rail_net_deposits
+WHERE user_id = ? AND rail = ? AND is_delete = 0
+FOR UPDATE`
+	scanRail := func() (ledger.RailWatermarkState, uint64, error) {
+		var st ledger.RailWatermarkState
+		var ver uint64
+		err := tx.QueryRowContext(ctx, sel, userID, string(rail)).Scan(
+			&st.CoolingMinor, &st.SettledRemainingMinor, &st.SettledRemainingMicroUSD,
+			&st.InflightReservedMinor, &st.InflightReservedMicroUSD,
+			&st.ChargebackDeficitMinor, &st.ChargebackDeficitMicroUSD, &ver,
+		)
+		return st, ver, err
+	}
+
+	st, ver, err := scanRail()
+	if err == nil {
+		return st, ver, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return ledger.RailWatermarkState{}, 0, err
+	}
+	// Use ON DUPLICATE KEY UPDATE (X-lock) instead of INSERT IGNORE (S-lock) to avoid InnoDB S->X deadlock.
+	const ins = `
+INSERT INTO br_user_rail_net_deposits (
+    user_id, rail, site_code, currency,
+    cooling_minor, settled_remaining_minor, settled_remaining_micro_usd,
+    inflight_reserved_minor, inflight_reserved_micro_usd,
+    chargeback_deficit_minor, chargeback_deficit_micro_usd,
+    version, is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 1, 0, ?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE version = version`
+	if _, err := tx.ExecContext(ctx, ins, userID, string(rail), siteCode, currency, actor, actor, nowUTC.UTC(), nowUTC.UTC()); err != nil {
+		return ledger.RailWatermarkState{}, 0, err
+	}
+	return scanRail()
+}
+
+func lockOrInitSolvencyTx(ctx context.Context, tx *sql.Tx, siteCode, actor string, nowUTC time.Time) (solvency.SiteState, error) {
+	const sel = `
+SELECT site_code, unencumbered_reserve_micro_usd,
+       eligible_kept_ceiling_micro_usd, locked_promo_ceiling_micro_usd,
+       order_pre_reserved_micro_usd, inflight_payouts_micro_usd,
+       hold_payables_micro_usd, unprocured_futures_exposure_micro_usd,
+       reconcile_only, version
+FROM br_treasury_solvency
+WHERE site_code = ? AND is_delete = 0
+FOR UPDATE`
+	scanSite := func() (solvency.SiteState, error) {
+		var st solvency.SiteState
+		var recInt int
+		err := tx.QueryRowContext(ctx, sel, siteCode).Scan(
+			&st.SiteCode, &st.UnencumberedReserveMicroUSD,
+			&st.EligibleKeptCeilingMicroUSD, &st.LockedPromoCeilingMicroUSD,
+			&st.OrderPreReservedMicroUSD, &st.InflightPayoutsMicroUSD,
+			&st.HoldPayablesMicroUSD, &st.UnprocuredFuturesExposureMicroUSD,
+			&recInt, &st.Version,
+		)
+		st.ReconcileOnly = recInt == 1
+		return st, err
+	}
+
+	st, err := scanSite()
+	if err == nil {
+		return st, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return solvency.SiteState{}, err
+	}
+	// Use ON DUPLICATE KEY UPDATE (X-lock) instead of INSERT IGNORE (S-lock) to prevent multi-user fresh-site deadlocks.
+	const ins = `
+INSERT INTO br_treasury_solvency (
+    site_code, unencumbered_reserve_micro_usd,
+    eligible_kept_ceiling_micro_usd, locked_promo_ceiling_micro_usd,
+    order_pre_reserved_micro_usd, inflight_payouts_micro_usd,
+    hold_payables_micro_usd, unprocured_futures_exposure_micro_usd,
+    reconcile_only, version, is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, ?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE version = version`
+	if _, err := tx.ExecContext(ctx, ins, siteCode, actor, actor, nowUTC.UTC(), nowUTC.UTC()); err != nil {
+		return solvency.SiteState{}, err
+	}
+	return scanSite()
+}
+
+func lockOrInitRailCoverTx(ctx context.Context, tx *sql.Tx, siteCode string, rail ledger.Rail, actor string, nowUTC time.Time) (solvency.RailCoverBucket, error) {
+	const sel = `
+SELECT site_code, rail, unencumbered_reserve_micro_usd, committed_liability_micro_usd, version
+FROM br_rail_cover_buckets
+WHERE site_code = ? AND rail = ? AND is_delete = 0
+FOR UPDATE`
+	scanBucket := func() (solvency.RailCoverBucket, error) {
+		var b solvency.RailCoverBucket
+		var rStr string
+		err := tx.QueryRowContext(ctx, sel, siteCode, string(rail)).Scan(
+			&b.SiteCode, &rStr, &b.UnencumberedReserveMicroUSD, &b.CommittedLiabilityMicroUSD, &b.Version,
+		)
+		b.Rail = solvency.Rail(rStr)
+		return b, err
+	}
+
+	b, err := scanBucket()
+	if err == nil {
+		return b, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return solvency.RailCoverBucket{}, err
+	}
+	// Use ON DUPLICATE KEY UPDATE (X-lock) instead of INSERT IGNORE (S-lock) to prevent multi-user fresh-site deadlocks.
+	const ins = `
+INSERT INTO br_rail_cover_buckets (
+    site_code, rail, unencumbered_reserve_micro_usd, committed_liability_micro_usd,
+    version, is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, ?, 0, 0, 1, 0, ?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE version = version`
+	if _, err := tx.ExecContext(ctx, ins, siteCode, string(rail), actor, actor, nowUTC.UTC(), nowUTC.UTC()); err != nil {
+		return solvency.RailCoverBucket{}, err
+	}
+	return scanBucket()
+}
+
+// SettlePayinCallbackTx settles an external payin callback in ONE atomic transaction obeying T0-1 Global Lock Order:
+// 1. bd_users(id)
+// 2. br_wallet_accounts(user_id)
+// 3. br_user_rail_net_deposits(user_id, rail)
+// 4. br_payment_attempts(id)
+// 5. br_treasury_solvency(site_code)
+// 6. br_rail_cover_buckets(site_code, rail)
+func (r *MySQLRepository) SettlePayinCallbackTx(ctx context.Context, p SettleAttemptParams) (SettlementOutcome, error) {
+	// Lock-free pre-lookup to gather primary keys before entering T0-1 lock order.
+	qPre := `SELECT user_id, site_code, rail, credit_currency FROM br_payment_attempts WHERE id = ? AND is_delete = 0 LIMIT 1`
+	var userID idgen.ID
+	var siteCode, railStr, creditCur string
+	if err := r.db.QueryRowContext(ctx, qPre, p.AttemptID).Scan(&userID, &siteCode, &railStr, &creditCur); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return SettlementOutcome{}, ErrAttemptNotFound
+		}
+		return SettlementOutcome{}, err
+	}
+	rail := ledger.Rail(railStr)
+
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// [T0-1 #1] Lock bd_users(id)
+	const lockUser = `
+SELECT public_uid, site_code, home_currency, is_frozen, first_deposit_completed, active_primary_rail, first_deposit_rail
+FROM bd_users
+WHERE id = ? AND is_delete = 0
+FOR UPDATE`
+	var pubUID, uSite, uCur, activeRail, firstRail string
+	var frozenInt, firstDepInt int
+	if err := tx.QueryRowContext(ctx, lockUser, userID).Scan(&pubUID, &uSite, &uCur, &frozenInt, &firstDepInt, &activeRail, &firstRail); err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	// [T0-1 #2] Lock br_wallet_accounts(user_id)
+	walletAcc, err := lockOrInitWalletTx(ctx, tx, userID, uSite, uCur, p.Actor, p.NowUTC)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	walletAcc.FirstDepositCompleted = firstDepInt == 1
+	walletAcc.ActivePrimaryRail = ledger.Rail(activeRail)
+
+	// [T0-1 #3] Lock br_user_rail_net_deposits(user_id, rail)
+	railState, _, err := lockOrInitRailNetTx(ctx, tx, userID, rail, uSite, uCur, p.Actor, p.NowUTC)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	// Authoritative Zone 2 DB clock (§5.1 & §5.9.1) for payment deadline decisions.
+	var dbNowUTC time.Time
+	if err := tx.QueryRowContext(ctx, `SELECT UTC_TIMESTAMP(6)`).Scan(&dbNowUTC); err != nil {
+		return SettlementOutcome{}, err
+	}
+	dbNowUTC = dbNowUTC.UTC()
+	effectiveNow := dbNowUTC
+	if p.NowUTC.UTC().After(effectiveNow) {
+		effectiveNow = p.NowUTC.UTC()
+	}
+
+	// [T0-1 #4] Lock br_payment_attempts(id)
+	qLockAtt := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts WHERE id = ? AND is_delete = 0 FOR UPDATE`
+	att, err := scanPaymentAttempt(tx.QueryRowContext(ctx, qLockAtt, p.AttemptID))
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	cbStatus := strings.ToUpper(strings.TrimSpace(p.Callback.Status))
+	cbProvCode := strings.TrimSpace(p.Callback.ProviderCode)
+	provTxID := strings.TrimSpace(p.Callback.ProviderTxID)
+	var provTxArg any
+	if provTxID != "" {
+		provTxArg = provTxID
+	}
+
+	// Terminal idempotency & double-payment conflict guards
+	switch att.Status {
+	case StatusSettled, StatusLatePaidRefundPending, StatusAmountMismatchHold:
+		if cbStatus == "SUCCEEDED" && provTxID != "" && att.ProviderTxID != "" && provTxID != att.ProviderTxID {
+			return SettlementOutcome{}, ErrConflictingSecondPayment
+		}
+		return SettlementOutcome{
+			AttemptID:        att.ID,
+			AttemptNo:        att.AttemptNo,
+			FinalStatus:      att.Status,
+			AlreadyProcessed: true,
+		}, nil
+	case StatusFailed:
+		if cbStatus == "FAILED" {
+			return SettlementOutcome{AttemptID: att.ID, AttemptNo: att.AttemptNo, FinalStatus: att.Status, AlreadyProcessed: true}, nil
+		}
+		return SettlementOutcome{}, ErrConflictingSecondPayment
+	case StatusExpired:
+		if cbStatus == "FAILED" {
+			return SettlementOutcome{AttemptID: att.ID, AttemptNo: att.AttemptNo, FinalStatus: att.Status, AlreadyProcessed: true}, nil
+		}
+		// EXPIRED attempt receiving a SUCCEEDED real-money callback MUST transition to LATE_PAID_REFUND_PENDING (or AMOUNT_MISMATCH_HOLD), NEVER silently dropped!
+	case StatusInitiated, StatusPendingPay:
+		// Eligible for normal state transition
+	default:
+		return SettlementOutcome{}, fmt.Errorf("%w: unexpected attempt status %s", ErrInvalidCallback, att.Status)
+	}
+
+	// Cross-verify core identity fields BEFORE branching on FAILED vs SUCCEEDED (§5.10.4).
+	// Never allow a mismatched provider_code to overwrite an already-recorded att.ProviderCode.
+	identityMismatch := strings.TrimSpace(p.Callback.AttemptNo) != att.AttemptNo ||
+		!strings.EqualFold(strings.TrimSpace(p.Callback.SiteCode), att.SiteCode) ||
+		!strings.EqualFold(strings.TrimSpace(p.Callback.Rail), att.Rail) ||
+		!strings.EqualFold(strings.TrimSpace(p.Callback.ChannelCode), att.ChannelCode) ||
+		(att.ProviderCode != "" && !strings.EqualFold(cbProvCode, att.ProviderCode))
+
+	effectiveProvCode := att.ProviderCode
+	if effectiveProvCode == "" {
+		effectiveProvCode = cbProvCode
+	}
+
+	// Handle FAILED callback (only after identity cross-verification passes!)
+	if cbStatus == "FAILED" {
+		if identityMismatch || effectiveProvCode == "" {
+			return SettlementOutcome{}, fmt.Errorf("%w: FAILED callback identity mismatch", ErrInvalidCallback)
+		}
+		const updFail = `
+UPDATE br_payment_attempts
+SET status = ?, provider_code = ?, provider_tx_id = ?, failure_reason = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE id = ?`
+		if _, err := tx.ExecContext(ctx, updFail, StatusFailed, effectiveProvCode, provTxArg, strings.TrimSpace(p.Callback.FailureReason), p.Actor, effectiveNow, att.ID); err != nil {
+			if isMySQLDup(err) {
+				return SettlementOutcome{}, ErrProviderTxDuplicate
+			}
+			return SettlementOutcome{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return SettlementOutcome{}, err
+		}
+		return SettlementOutcome{AttemptID: att.ID, AttemptNo: att.AttemptNo, FinalStatus: StatusFailed}, nil
+	}
+
+	// SUCCEEDED callback MUST carry non-empty provider_code and provider_tx_id (never SQL NULL bypass)
+	if cbStatus != "SUCCEEDED" || effectiveProvCode == "" || provTxID == "" {
+		return SettlementOutcome{}, fmt.Errorf("%w: SUCCEEDED callback missing provider_code or provider_tx_id", ErrInvalidCallback)
+	}
+	// Anti-backdate check: paid_at cannot precede attempt creation (with 5s clock skew tolerance)
+	if p.PaidAtUTC.UTC().Before(att.CreatedAt.UTC().Add(-5 * time.Second)) {
+		return SettlementOutcome{}, fmt.Errorf("%w: paid_at_utc precedes attempt created_at", ErrInvalidCallback)
+	}
+
+	// Full semi-trusted domain cross-verification (§5.10.4)
+	amountOrCurMismatch := !strings.EqualFold(strings.TrimSpace(p.Callback.WireCurrency), att.WireCurrency) ||
+		p.Callback.WireAmountMinor != att.WireAmountMinor
+	if identityMismatch || amountOrCurMismatch {
+		reason := fmt.Sprintf("MISMATCH: expected (%s %s %s %s %s %d), got (%s %s %s %s %s %d)",
+			att.SiteCode, att.Rail, att.ChannelCode, att.ProviderCode, att.WireCurrency, att.WireAmountMinor,
+			p.Callback.SiteCode, p.Callback.Rail, p.Callback.ChannelCode, cbProvCode, p.Callback.WireCurrency, p.Callback.WireAmountMinor,
+		)
+		// Preserve existing att.ProviderCode (do not overwrite with untrusted cbProvCode)
+		const updHold = `
+UPDATE br_payment_attempts
+SET status = ?, provider_code = ?, provider_tx_id = ?, paid_at = ?, failure_reason = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE id = ?`
+		if _, err := tx.ExecContext(ctx, updHold, StatusAmountMismatchHold, effectiveProvCode, provTxArg, p.PaidAtUTC.UTC(), reason, p.Actor, effectiveNow, att.ID); err != nil {
+			if isMySQLDup(err) {
+				return SettlementOutcome{}, ErrProviderTxDuplicate
+			}
+			return SettlementOutcome{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return SettlementOutcome{}, err
+		}
+		return SettlementOutcome{AttemptID: att.ID, AttemptNo: att.AttemptNo, FinalStatus: StatusAmountMismatchHold}, nil
+	}
+
+	// Late-paid guard: check BOTH provider paid_at AND Zone 2 authoritative DB clock against pay_expires_at,
+	// plus any attempt already marked EXPIRED. NEVER credit playable balance or unlock first deposit!
+	if att.Status == StatusExpired || p.PaidAtUTC.UTC().After(att.PayExpiresAt.UTC()) || effectiveNow.After(att.PayExpiresAt.UTC()) {
+		const updLate = `
+UPDATE br_payment_attempts
+SET status = ?, provider_code = ?, provider_tx_id = ?, paid_at = ?, failure_reason = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE id = ?`
+		if _, err := tx.ExecContext(ctx, updLate, StatusLatePaidRefundPending, effectiveProvCode, provTxArg, p.PaidAtUTC.UTC(), "PAID_AFTER_15M_EXPIRY", p.Actor, effectiveNow, att.ID); err != nil {
+			if isMySQLDup(err) {
+				return SettlementOutcome{}, ErrProviderTxDuplicate
+			}
+			return SettlementOutcome{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return SettlementOutcome{}, err
+		}
+		return SettlementOutcome{AttemptID: att.ID, AttemptNo: att.AttemptNo, FinalStatus: StatusLatePaidRefundPending}, nil
+	}
+
+	// [T0-1 #5] Lock br_treasury_solvency(site_code)
+	siteSolv, err := lockOrInitSolvencyTx(ctx, tx, att.SiteCode, p.Actor, p.NowUTC)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	if siteSolv.ReconcileOnly {
+		return SettlementOutcome{}, ErrReconcileOnlyFreeze
+	}
+
+	// [T0-1 #6] Lock br_rail_cover_buckets(site_code, rail)
+	railCover, err := lockOrInitRailCoverTx(ctx, tx, att.SiteCode, rail, p.Actor, p.NowUTC)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	// Compute pure kernel transitions
+	maturedNow := p.CooldownSeconds <= 0
+	qualifiesNow := p.QualifiesFirstDeposit && maturedNow && att.Purpose == PurposeTopup
+
+	nextWallet, unlockDelta, err := ledger.ApplyExternalPaidTopup(walletAcc, att.CreditAmountMinor, att.FrozenMicroUSD, rail, qualifiesNow)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	nextRailState, err := railState.ApplyDepositCooldown(att.CreditAmountMinor)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	if maturedNow {
+		nextRailState, err = nextRailState.ApplyDepositMatured(att.CreditAmountMinor, att.FrozenMicroUSD)
+		if err != nil {
+			return SettlementOutcome{}, err
+		}
+	}
+
+	nextSiteReserve, err := checkedAddInt64(siteSolv.UnencumberedReserveMicroUSD, att.FrozenMicroUSD)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	nextRailReserve, err := checkedAddInt64(railCover.UnencumberedReserveMicroUSD, att.FrozenMicroUSD)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	// Persist 1: br_payment_attempts -> SETTLED (also checks UNIQUE(provider_code, provider_tx_id))
+	const updAtt = `
+UPDATE br_payment_attempts
+SET status = ?, provider_code = ?, provider_tx_id = ?, paid_at = ?, settled_at = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, updAtt, StatusSettled, effectiveProvCode, provTxArg, p.PaidAtUTC.UTC(), effectiveNow, p.Actor, effectiveNow, att.ID); err != nil {
+		if isMySQLDup(err) {
+			return SettlementOutcome{}, ErrProviderTxDuplicate
+		}
+		return SettlementOutcome{}, err
+	}
+
+	// Persist 2: br_wallet_accounts + immutable br_wallet_lot_entries
+	const updWallet = `
+UPDATE br_wallet_accounts
+SET paid_balance_minor = ?, paid_balance_micro_usd = ?,
+    free_balance_minor = ?, free_balance_micro_usd = ?,
+    free_locked_balance_minor = ?, free_locked_balance_micro_usd = ?,
+    fresh_paid_remaining_minor = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE user_id = ?`
+	if _, err := tx.ExecContext(ctx, updWallet,
+		nextWallet.PaidMinor, nextWallet.PaidMicroUSD,
+		nextWallet.FreeMinor, nextWallet.FreeMicroUSD,
+		nextWallet.FreeLockedMinor, nextWallet.FreeLockedMicroUSD,
+		nextWallet.FreshPaidRemainingMinor, p.Actor, p.NowUTC.UTC(), userID,
+	); err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	var fxArg any
+	if att.FXRateSnapshotID != nil {
+		fxArg = *att.FXRateSnapshotID
+	}
+	insertLot := func(entryType, bucket, dir string, amtMinor, amtMicro, balAfter int64, idem string) error {
+		lid, err := p.NewID()
+		if err != nil {
+			return err
+		}
+		const insLot = `
+INSERT INTO br_wallet_lot_entries (
+    id, site_code, user_id, entry_type, bucket, direction, currency,
+    amount_minor, amount_micro_usd, balance_after_minor, fx_rate_snapshot_id,
+    ref_type, ref_id, idempotency_key, is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAYMENT_ATTEMPT', ?, ?, 0, ?, ?, ?, ?)`
+		_, err = tx.ExecContext(ctx, insLot,
+			lid, att.SiteCode, userID, entryType, bucket, dir, att.CreditCurrency,
+			amtMinor, amtMicro, balAfter, fxArg,
+			att.ID.String(), idem, p.Actor, p.Actor, p.NowUTC.UTC(), p.NowUTC.UTC(),
+		)
+		return err
+	}
+
+	if err := insertLot("TOPUP_PAID", "PAID", "CREDIT", att.CreditAmountMinor, att.FrozenMicroUSD, nextWallet.PaidMinor, "wallet:topup:"+att.ID.String()); err != nil {
+		return SettlementOutcome{}, err
+	}
+	if unlockDelta.MigratedMinor > 0 {
+		if err := insertLot("FIRST_DEPOSIT_UNLOCK", "FREE_LOCKED", "DEBIT", unlockDelta.MigratedMinor, unlockDelta.MigratedMicroUSD, nextWallet.FreeLockedMinor, "wallet:unlock:debit:"+att.ID.String()); err != nil {
+			return SettlementOutcome{}, err
+		}
+		if err := insertLot("FIRST_DEPOSIT_UNLOCK", "FREE", "CREDIT", unlockDelta.MigratedMinor, unlockDelta.MigratedMicroUSD, nextWallet.FreeMinor, "wallet:unlock:credit:"+att.ID.String()); err != nil {
+			return SettlementOutcome{}, err
+		}
+	}
+
+	// Persist 3: br_user_rail_net_deposits + br_user_rail_net_deposit_events
+	const updRail = `
+UPDATE br_user_rail_net_deposits
+SET cooling_minor = ?, settled_remaining_minor = ?, settled_remaining_micro_usd = ?,
+    inflight_reserved_minor = ?, inflight_reserved_micro_usd = ?,
+    chargeback_deficit_minor = ?, chargeback_deficit_micro_usd = ?,
+    version = version + 1, update_by = ?, updated_at = ?
+WHERE user_id = ? AND rail = ?`
+	if _, err := tx.ExecContext(ctx, updRail,
+		nextRailState.CoolingMinor, nextRailState.SettledRemainingMinor, nextRailState.SettledRemainingMicroUSD,
+		nextRailState.InflightReservedMinor, nextRailState.InflightReservedMicroUSD,
+		nextRailState.ChargebackDeficitMinor, nextRailState.ChargebackDeficitMicroUSD,
+		p.Actor, p.NowUTC.UTC(), userID, string(rail),
+	); err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	insertRailEv := func(evType string, amtMinor, amtMicro int64, idem string) error {
+		eid, err := p.NewID()
+		if err != nil {
+			return err
+		}
+		const insEv = `
+INSERT INTO br_user_rail_net_deposit_events (
+    id, site_code, user_id, rail, event_type, currency,
+    amount_minor, amount_micro_usd, ref_type, ref_id, idempotency_key,
+    is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PAYMENT_ATTEMPT', ?, ?, 0, ?, ?, ?, ?)`
+		_, err = tx.ExecContext(ctx, insEv,
+			eid, att.SiteCode, userID, string(rail), evType, att.CreditCurrency,
+			amtMinor, amtMicro, att.ID.String(), idem, p.Actor, p.Actor, p.NowUTC.UTC(), p.NowUTC.UTC(),
+		)
+		return err
+	}
+	if err := insertRailEv("DEPOSIT_COOLDOWN", att.CreditAmountMinor, 0, "rail:cooldown:"+att.ID.String()); err != nil {
+		return SettlementOutcome{}, err
+	}
+	if maturedNow {
+		if err := insertRailEv("DEPOSIT_MATURED", att.CreditAmountMinor, att.FrozenMicroUSD, "rail:matured:"+att.ID.String()); err != nil {
+			return SettlementOutcome{}, err
+		}
+	}
+
+	// Persist 4: bd_users active_primary_rail (set on ANY matured TOPUP if unset, enforcing T0-3 even when first-deposit unlock doesn't trigger)
+	// and first_deposit_completed / first_deposit_rail (gated strictly on unlockDelta.Unlocked).
+	needSetPrimary := maturedNow && att.Purpose == PurposeTopup && activeRail == ""
+	if unlockDelta.Unlocked || needSetPrimary {
+		nextPrimary := activeRail
+		if nextPrimary == "" {
+			nextPrimary = string(rail)
+		}
+		nextFirstDepInt := firstDepInt
+		nextFirstRail := firstRail
+		if unlockDelta.Unlocked {
+			nextFirstDepInt = 1
+			if nextFirstRail == "" {
+				nextFirstRail = string(rail)
+			}
+		}
+		const updUser = `
+UPDATE bd_users
+SET first_deposit_completed = ?, active_primary_rail = ?, first_deposit_rail = ?, update_by = ?, updated_at = ?
+WHERE id = ?`
+		if _, err := tx.ExecContext(ctx, updUser, nextFirstDepInt, nextPrimary, nextFirstRail, p.Actor, effectiveNow, userID); err != nil {
+			return SettlementOutcome{}, err
+		}
+	}
+
+	// Persist 5: br_treasury_solvency & br_rail_cover_buckets
+	const updSolv = `
+UPDATE br_treasury_solvency
+SET unencumbered_reserve_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE site_code = ?`
+	if _, err := tx.ExecContext(ctx, updSolv, nextSiteReserve, p.Actor, p.NowUTC.UTC(), att.SiteCode); err != nil {
+		return SettlementOutcome{}, err
+	}
+	const updRailCov = `
+UPDATE br_rail_cover_buckets
+SET unencumbered_reserve_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ?
+WHERE site_code = ? AND rail = ?`
+	if _, err := tx.ExecContext(ctx, updRailCov, nextRailReserve, p.Actor, p.NowUTC.UTC(), att.SiteCode, string(rail)); err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	// Persist 6: transactional br_outbox_events (TOPUP_SETTLED, zero PII)
+	outboxID, err := p.NewID()
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	payloadBytes, err := json.Marshal(map[string]any{
+		"attempt_id":             att.ID,
+		"attempt_no":             att.AttemptNo,
+		"site_code":              att.SiteCode,
+		"user_id":                userID,
+		"public_uid":             pubUID,
+		"rail":                   att.Rail,
+		"channel_code":           att.ChannelCode,
+		"wire_currency":          att.WireCurrency,
+		"wire_amount_minor":      att.WireAmountMinor,
+		"credit_currency":        att.CreditCurrency,
+		"credit_amount_minor":    att.CreditAmountMinor,
+		"frozen_micro_usd":       att.FrozenMicroUSD,
+		"first_deposit_unlocked": unlockDelta.Unlocked,
+		"settled_at_utc":         p.NowUTC.UTC().Format(time.RFC3339),
+	})
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	const insOutbox = `
+INSERT INTO br_outbox_events (
+    id, site_code, aggregate_type, aggregate_id, event_type, idempotency_key,
+    payload_json, occurred_at, dispatched_at, is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, ?, 'PAYMENT_ATTEMPT', ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?)`
+	if _, err := tx.ExecContext(ctx, insOutbox,
+		outboxID, att.SiteCode, att.ID.String(), EventTopupSettled, "topup:settled:"+att.ID.String(),
+		string(payloadBytes), p.NowUTC.UTC(), p.Actor, p.Actor, p.NowUTC.UTC(), p.NowUTC.UTC(),
+	); err != nil {
+		return SettlementOutcome{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return SettlementOutcome{}, err
+	}
+	return SettlementOutcome{
+		AttemptID:        att.ID,
+		AttemptNo:        att.AttemptNo,
+		FinalStatus:      StatusSettled,
+		WalletCredited:   true,
+		FirstDepUnlocked: unlockDelta.Unlocked,
+		OutboxEventID:    outboxID,
+	}, nil
+}
+
+func (r *MySQLRepository) SeedTreasuryReserveTx(ctx context.Context, siteCode string, rail ledger.Rail, addMicroUSD int64, actor string, nowUTC time.Time) (TreasurySeedResult, error) {
+	if !solvency.ValidSiteCode(siteCode) || !ledger.ValidActiveRail(rail) || addMicroUSD <= 0 {
+		return TreasurySeedResult{}, ErrInvalidSeedRequest
+	}
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return TreasurySeedResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// T0-1 Order: br_treasury_solvency(site_code) -> br_rail_cover_buckets(site_code, rail)
+	siteSolv, err := lockOrInitSolvencyTx(ctx, tx, siteCode, actor, nowUTC)
+	if err != nil {
+		return TreasurySeedResult{}, err
+	}
+	if siteSolv.ReconcileOnly {
+		return TreasurySeedResult{}, ErrReconcileOnlyFreeze
+	}
+	railCover, err := lockOrInitRailCoverTx(ctx, tx, siteCode, rail, actor, nowUTC)
+	if err != nil {
+		return TreasurySeedResult{}, err
+	}
+
+	nextSite, err := checkedAddInt64(siteSolv.UnencumberedReserveMicroUSD, addMicroUSD)
+	if err != nil {
+		return TreasurySeedResult{}, err
+	}
+	nextRail, err := checkedAddInt64(railCover.UnencumberedReserveMicroUSD, addMicroUSD)
+	if err != nil {
+		return TreasurySeedResult{}, err
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE br_treasury_solvency SET unencumbered_reserve_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ?`,
+		nextSite, actor, nowUTC.UTC(), siteCode,
+	); err != nil {
+		return TreasurySeedResult{}, err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE br_rail_cover_buckets SET unencumbered_reserve_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ? AND rail = ?`,
+		nextRail, actor, nowUTC.UTC(), siteCode, string(rail),
+	); err != nil {
+		return TreasurySeedResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return TreasurySeedResult{}, err
+	}
+
+	beforeSite := siteSolv.UnencumberedReserveMicroUSD
+	beforeRail := railCover.UnencumberedReserveMicroUSD
+	siteSolv.UnencumberedReserveMicroUSD = nextSite
+	siteSolv.Version++
+	railCover.UnencumberedReserveMicroUSD = nextRail
+	railCover.Version++
+	return TreasurySeedResult{
+		BeforeSiteReserveMicroUSD: beforeSite,
+		BeforeRailReserveMicroUSD: beforeRail,
+		SiteState:                 siteSolv,
+		RailBucket:                railCover,
+	}, nil
+}
+
+func (r *MySQLRepository) GetRailWatermark(ctx context.Context, userID idgen.ID, rail ledger.Rail) (ledger.RailWatermarkState, bool, error) {
+	const q = `
+SELECT cooling_minor, settled_remaining_minor, settled_remaining_micro_usd,
+       inflight_reserved_minor, inflight_reserved_micro_usd,
+       chargeback_deficit_minor, chargeback_deficit_micro_usd
+FROM br_user_rail_net_deposits
+WHERE user_id = ? AND rail = ? AND is_delete = 0
+LIMIT 1`
+	var st ledger.RailWatermarkState
+	err := r.db.QueryRowContext(ctx, q, userID, string(rail)).Scan(
+		&st.CoolingMinor, &st.SettledRemainingMinor, &st.SettledRemainingMicroUSD,
+		&st.InflightReservedMinor, &st.InflightReservedMicroUSD,
+		&st.ChargebackDeficitMinor, &st.ChargebackDeficitMicroUSD,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ledger.RailWatermarkState{}, false, nil
+	}
+	return st, err == nil, err
+}
+
+func (r *MySQLRepository) ListOutboxEventsByAggregate(ctx context.Context, aggregateType, aggregateID string) ([]OutboxEventRow, error) {
+	const q = `
+SELECT id, site_code, aggregate_type, aggregate_id, event_type, idempotency_key, payload_json, occurred_at
+FROM br_outbox_events
+WHERE aggregate_type = ? AND aggregate_id = ? AND is_delete = 0
+ORDER BY id ASC`
+	rows, err := r.db.QueryContext(ctx, q, aggregateType, aggregateID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []OutboxEventRow
+	for rows.Next() {
+		var row OutboxEventRow
+		var rawPayload []byte
+		if err := rows.Scan(&row.ID, &row.SiteCode, &row.AggregateType, &row.AggregateID, &row.EventType, &row.IdempotencyKey, &rawPayload, &row.OccurredAt); err != nil {
+			return nil, err
+		}
+		row.PayloadJSON = rawPayload
+		row.OccurredAt = row.OccurredAt.UTC()
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}

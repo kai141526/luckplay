@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/auth"
+	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/fxrates"
 	"luckplay-core-server/internal/modules/siteconfig"
 	"luckplay-core-server/internal/platform/httpx"
@@ -36,6 +38,7 @@ type ServerConfig struct {
 	CaptchaRequired    bool
 	AllowedOrigins     []string
 	RiskIPFallbackKey  string
+	NATSURL            string
 
 	RedisClient *redis.Client
 	Clock       httpx.ClockFunc
@@ -47,7 +50,64 @@ type AppDeps struct {
 	SiteConfig *siteconfig.Service
 	FXRates    *fxrates.Service
 	PlayerAuth *auth.Service
+	Cashier    *cashier.Service
 	Nonces     signing.NonceStore
+}
+
+type cashierConfigAdapter struct {
+	sites *siteconfig.Service
+	fx    *fxrates.Service
+}
+
+func (a cashierConfigAdapter) GetActiveSite(ctx context.Context, siteCode string) (cashier.SiteContext, error) {
+	boot, err := a.sites.GetPublicBootstrap(ctx, siteCode)
+	if err != nil {
+		return cashier.SiteContext{}, cashier.ErrSiteUnavailable
+	}
+	return cashier.SiteContext{
+		SiteCode:        boot.SiteCode,
+		Currency:        boot.Currency,
+		DisplaySymbol:   boot.DisplaySymbol,
+		DisplayDecimals: boot.DisplayDecimals,
+		IANATimezone:    boot.IANATimezone,
+	}, nil
+}
+
+func (a cashierConfigAdapter) GetActiveTopupPolicy(ctx context.Context, siteCode string, nowUTC time.Time) (cashier.TopupPolicyConfig, bool, error) {
+	pol, ok, err := a.sites.GetEffectivePolicy(ctx, siteCode, siteconfig.PurposeTopup, nowUTC)
+	if err != nil || !ok {
+		return cashier.TopupPolicyConfig{}, false, err
+	}
+	var cfg cashier.TopupPolicyConfig
+	if err := json.Unmarshal(pol.ConfigJSON, &cfg); err != nil {
+		return cashier.TopupPolicyConfig{}, false, nil
+	}
+	return cfg, true, nil
+}
+
+func (a cashierConfigAdapter) GetActiveFirstDepositPolicy(ctx context.Context, siteCode string, nowUTC time.Time) (cashier.FirstDepositPolicyConfig, bool, error) {
+	pol, ok, err := a.sites.GetEffectivePolicy(ctx, siteCode, siteconfig.PurposeFirstDeposit, nowUTC)
+	if err != nil || !ok {
+		return cashier.FirstDepositPolicyConfig{}, false, err
+	}
+	var cfg cashier.FirstDepositPolicyConfig
+	if err := json.Unmarshal(pol.ConfigJSON, &cfg); err != nil {
+		return cashier.FirstDepositPolicyConfig{}, false, nil
+	}
+	return cfg, true, nil
+}
+
+func (a cashierConfigAdapter) GetActiveFXRate(ctx context.Context, siteCode string, nowUTC time.Time) (cashier.FXSnapshot, bool, error) {
+	rate, ok, err := a.fx.GetEffectiveRate(ctx, siteCode, nowUTC)
+	if err != nil || !ok {
+		return cashier.FXSnapshot{}, false, err
+	}
+	return cashier.FXSnapshot{
+		ID:            rate.ID,
+		Version:       rate.Version,
+		BuyRateMicro:  rate.BuyRateMicro,
+		SellRateMicro: rate.SellRateMicro,
+	}, true, nil
 }
 
 type siteLookupAdapter struct {
@@ -80,17 +140,20 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var siteRepo siteconfig.Repository
 	var fxRepo fxrates.Repository
 	var playerRepo auth.Repository
+	var cashierRepo cashier.Repository
 	if dbConn != nil {
 		authRepo = adminauth.NewMySQLRepository(dbConn)
 		siteRepo = siteconfig.NewMySQLRepository(dbConn)
 		fxRepo = fxrates.NewMySQLRepository(dbConn, cfg.AllowDevDualCoSign)
 		playerRepo = auth.NewMySQLRepository(dbConn)
+		cashierRepo = cashier.NewMySQLRepository(dbConn)
 	} else {
 		memAuth := adminauth.NewMemoryRepository()
 		authRepo = memAuth
 		siteRepo = siteconfig.NewMemoryRepository()
 		fxRepo = fxrates.NewMemoryRepository(memAuth, cfg.AllowDevDualCoSign)
 		playerRepo = auth.NewMemoryRepository()
+		cashierRepo = cashier.NewMemoryRepository()
 	}
 
 	adminSvc := adminauth.NewService(authRepo, gen, adminauth.ServiceConfig{
@@ -145,12 +208,16 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		return nil, err
 	}
 
+	payinHub := cashier.NewHTTPPayinHubClient(hubURL, s2sKeyID, s2sSecret, cashier.DefaultHubTimeout, clock)
+	cashierSvc := cashier.NewService(cashierRepo, cashierConfigAdapter{sites: siteSvc, fx: fxSvc}, payinHub, gen, clock)
+
 	return &AppDeps{
 		IDGen:      gen,
 		AdminAuth:  adminSvc,
 		SiteConfig: siteSvc,
 		FXRates:    fxSvc,
 		PlayerAuth: playerSvc,
+		Cashier:    cashierSvc,
 		Nonces:     nonceStore,
 	}, nil
 }
@@ -192,6 +259,9 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if playerHTTP != nil {
 		playerHTTP.RegisterPublicRoutes(pr)
 	}
+	if deps != nil && deps.Cashier != nil {
+		cashier.NewHTTPHandler(deps.Cashier, deps.AdminAuth).RegisterPublicRoutes(pr)
+	}
 	return pr.Handler()
 }
 
@@ -222,6 +292,9 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.FXRates != nil {
 		fxrates.NewHTTPHandler(deps.FXRates).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Cashier != nil {
+		cashier.NewHTTPHandler(deps.Cashier, deps.AdminAuth).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

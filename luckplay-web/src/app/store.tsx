@@ -1,0 +1,293 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  ApiError,
+  getSessionSignKey,
+  setSessionSignKey,
+  webApi,
+  type PaymentAttempt,
+  type PlayerUser,
+  type SiteBootstrap,
+  type VerifyOTPData,
+  type WalletSummary,
+} from './api';
+import {
+  getSupportedMenuLocales,
+  persistLocale,
+  resolveInitialLocale,
+  type WebLocale,
+} from '../i18n';
+
+export type ThemeMode = 'dark' | 'light' | 'auto';
+export type ResolvedTheme = 'dark' | 'light';
+
+const THEME_STORAGE_KEY = 'luckplay_web_theme';
+const CASHIER_DRAFT_KEY = 'luckplay_cashier_draft_v1';
+
+interface AppContextValue {
+  bootstrap: SiteBootstrap | null;
+  bootstrapLoading: boolean;
+  bootstrapError: string | null;
+  locale: WebLocale;
+  menuLocales: WebLocale[];
+  setLocale: (loc: WebLocale) => void;
+  themeMode: ThemeMode;
+  resolvedTheme: ResolvedTheme;
+  setThemeMode: (mode: ThemeMode) => void;
+
+  user: PlayerUser | null;
+  authChecked: boolean;
+  wallet: WalletSummary | null;
+  topups: PaymentAttempt[];
+  topupNextCursor: string;
+  activeCashierAttempt: PaymentAttempt | null;
+  setActiveCashierAttempt: (att: PaymentAttempt | null) => void;
+  accountEpoch: number;
+
+  authModalOpen: boolean;
+  openAuthModal: () => void;
+  closeAuthModal: () => void;
+
+  handleAuthSuccess: (data: VerifyOTPData) => Promise<void>;
+  refreshWalletAndTopups: () => Promise<void>;
+  loadMoreTopups: () => Promise<void>;
+  logout: (allDevices?: boolean) => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function readInitialThemeMode(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light' || saved === 'auto') {
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  return 'dark';
+}
+
+function resolveSystemTheme(mode: ThemeMode): ResolvedTheme {
+  if (mode === 'dark' || mode === 'light') return mode;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches) {
+    return 'light';
+  }
+  return 'dark';
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [bootstrap, setBootstrap] = useState<SiteBootstrap | null>(null);
+  const [bootstrapLoading, setBootstrapLoading] = useState(true);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+
+  const [locale, setLocaleState] = useState<WebLocale>(() => resolveInitialLocale());
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(readInitialThemeMode);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolveSystemTheme(readInitialThemeMode()));
+
+  const [user, setUser] = useState<PlayerUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [wallet, setWallet] = useState<WalletSummary | null>(null);
+  const [topups, setTopups] = useState<PaymentAttempt[]>([]);
+  const [topupNextCursor, setTopupNextCursor] = useState('');
+  const [activeCashierAttempt, setActiveCashierAttempt] = useState<PaymentAttempt | null>(null);
+  const [accountEpoch, setAccountEpoch] = useState(0);
+
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  // Sync theme attribute on <html> and subscribe to OS scheme changes when in 'auto' mode
+  useEffect(() => {
+    const apply = () => {
+      const next = resolveSystemTheme(themeMode);
+      setResolvedTheme(next);
+      document.documentElement.dataset.theme = next;
+    };
+    apply();
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+    } catch {
+      // ignore
+    }
+    if (themeMode !== 'auto' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [themeMode]);
+
+  const setLocale = useCallback((loc: WebLocale) => {
+    setLocaleState(loc);
+    persistLocale(loc);
+  }, []);
+
+  const setThemeMode = useCallback((mode: ThemeMode) => {
+    setThemeModeState(mode);
+  }, []);
+
+  // Zero-residue account cleanup on logout or account switch (§S1.4)
+  const wipeAccountClientState = useCallback(() => {
+    setSessionSignKey(null);
+    setUser(null);
+    setWallet(null);
+    setTopups([]);
+    setTopupNextCursor('');
+    setActiveCashierAttempt(null);
+    setAccountEpoch((prev) => prev + 1);
+    try {
+      sessionStorage.removeItem(CASHIER_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshWalletAndTopups = useCallback(async () => {
+    const [w, list] = await Promise.all([webApi.getWalletSummary(), webApi.listTopups(undefined, 20)]);
+    setWallet(w);
+    setTopups(list.items ?? []);
+    setTopupNextCursor(list.next_cursor ?? '');
+  }, []);
+
+  // Bootstrap site config + probe existing authenticated Cookie session on initial load
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const boot = await webApi.getSiteBootstrap();
+        if (cancelled) return;
+        setBootstrap(boot);
+        setBootstrapError(null);
+        setLocaleState(resolveInitialLocale(boot.languages, boot.default_language));
+      } catch (err) {
+        if (cancelled) return;
+        setBootstrap(null);
+        setBootstrapError(err instanceof ApiError ? err.code : 'SITE_UNAVAILABLE');
+      } finally {
+        if (!cancelled) setBootstrapLoading(false);
+      }
+
+      try {
+        const me = await webApi.getMe();
+        if (cancelled) return;
+        setUser(me.user);
+        const [w, list] = await Promise.all([webApi.getWalletSummary(), webApi.listTopups(undefined, 20)]);
+        if (cancelled) return;
+        setWallet(w);
+        setTopups(list.items ?? []);
+        setTopupNextCursor(list.next_cursor ?? '');
+      } catch {
+        if (!cancelled) {
+          setUser(null);
+          setWallet(null);
+          setTopups([]);
+        }
+      } finally {
+        if (!cancelled) setAuthChecked(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleAuthSuccess = useCallback(
+    async (data: VerifyOTPData) => {
+      // Strictly wipe any previous account cache BEFORE binding new user state
+      wipeAccountClientState();
+      setSessionSignKey(data.session_sign_key);
+      setUser(data.user);
+      setAuthModalOpen(false);
+      try {
+        await refreshWalletAndTopups();
+      } catch {
+        // wallet summary will still refresh on next interaction
+      }
+    },
+    [refreshWalletAndTopups, wipeAccountClientState],
+  );
+
+  const loadMoreTopups = useCallback(async () => {
+    if (!topupNextCursor) return;
+    const res = await webApi.listTopups(topupNextCursor, 20);
+    setTopups((prev) => [...prev, ...(res.items ?? [])]);
+    setTopupNextCursor(res.next_cursor ?? '');
+  }, [topupNextCursor]);
+
+  const logout = useCallback(
+    async (allDevices = false) => {
+      try {
+        if (getSessionSignKey()) {
+          if (allDevices) {
+            await webApi.logoutAll();
+          } else {
+            await webApi.logout();
+          }
+        }
+      } catch {
+        // Even if session already expired or sign key cleared on another tab, always wipe local client state
+      } finally {
+        wipeAccountClientState();
+      }
+    },
+    [wipeAccountClientState],
+  );
+
+  const menuLocales = useMemo(() => getSupportedMenuLocales(bootstrap?.languages), [bootstrap?.languages]);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      bootstrap,
+      bootstrapLoading,
+      bootstrapError,
+      locale,
+      menuLocales,
+      setLocale,
+      themeMode,
+      resolvedTheme,
+      setThemeMode,
+      user,
+      authChecked,
+      wallet,
+      topups,
+      topupNextCursor,
+      activeCashierAttempt,
+      setActiveCashierAttempt,
+      accountEpoch,
+      authModalOpen,
+      openAuthModal: () => setAuthModalOpen(true),
+      closeAuthModal: () => setAuthModalOpen(false),
+      handleAuthSuccess,
+      refreshWalletAndTopups,
+      loadMoreTopups,
+      logout,
+    }),
+    [
+      bootstrap,
+      bootstrapLoading,
+      bootstrapError,
+      locale,
+      menuLocales,
+      setLocale,
+      themeMode,
+      resolvedTheme,
+      setThemeMode,
+      user,
+      authChecked,
+      wallet,
+      topups,
+      topupNextCursor,
+      activeCashierAttempt,
+      accountEpoch,
+      authModalOpen,
+      handleAuthSuccess,
+      refreshWalletAndTopups,
+      loadMoreTopups,
+      logout,
+    ],
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

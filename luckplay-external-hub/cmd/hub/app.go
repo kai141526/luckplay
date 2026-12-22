@@ -10,6 +10,7 @@ import (
 
 	"luckplay-external-hub/internal/captcha"
 	"luckplay-external-hub/internal/otp"
+	"luckplay-external-hub/internal/payment"
 	"luckplay-external-hub/internal/s2s"
 )
 
@@ -17,6 +18,7 @@ const HeaderServerTimeMs = "X-Server-Time-Ms"
 
 type HubConfig struct {
 	PublicAddr      string // :18711 (public webhooks & DEV_MOCK=true /mock/*; NEVER mounts /internal/v1/*)
+	PublicBaseURL   string // e.g. http://127.0.0.1:18711 (used to build mock cashier URLs)
 	InternalAddr    string // :18712 (Zone 2 -> Zone 3 /internal/v1/* behind inbound S2S HMAC)
 	LogisticsAddr   string // :8444  (Zone 4 blind-3PL listener)
 	Env             string
@@ -25,6 +27,7 @@ type HubConfig struct {
 	S2SKeyID        string
 	S2SSecret       string
 	NonceStore      s2s.NonceStore
+	PayinPublisher  payment.CallbackPublisher
 	Clock           func() time.Time
 }
 
@@ -32,6 +35,7 @@ type HubDeps struct {
 	Captcha *captcha.Handler
 	OTP     *otp.Handler
 	MockOTP *otp.MockSender
+	Payment *payment.Handler
 	Nonces  s2s.NonceStore
 	Clock   func() time.Time
 }
@@ -46,10 +50,12 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 		nonces = s2s.NewMemoryNonceStore(clock)
 	}
 	mockOTP := otp.NewMockSender(cfg.DevMock, clock)
+	paySvc := payment.NewMockPayinService(cfg.PublicBaseURL, cfg.PayinPublisher, clock)
 	return &HubDeps{
 		Captcha: captcha.NewHandler(captcha.NewProviderFromName(cfg.CaptchaProvider, clock), clock),
 		OTP:     otp.NewHandler(mockOTP, mockOTP, cfg.DevMock, clock),
 		MockOTP: mockOTP,
+		Payment: payment.NewHandler(paySvc, cfg.DevMock, clock),
 		Nonces:  nonces,
 		Clock:   clock,
 	}
@@ -118,6 +124,8 @@ func NewHubPublicHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 </html>`))
 		})
 		mux.HandleFunc("GET /mock/otp/latest", deps.OTP.HandleMockLatest)
+		mux.HandleFunc("GET /mock/cashier/{attempt_no}", deps.Payment.HandleMockCashierPage)
+		mux.HandleFunc("POST /mock/cashier/{attempt_no}/simulate", deps.Payment.HandleMockSimulate)
 	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -158,6 +166,7 @@ func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 
 	mux.Handle("POST /internal/v1/captcha/verify", s2sMW(http.HandlerFunc(deps.Captcha.HandleVerify)))
 	mux.Handle("POST /internal/v1/otp/send", s2sMW(http.HandlerFunc(deps.OTP.HandleInternalSend)))
+	mux.Handle("POST /internal/v1/payin/create", s2sMW(http.HandlerFunc(deps.Payment.HandleInternalCreate)))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeHubJSON(w, deps.Clock, http.StatusNotFound, "NOT_FOUND", "internal route not found", nil)

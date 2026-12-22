@@ -128,3 +128,19 @@ func (s *Service) PublishRate(ctx context.Context, op adminauth.Operator, siteCo
 		Rate:             published,
 	}, nil
 }
+
+// GetEffectiveRate returns the current effective FX version for internal Zone 2 quoting (Unconfigured = Closed).
+func (s *Service) GetEffectiveRate(ctx context.Context, siteCode string, nowUTC time.Time) (RateVersion, bool, error) {
+	site := strings.ToUpper(strings.TrimSpace(siteCode))
+	if site == "" {
+		return RateVersion{}, false, nil
+	}
+	cur, ok, err := s.repo.GetActiveRate(ctx, site)
+	if err != nil || !ok {
+		return RateVersion{}, false, err
+	}
+	if cur.EffectiveAt.After(nowUTC.UTC()) {
+		return RateVersion{}, false, nil
+	}
+	return cur, true, nil
+}
