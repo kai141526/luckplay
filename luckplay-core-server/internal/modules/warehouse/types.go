@@ -312,6 +312,9 @@ func EvaluatePoolPublishReadiness(state SKUSupplyState, ledger SupplyLedger, quo
 				if q.ComputeAvailable() <= 0 {
 					return false, "QUOTA_EXHAUSTED"
 				}
+				if q.QuotaTotal <= 1 || q.ComputeAvailable() <= 1 {
+					return false, "SINGLETON_FORBIDDEN_IN_VENDING"
+				}
 				return true, ""
 			}
 		}
@@ -319,6 +322,13 @@ func EvaluatePoolPublishReadiness(state SKUSupplyState, ledger SupplyLedger, quo
 	default:
 		return false, "INVALID_SUPPLY_SOURCE"
 	}
+}
+
+type MaxInStockCostGroup struct {
+	SKUID         idgen.ID
+	CostCurrency  string
+	CostPrecision uint8
+	MaxUnitMinor  uint64
 }
 
 type CreateWarehouseRequest struct {

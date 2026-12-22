@@ -15,6 +15,7 @@ import (
 	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/catalog"
 	"luckplay-core-server/internal/modules/fxrates"
+	"luckplay-core-server/internal/modules/packstudio"
 	"luckplay-core-server/internal/modules/siteconfig"
 	"luckplay-core-server/internal/modules/warehouse"
 	"luckplay-core-server/internal/platform/httpx"
@@ -58,7 +59,88 @@ type AppDeps struct {
 	Cashier    *cashier.Service
 	Catalog    *catalog.Service
 	Warehouse  *warehouse.Service
+	PackStudio *packstudio.Service
 	Nonces     signing.NonceStore
+}
+
+type warehouseSupplyLookupAdapter struct {
+	whRepo warehouse.Repository
+}
+
+func (a warehouseSupplyLookupAdapter) LookupSKUSupplyBatch(ctx context.Context, siteCode string, warehouseID idgen.ID, skuIDs []idgen.ID) (map[idgen.ID]catalog.SKUSupplySnapshot, error) {
+	out := make(map[idgen.ID]catalog.SKUSupplySnapshot, len(skuIDs))
+	if a.whRepo == nil || len(skuIDs) == 0 {
+		return out, nil
+	}
+	targetWH := warehouseID
+	if targetWH != 0 {
+		wh, err := a.whRepo.GetWarehouse(ctx, targetWH)
+		if err != nil {
+			return nil, adminauth.ErrSiteForbidden
+		}
+		if !wh.IsEnabled {
+			return nil, adminauth.ErrSiteForbidden
+		}
+		mapped := false
+		for _, sw := range wh.MappedSites {
+			if sw.SiteCode == siteCode && sw.IsEnabled {
+				mapped = true
+				break
+			}
+		}
+		if !mapped {
+			return nil, adminauth.ErrSiteForbidden
+		}
+	} else if siteCode != "" {
+		whs, err := a.whRepo.ListWarehouses(ctx, siteCode)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range whs {
+			if !w.IsEnabled {
+				continue
+			}
+			for _, sw := range w.MappedSites {
+				if sw.SiteCode == siteCode && sw.IsEnabled {
+					if sw.IsDefault || targetWH == 0 {
+						targetWH = w.ID
+					}
+				}
+			}
+		}
+	}
+	if targetWH == 0 {
+		return out, nil
+	}
+	summaries, err := a.whRepo.ListInventorySummariesBySKUs(ctx, targetWH, skuIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, sum := range summaries {
+		var src string
+		var avail int64
+		if sum.State.SelectedSource != nil {
+			src = string(*sum.State.SelectedSource)
+			switch *sum.State.SelectedSource {
+			case warehouse.SupplySourceInVault:
+				avail = sum.Ledger.PoolAllocatedAvailable
+			case warehouse.SupplySourcePreorderQuota:
+				for _, q := range sum.Quotas {
+					if q.SupplyRevision == sum.State.ActiveQuotaRevision {
+						avail = q.ComputeAvailable()
+						break
+					}
+				}
+			}
+		}
+		out[sum.SKUID] = catalog.SKUSupplySnapshot{
+			SelectedSource: src,
+			AvailableQty:   avail,
+			Ready:          sum.PoolPublishReady,
+			BlockReason:    sum.PoolPublishBlockReason,
+		}
+	}
+	return out, nil
 }
 
 type cashierConfigAdapter struct {
@@ -150,6 +232,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var cashierRepo cashier.Repository
 	var catalogRepo catalog.Repository
 	var warehouseRepo warehouse.Repository
+	var packRepo packstudio.Repository
 	if dbConn != nil {
 		authRepo = adminauth.NewMySQLRepository(dbConn)
 		siteRepo = siteconfig.NewMySQLRepository(dbConn)
@@ -158,6 +241,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		cashierRepo = cashier.NewMySQLRepository(dbConn)
 		catalogRepo = catalog.NewMySQLRepository(dbConn)
 		warehouseRepo = warehouse.NewMySQLRepository(dbConn)
+		packRepo = packstudio.NewMySQLRepository(dbConn)
 	} else {
 		memAuth := adminauth.NewMemoryRepository()
 		authRepo = memAuth
@@ -167,6 +251,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		cashierRepo = cashier.NewMemoryRepository()
 		catalogRepo = catalog.NewMemoryRepository()
 		warehouseRepo = warehouse.NewMemoryRepository(catalogRepo)
+		packRepo = packstudio.NewMemoryRepository(catalogRepo, warehouseRepo, siteRepo, fxRepo)
 	}
 
 	adminSvc := adminauth.NewService(authRepo, gen, adminauth.ServiceConfig{
@@ -233,7 +318,9 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		return nil, err
 	}
 	catalogSvc := catalog.NewService(catalogRepo, objStore, siteRepo, gen, adminSvc, cfg.PublicMediaBaseURL, clock)
-	warehouseSvc := warehouse.NewService(warehouseRepo, siteRepo, gen, adminSvc, nil, clock)
+	catalogSvc.SetSupplyLookup(warehouseSupplyLookupAdapter{whRepo: warehouseRepo})
+	warehouseSvc := warehouse.NewService(warehouseRepo, siteRepo, gen, adminSvc, packRepo, clock)
+	packSvc := packstudio.NewService(packRepo, catalogRepo, catalogSvc, warehouseRepo, siteRepo, gen, adminSvc, clock)
 
 	return &AppDeps{
 		IDGen:      gen,
@@ -244,6 +331,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		Cashier:    cashierSvc,
 		Catalog:    catalogSvc,
 		Warehouse:  warehouseSvc,
+		PackStudio: packSvc,
 		Nonces:     nonceStore,
 	}, nil
 }
@@ -291,6 +379,9 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.Catalog != nil {
 		catalog.NewHTTPHandler(deps.Catalog).RegisterPublicRoutes(pr)
 	}
+	if deps != nil && deps.PackStudio != nil {
+		packstudio.NewHTTPHandler(deps.PackStudio, cfg.DefaultSite).RegisterPublicRoutes(pr)
+	}
 	return pr.Handler()
 }
 
@@ -330,6 +421,9 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.Warehouse != nil {
 		warehouse.NewHTTPHandler(deps.Warehouse).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.PackStudio != nil {
+		packstudio.NewHTTPHandler(deps.PackStudio, cfg.DefaultSite).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

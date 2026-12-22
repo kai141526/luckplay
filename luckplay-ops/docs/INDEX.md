@@ -7,10 +7,10 @@
 
 ## 当前进度断点（一秒捡起）
 
-- **当前进行中**：`无` → **下一片待启动**：[S2.3 Pack Studio 概率组包、5.5% 毛利与发布](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.3-pack-studio-and-publish.md)
-- **最近已完成**：`S2.2 主仓库位、现货入库与先挂配额（迁移 0005 + 五态守恒与显式选源 + 独立 Top-0 Reviewer 终审 PASS + Admin WMS 实连）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **当前进行中**：`无` → **下一片待启动**：[S3.1 原子抽包引擎、公平算奖与藏品入库](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md)（`Risk: HIGH` · 迁移 `0007`）
+- **最近已完成**：`S2.6 Pack Studio 草稿规则一键填充助手与建议售价试算（S2 大切片 8/8 全部收官）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 9/22` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `11/34`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 13/23` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `15/35`）
 
 ---
 
@@ -34,14 +34,15 @@
 | [S1.3 三桶钱包、水位线与 Mock 充值入账](workflow/phase-1-core-loop/S1-site-auth-topup/S1.3-wallet-and-mock-topup.md) | `HIGH` | core / hub | `0003`: `br_wallet*`, `br_user_rail_net*`, `br_payment_attempts`, `br_treasury*`, `br_outbox_events` | Mock Cashier 回调 → NATS → Zone 2 Pull 入账与 Cover 守恒 | `✅ 已完成` |
 | [S1.4 Web 消费端壳、4 语切换与登录/充值联调](workflow/phase-1-core-loop/S1-site-auth-topup/S1.4-web-shell-i18n-and-cashier.md) | `NORMAL` | web | 无 | 游客态、泰/英/简/繁静态包、Mock OTP 弹窗与模拟收银台对接 | `✅ 已完成` |
 | [S1.5 Admin Luka 风格侧边栏壳与公共配置菜单升级](workflow/phase-1-core-loop/S1-site-auth-topup/S1.5-admin-luka-shell-and-config-menus.md) | `NORMAL` | admin | 无 | 移植 `luka-admin.css` 左侧分组侧边栏、单行顶栏与「站点与公共配置」4 子页 | `✅ 已完成` |
-| **[S2 总览](workflow/phase-1-core-loop/S2-catalog-inventory-packs/README.md)** | — | ops / core / web / admin | `0004`~`0006` | 共享渲染包 + 统一建品 + 主仓入库 + 概率组包与上下架 | `🔵 开发中` |
+| **[S2 总览](workflow/phase-1-core-loop/S2-catalog-inventory-packs/README.md)** | — | ops / core / web / admin | `0004`~`0006` | 共享渲染包 + 统一建品 + 主仓入库 + 概率组包与上下架 | `✅ 已完成` |
 | [S2.0a 双端共享渲染包底座与评级卡外壳域](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0a-shared-render-kit-slab.md) | `NORMAL` | ops / web / admin | 无 | `@luckplay/render-kit/slab`：6 家评级壳 + SVG 脱敏标牌 + `AUTO_SLAB`/`DIRECT_PHOTO` | `✅ 已完成` |
 | [S2.0b 双端共享卡包静态模板库与 WebGL 容器域](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.0b-shared-render-kit-pack-webgl.md) | `NORMAL` | ops / web / admin | 无 | `@luckplay/render-kit/pack` & `containers`：200 套静态清单 + 叠层合成 + `FOIL_POUCH` WebGL | `✅ 已完成` |
 | [S2.1 IP 字典、媒体库与统一 SKU 建档核价](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md) | `NORMAL` | core / admin | `0004`: `cnf_catalog_ips`, `bd_public_media`, `bd_skus`, `bd_sku_site_prices` | 单卡 + 标品统一建档、正背图与套壳预览、5 列高频筛选与站点核价 | `✅ 已完成` |
 | [S2.2 主仓库位、现货入库与先挂配额](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.2-warehouse-and-intake.md) | `HIGH` | core / admin | `0005`: `bd_warehouses/bins`, `cnf_site_warehouses`, `br_inv_*` | 库位管理、原币成本入库、评级证号防重、五态库存与显式选源 | `✅ 已完成` |
-| [S2.3 Pack Studio 概率组包、5.5% 毛利与发布](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.3-pack-studio-and-publish.md) | `HIGH` | core / admin | `0006`: `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions/items` | 3~6 档 `1e8` 票表、5.5% 地板校验、Steam 式站点上架 | `⬜ 待开工` |
-| [S2.4 卡包/商品下架停售、修订与重新上架](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.4-pack-unpublish-relist.md) | `HIGH` | core / admin | 无 | 线上发现问题紧急下架、保留历史快照禁物理删除、修订发新版重上 | `⬜ 待开工` |
-| [S2.5 Pack Studio 独立分页表格 SKU 选择弹窗与多条件筛选](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.5-pack-sku-picker-modal.md) | `NORMAL` | core / admin | 无 | 绑定卡包 IP、10~50/页分页表、卡名/FMV 范围/评级/评级公司筛选、翻页清空与选中快捷清空 | `⬜ 待开工` |
+| [S2.3 Pack Studio 概率组包、5.5% 毛利与发布](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.3-pack-studio-and-publish.md) | `HIGH` | core / admin | `0006`: `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions/items` | 3~6 档 `1e8` 票表、5.5% 地板校验、Steam 式站点上架 | `✅ 已完成` |
+| [S2.4 卡包/商品下架停售、修订与重新上架](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.4-pack-unpublish-relist.md) | `HIGH` | core / admin | 无 | 线上发现问题紧急下架、保留历史快照禁物理删除、修订发新版重上 | `✅ 已完成` |
+| [S2.5 Pack Studio 独立分页表格 SKU 选择弹窗与多条件筛选](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.5-pack-sku-picker-modal.md) | `NORMAL` | core / admin | 无 | 绑定卡包 IP、10~50/页分页表、卡名/FMV 范围/评级/评级公司筛选、翻页清空与选中快捷清空 | `✅ 已完成` |
+| [S2.6 Pack Studio 草稿规则一键填充助手与建议售价试算](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.6-pack-draft-autofill-and-price-hint.md) | `NORMAL` | core / admin | 无 | 仅回填草稿供人工审查（绝不自动发布、禁动态绑池、空档显式告警）+ 纯整数建议售价 | `✅ 已完成` |
 | **[S3 总览](workflow/phase-1-core-loop/S3-draw-vault-buyback/README.md)** | — | core / web | `0007` | 选包开包 + 5 步揭晓验真 + 藏品库 + 卖回 | `⬜ 待开工` |
 | [S3.1 原子抽包引擎、公平算奖与藏品入库](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md) | `HIGH` | core | `0007`: `bd_user_fairness_seeds`, `br_pack_draw_orders`, `br_vault_items` | 锁序扣款、Cover/库存/配额预占、无偏 53-bit `1e8` 算奖、换种揭晓与 Outbox 埋点 | `⬜ 待开工` |
 | [S3.2 Web 大厅、奖池、5 步开包动画与验真](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) | `NORMAL` | web | 无 | IP/类型筛选大厅、奖池概率、WebGL2 5 步开包动画、Provably Fair 验真 | `⬜ 待开工` |
@@ -98,6 +99,7 @@
 | 卡包概率配置 / `1e8` 票表 / 上架国家（`bd_packs`, `bd_pack_site_listings`） | [S2.3](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.3-pack-studio-and-publish.md) |
 | 卡包/商品下架停售、修改再重上 | [S2.4](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.4-pack-unpublish-relist.md) |
 | Pack Studio 独立分页表格选 SKU 弹窗（10~50/页、FMV 范围、评级筛选） | [S2.5](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.5-pack-sku-picker-modal.md) |
+| Pack Studio 草稿规则一键填充助手与建议售价试算（仅填草稿不自动发布） | [S2.6](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.6-pack-draft-autofill-and-price-hint.md) |
 | 抽包扣款 / 公平算奖 / 藏品入库（`br_pack_draw_orders`, `br_vault_items`） | [S3.1](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md) |
 | 首页大厅 / 5 步开包动画 / 离线验真 | [S3.2](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) |
 | 藏品库 / 一键 93% 卖回 / 订单 5 页签列表 | [S3.3](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.3-vault-sellback-and-orders.md) |

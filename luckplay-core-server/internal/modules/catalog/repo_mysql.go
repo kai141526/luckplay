@@ -270,6 +270,13 @@ const skuSelectCols = `
 	pricing_mode, base_fmv_micro_usd, shipping_billing_mode, slot_units, disabled_for_gacha,
 	attributes_json, revision, create_by, update_by, created_at, updated_at`
 
+const skuSelectColsS = `
+	s.id, s.sku_code, s.public_id, s.owner_site_code, s.ip_id, s.ip_code, s.sku_type, s.delivery_mode, s.print_lang,
+	s.display_name, s.display_name_i18n, s.front_image_url, s.back_image_url, s.card_render_mode,
+	s.set_code, s.card_no, s.grade_entity, s.grade_score, s.grade_label,
+	s.pricing_mode, s.base_fmv_micro_usd, s.shipping_billing_mode, s.slot_units, s.disabled_for_gacha,
+	s.attributes_json, s.revision, s.create_by, s.update_by, s.created_at, s.updated_at`
+
 func scanSKURow(row interface{ Scan(...any) error }) (SKU, error) {
 	var s SKU
 	var skuType, delMode, renderMode, pricingMode, shipMode string
@@ -377,6 +384,143 @@ func (r *MySQLRepository) UpdateSKU(ctx context.Context, s SKU, expectedRevision
 func (r *MySQLRepository) GetSKUByID(ctx context.Context, id idgen.ID) (SKU, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT `+skuSelectCols+` FROM bd_skus WHERE id = ? AND is_delete = 0`, id)
 	return scanSKURow(row)
+}
+
+func (r *MySQLRepository) GetSKUsByIDs(ctx context.Context, ids []idgen.ID) ([]SKU, error) {
+	if len(ids) == 0 {
+		return []SKU{}, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+skuSelectCols+` FROM bd_skus WHERE is_delete = 0 AND id IN (`+strings.Join(placeholders, ",")+`) ORDER BY id ASC`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]SKU, 0, len(ids))
+	for rows.Next() {
+		s, err := scanSKURow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *MySQLRepository) ListSKUsPaged(ctx context.Context, f SKUPagedFilter) ([]SKU, int64, error) {
+	page := f.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := f.PageSize
+	if pageSize < 1 {
+		pageSize = 10
+	}
+	if pageSize > 50 {
+		pageSize = 50
+	}
+	nowUTC := f.NowUTC.UTC()
+	if nowUTC.IsZero() {
+		nowUTC = time.Now().UTC()
+	}
+
+	var joinSQL string
+	var joinArgs []any
+	if f.SiteCode != "" {
+		joinSQL = ` LEFT JOIN bd_sku_site_prices p ON p.sku_id = s.id AND p.site_code = ? AND p.is_delete = 0`
+		joinArgs = append(joinArgs, f.SiteCode)
+	}
+
+	var where []string
+	var whereArgs []any
+	where = append(where, "s.is_delete = 0")
+	if f.SiteCode != "" {
+		where = append(where, "(s.owner_site_code = ? OR s.owner_site_code = 'GLOBAL')")
+		whereArgs = append(whereArgs, f.SiteCode)
+	}
+	if f.IPCode != "" {
+		where = append(where, "s.ip_code = ?")
+		whereArgs = append(whereArgs, f.IPCode)
+	}
+	if f.SKUType != "" {
+		where = append(where, "s.sku_type = ?")
+		whereArgs = append(whereArgs, string(f.SKUType))
+	}
+	if kw := strings.TrimSpace(f.Keyword); kw != "" {
+		like := "%" + kw + "%"
+		where = append(where, "(s.sku_code LIKE ? OR s.display_name LIKE ? OR COALESCE(s.set_code, '') LIKE ? OR COALESCE(s.card_no, '') LIKE ?)")
+		whereArgs = append(whereArgs, like, like, like, like)
+	}
+	switch strings.ToLower(strings.TrimSpace(f.IsGraded)) {
+	case "true", "graded", "1":
+		where = append(where, "s.grade_entity IS NOT NULL")
+		if f.GradeEntity != "" {
+			where = append(where, "s.grade_entity = ?")
+			whereArgs = append(whereArgs, f.GradeEntity)
+		}
+	case "false", "raw", "0":
+		where = append(where, "s.grade_entity IS NULL")
+	default:
+		if f.GradeEntity != "" {
+			where = append(where, "s.grade_entity = ?")
+			whereArgs = append(whereArgs, f.GradeEntity)
+		}
+	}
+	if f.FMVMinMinor != nil || f.FMVMaxMinor != nil {
+		if f.SiteCode == "" {
+			return []SKU{}, 0, nil
+		}
+		where = append(where, "p.pricing_status = 'APPROVED' AND p.valid_until > ?")
+		whereArgs = append(whereArgs, nowUTC)
+		if f.FMVMinMinor != nil {
+			where = append(where, "p.approved_fmv_minor >= ?")
+			whereArgs = append(whereArgs, *f.FMVMinMinor)
+		}
+		if f.FMVMaxMinor != nil {
+			where = append(where, "p.approved_fmv_minor <= ?")
+			whereArgs = append(whereArgs, *f.FMVMaxMinor)
+		}
+	}
+
+	whereClause := strings.Join(where, " AND ")
+	baseArgs := make([]any, 0, len(joinArgs)+len(whereArgs))
+	baseArgs = append(baseArgs, joinArgs...)
+	baseArgs = append(baseArgs, whereArgs...)
+
+	var total int64
+	countSQL := `SELECT COUNT(*) FROM bd_skus s` + joinSQL + ` WHERE ` + whereClause
+	if err := r.db.QueryRowContext(ctx, countSQL, baseArgs...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return []SKU{}, 0, nil
+	}
+
+	offset := (page - 1) * pageSize
+	dataArgs := append(append([]any(nil), baseArgs...), pageSize, offset)
+	dataSQL := `SELECT ` + skuSelectColsS + ` FROM bd_skus s` + joinSQL + ` WHERE ` + whereClause + ` ORDER BY s.id DESC LIMIT ? OFFSET ?`
+	rows, err := r.db.QueryContext(ctx, dataSQL, dataArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]SKU, 0, pageSize)
+	for rows.Next() {
+		s, err := scanSKURow(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, s)
+	}
+	return out, total, rows.Err()
 }
 
 func (r *MySQLRepository) ListSKUs(ctx context.Context, f SKUFilter) ([]SKU, idgen.ID, error) {

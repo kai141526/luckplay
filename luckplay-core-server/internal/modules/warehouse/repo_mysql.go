@@ -1413,6 +1413,158 @@ func (r *MySQLRepository) ListInventorySummaries(ctx context.Context, whID idgen
 	return out, nil
 }
 
+// ListInventorySummariesBySKUs fetches inventory summaries & quotas for a bounded SKU slice in 2 batched queries (zero N+1).
+func (r *MySQLRepository) ListInventorySummariesBySKUs(ctx context.Context, whID idgen.ID, skuIDs []idgen.ID) ([]SKUInventorySummary, error) {
+	if len(skuIDs) == 0 {
+		return []SKUInventorySummary{}, nil
+	}
+	ph := make([]string, len(skuIDs))
+	args := make([]any, 0, len(skuIDs)+1)
+	args = append(args, whID)
+	for i, id := range skuIDs {
+		ph[i] = "?"
+		args = append(args, id)
+	}
+	inClause := strings.Join(ph, ",")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT s.id, s.sku_code, s.owner_site_code, s.ip_code, s.sku_type, s.display_name,
+		       s.grade_entity, s.grade_score, s.grade_label,
+		       st.selected_source, st.active_quota_revision, st.latest_quota_revision, st.version, st.update_by, st.updated_at,
+		       COALESCE(l.physical_on_hand, 0), COALESCE(l.unallocated, 0), COALESCE(l.pool_allocated_available, 0),
+		       COALESCE(l.order_pre_reserved, 0), COALESCE(l.granted_shippable, 0), COALESCE(l.locked_in_transfer_or_ship, 0),
+		       COALESCE(l.version, 0), COALESCE(l.update_by, ''), COALESCE(l.updated_at, st.updated_at)
+		FROM br_inv_sku_supply_state st
+		INNER JOIN bd_skus s ON s.id = st.sku_id AND s.is_delete = 0
+		LEFT JOIN br_inv_supply_ledger l ON l.warehouse_id = st.warehouse_id AND l.sku_id = st.sku_id AND l.is_delete = 0
+		WHERE st.warehouse_id = ? AND st.is_delete = 0 AND st.sku_id IN (`+inClause+`)
+		ORDER BY st.sku_id ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]SKUInventorySummary, 0, len(skuIDs))
+	for rows.Next() {
+		var item SKUInventorySummary
+		var skuType string
+		var ge, gl, sel sql.NullString
+		var gs sql.NullInt64
+		if err := rows.Scan(
+			&item.SKUID, &item.SKUCode, &item.OwnerSiteCode, &item.IPCode, &skuType, &item.DisplayName,
+			&ge, &gs, &gl,
+			&sel, &item.State.ActiveQuotaRevision, &item.State.LatestQuotaRevision, &item.State.Version, &item.State.UpdateBy, &item.State.UpdatedAt,
+			&item.Ledger.PhysicalOnHand, &item.Ledger.Unallocated, &item.Ledger.PoolAllocatedAvailable,
+			&item.Ledger.OrderPreReserved, &item.Ledger.GrantedShippable, &item.Ledger.LockedInTransferOrShip,
+			&item.Ledger.Version, &item.Ledger.UpdateBy, &item.Ledger.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		item.SKUType = catalog.SKUType(skuType)
+		item.State.WarehouseID = whID
+		item.State.SKUID = item.SKUID
+		item.Ledger.WarehouseID = whID
+		item.Ledger.SKUID = item.SKUID
+		if ge.Valid {
+			v := ge.String
+			item.GradeEntity = &v
+		}
+		if gs.Valid {
+			v := uint16(gs.Int64)
+			item.GradeScore = &v
+		}
+		if gl.Valid {
+			v := gl.String
+			item.GradeLabel = &v
+		}
+		if sel.Valid {
+			src := SupplySource(sel.String)
+			item.State.SelectedSource = &src
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+
+	// Single batched quota fetch for all returned SKUs (zero N+1)
+	qRows, err := r.db.QueryContext(ctx, `
+		SELECT warehouse_id, sku_id, supply_revision, intake_ref, idempotency_key,
+		       quota_total, quota_reserved, quota_granted, quota_fulfilled,
+		       budget_currency, max_budget_minor, budget_precision, status, version,
+		       create_by, created_at, updated_at
+		FROM br_inv_futures_quota_ledger
+		WHERE warehouse_id = ? AND is_delete = 0 AND sku_id IN (`+inClause+`)
+		ORDER BY sku_id ASC, supply_revision DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = qRows.Close() }()
+	quotasBySKU := make(map[idgen.ID][]FuturesQuotaLedger, len(out))
+	for qRows.Next() {
+		var q FuturesQuotaLedger
+		var st string
+		if err := qRows.Scan(
+			&q.WarehouseID, &q.SKUID, &q.SupplyRevision, &q.IntakeRef, &q.IdempotencyKey,
+			&q.QuotaTotal, &q.QuotaReserved, &q.QuotaGranted, &q.QuotaFulfilled,
+			&q.BudgetCurrency, &q.MaxBudgetMinor, &q.BudgetPrecision, &st, &q.Version,
+			&q.CreateBy, &q.CreatedAt, &q.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		q.Status = QuotaStatus(st)
+		q.QuotaAvailable = q.ComputeAvailable()
+		quotasBySKU[q.SKUID] = append(quotasBySKU[q.SKUID], q)
+	}
+	if err := qRows.Err(); err != nil {
+		return nil, err
+	}
+
+	for i := range out {
+		qs := quotasBySKU[out[i].SKUID]
+		if qs == nil {
+			qs = []FuturesQuotaLedger{}
+		}
+		out[i].Quotas = qs
+		out[i].PoolPublishReady, out[i].PoolPublishBlockReason = EvaluatePoolPublishReadiness(out[i].State, out[i].Ledger, qs)
+	}
+	return out, nil
+}
+
+// ListMaxInStockCostsBySKUs returns max IN_STOCK unit cost grouped by (sku_id, cost_currency, cost_precision).
+func (r *MySQLRepository) ListMaxInStockCostsBySKUs(ctx context.Context, whID idgen.ID, skuIDs []idgen.ID) (map[idgen.ID][]MaxInStockCostGroup, error) {
+	out := make(map[idgen.ID][]MaxInStockCostGroup, len(skuIDs))
+	if len(skuIDs) == 0 {
+		return out, nil
+	}
+	ph := make([]string, len(skuIDs))
+	args := make([]any, 0, len(skuIDs)+1)
+	args = append(args, whID)
+	for i, id := range skuIDs {
+		ph[i] = "?"
+		args = append(args, id)
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT sku_id, cost_currency, cost_precision, MAX(unit_cost_minor)
+		FROM br_inv_stock_lots
+		WHERE warehouse_id = ? AND status = 'IN_STOCK' AND is_delete = 0 AND sku_id IN (`+strings.Join(ph, ",")+`)
+		GROUP BY sku_id, cost_currency, cost_precision`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var g MaxInStockCostGroup
+		if err := rows.Scan(&g.SKUID, &g.CostCurrency, &g.CostPrecision, &g.MaxUnitMinor); err != nil {
+			return nil, err
+		}
+		out[g.SKUID] = append(out[g.SKUID], g)
+	}
+	return out, rows.Err()
+}
+
 func (r *MySQLRepository) listQuotas(ctx context.Context, whID, skuID idgen.ID) ([]FuturesQuotaLedger, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT warehouse_id, sku_id, supply_revision, intake_ref, idempotency_key,

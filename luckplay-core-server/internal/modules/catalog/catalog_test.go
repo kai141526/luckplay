@@ -280,3 +280,129 @@ func TestS21SitePriceApprovalAndExpiryGate(t *testing.T) {
 		t.Fatalf("expired price MUST evaluate to UNRESOLVED, got %+v err=%v", itemsAfter, err)
 	}
 }
+
+func TestS25SKUPickerPaginationAndMultiFilters(t *testing.T) {
+	svc, _, now, op := setupCatalogTest(t)
+	ctx := context.Background()
+
+	pkm, _ := svc.CreateIP(ctx, op, UpsertIPRequest{IPCode: "PKM", NameEN: "Pokemon"})
+	opIP, _ := svc.CreateIP(ctx, op, UpsertIPRequest{IPCode: "OP", NameEN: "One Piece"})
+	validUTC := now.Add(24 * time.Hour).Format(time.RFC3339)
+
+	// Upload one valid front image so eligibility can be tested
+	tinyPNG := []byte{
+		0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+		0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+		0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+		0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+		0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+		0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+		0x42, 0x60, 0x82,
+	}
+	media, err := svc.UploadMedia(ctx, op, "TH", "SKU_FRONT", "card.png", tinyPNG, true)
+	if err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+
+	psa := "PSA"
+	bgs := "BGS"
+	score10 := uint16(100)
+	setSV := "SV4a"
+	card1 := "215/203"
+
+	// Create 12 PKM SKUs (8 graded PSA, 2 graded BGS, 2 raw) + 2 OP SKUs
+	for i := 1; i <= 12; i++ {
+		req := UpsertSKURequest{
+			SKUCode:       "SKU-PKM-" + string(rune('A'+i-1)),
+			OwnerSiteCode: "TH",
+			IPID:          pkm.ID,
+			DisplayName:   "Charizard Variant " + string(rune('A'+i-1)),
+			SetCode:       &setSV,
+			CardNo:        &card1,
+		}
+		if i == 1 {
+			req.FrontImageURL = media.StorageKey
+		}
+		switch {
+		case i <= 8:
+			req.SKUType = SKUTypeGradedCard
+			req.GradeEntity = &psa
+			req.GradeScore = &score10
+		case i <= 10:
+			req.SKUType = SKUTypeGradedCard
+			req.GradeEntity = &bgs
+			req.GradeScore = &score10
+		default:
+			req.SKUType = SKUTypeRawCard
+		}
+		sku, err := svc.CreateSKU(ctx, op, req)
+		if err != nil {
+			t.Fatalf("CreateSKU %d: %v", i, err)
+		}
+		_, err = svc.ApproveSitePrice(ctx, op, sku.ID, ApprovePriceRequest{
+			SiteCode:            "TH",
+			ApprovedFMVMinor:    uint64(i * 10000), // 100..1200 THB
+			ApprovedFMVMicroUSD: uint64(i * 3_000_000),
+			ValidUntilUTC:       validUTC,
+		}, "req-p")
+		if err != nil {
+			t.Fatalf("ApproveSitePrice %d: %v", i, err)
+		}
+	}
+	// OP SKU must not show when filtering PKM
+	if _, err := svc.CreateSKU(ctx, op, UpsertSKURequest{
+		SKUCode:       "SKU-OP-LUFFY",
+		OwnerSiteCode: "TH",
+		IPID:          opIP.ID,
+		SKUType:       SKUTypeRawCard,
+		DisplayName:   "Monkey D Luffy",
+	}); err != nil {
+		t.Fatalf("CreateSKU OP: %v", err)
+	}
+
+	// Default page_size = 10
+	p1, err := svc.ListSKUsPaged(ctx, op, "TH", 0, SKUPagedFilter{IPCode: "PKM"})
+	if err != nil || p1.Total != 12 || len(p1.Items) != 10 || p1.Page != 1 || p1.PageSize != 10 {
+		t.Fatalf("expected 10/12 on page 1, got total=%d len=%d page=%d ps=%d err=%v", p1.Total, len(p1.Items), p1.Page, p1.PageSize, err)
+	}
+	// Page 2 returns remaining 2
+	p2, err := svc.ListSKUsPaged(ctx, op, "TH", 0, SKUPagedFilter{IPCode: "PKM", Page: 2, PageSize: 10})
+	if err != nil || p2.Total != 12 || len(p2.Items) != 2 {
+		t.Fatalf("expected 2/12 on page 2, got total=%d len=%d err=%v", p2.Total, len(p2.Items), err)
+	}
+	// page_size > 50 rejected
+	if _, err := svc.ListSKUsPaged(ctx, op, "TH", 0, SKUPagedFilter{IPCode: "PKM", PageSize: 51}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for page_size=51, got %v", err)
+	}
+	// Combined filter: FMV 50000..100000 + graded + BGS -> items 9, 10 (2 items)
+	minFMV, maxFMV := uint64(50000), uint64(100000)
+	bgsRes, err := svc.ListSKUsPaged(ctx, op, "TH", 0, SKUPagedFilter{
+		IPCode:      "PKM",
+		Keyword:     "SV4a",
+		FMVMinMinor: &minFMV,
+		FMVMaxMinor: &maxFMV,
+		IsGraded:    "true",
+		GradeEntity: "BGS",
+		PageSize:    50,
+	})
+	if err != nil || bgsRes.Total != 2 || len(bgsRes.Items) != 2 {
+		t.Fatalf("expected 2 BGS SKUs in FMV range, got total=%d len=%d err=%v", bgsRes.Total, len(bgsRes.Items), err)
+	}
+	// Raw filter ignores grade_entity -> items 11, 12 (2 items)
+	rawRes, err := svc.ListSKUsPaged(ctx, op, "TH", 0, SKUPagedFilter{
+		IPCode:      "PKM",
+		IsGraded:    "false",
+		GradeEntity: "PSA",
+		PageSize:    20,
+	})
+	if err != nil || rawRes.Total != 2 {
+		t.Fatalf("expected 2 raw SKUs when is_graded=false, got total=%d err=%v", rawRes.Total, err)
+	}
+	// Cross-site isolation: MY operator cannot query TH picker
+	myOp := adminauth.Operator{ID: 99, Username: "my_ops", AllowedSites: []string{"MY"}}
+	if _, err := svc.ListSKUsPaged(ctx, myOp, "TH", 0, SKUPagedFilter{IPCode: "PKM"}); !errors.Is(err, adminauth.ErrSiteForbidden) {
+		t.Fatalf("expected ErrSiteForbidden for MY operator querying TH picker, got %v", err)
+	}
+}

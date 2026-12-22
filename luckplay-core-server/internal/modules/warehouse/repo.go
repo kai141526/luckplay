@@ -79,5 +79,7 @@ type Repository interface {
 	SelectSupplySourceTx(ctx context.Context, p SelectSupplyParams) (SelectSupplyResult, error)
 
 	ListInventorySummaries(ctx context.Context, whID idgen.ID, skuID *idgen.ID) ([]SKUInventorySummary, error)
+	ListInventorySummariesBySKUs(ctx context.Context, whID idgen.ID, skuIDs []idgen.ID) ([]SKUInventorySummary, error)
+	ListMaxInStockCostsBySKUs(ctx context.Context, whID idgen.ID, skuIDs []idgen.ID) (map[idgen.ID][]MaxInStockCostGroup, error)
 	LookupLotByCert(ctx context.Context, whID idgen.ID, gradeEntity, certNumber string) (StockLot, error)
 }

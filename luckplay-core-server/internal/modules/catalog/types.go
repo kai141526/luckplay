@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,6 +169,26 @@ type SKU struct {
 	UpdateBy               string              `json:"update_by"`
 	CreatedAt              time.Time           `json:"created_at"`
 	UpdatedAt              time.Time           `json:"updated_at"`
+	// S2.5 Pack Studio picker convenience fields (populated on paged/picker queries)
+	ApprovedFMVMinor       *uint64             `json:"approved_fmv_minor,omitempty"`
+	PricingStatus          PricingStatus       `json:"pricing_status,omitempty"`
+	GachaEligible          *bool               `json:"gacha_eligible,omitempty"`
+	IneligibleReason       string              `json:"ineligible_reason,omitempty"`
+	SelectedSupplySource   string              `json:"selected_supply_source,omitempty"`
+	SupplyAvailableQty     *int64              `json:"supply_available_qty,omitempty"`
+}
+
+// SKUSupplySnapshot summarizes warehouse supply readiness for a SKU (used by S2.5 picker).
+type SKUSupplySnapshot struct {
+	SelectedSource string
+	AvailableQty   int64
+	Ready          bool
+	BlockReason    string
+}
+
+// SKUSupplyLookup allows wiring S2.2 warehouse readiness checks into S2.5 SKU picker responses.
+type SKUSupplyLookup interface {
+	LookupSKUSupplyBatch(ctx context.Context, siteCode string, warehouseID idgen.ID, skuIDs []idgen.ID) (map[idgen.ID]SKUSupplySnapshot, error)
 }
 
 // PublicSKU is the player-safe projection with internal_condition stripped and empty back_image_url when absent.

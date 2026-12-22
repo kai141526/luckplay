@@ -136,3 +136,80 @@ func TestSiteIsolationUnconfiguredClosedAndOptimisticLock(t *testing.T) {
 		t.Fatalf("expected closed TOPUP and empty topup_channels, got open=%v channels=%+v", boot4.PurposesOpen["TOPUP"], boot4.TopupChannels)
 	}
 }
+
+func TestPackMarginPolicySanityValidation(t *testing.T) {
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	gen, _ := idgen.NewGenerator(1)
+	repo := NewMemoryRepository()
+	svc := NewService(repo, gen, nil, func() time.Time { return now })
+	thOp := adminauth.Operator{ID: 10, Username: "th_ops", AllowedSites: []string{"TH"}}
+
+	_, err := svc.CreateSite(context.Background(), thOp, UpsertSiteRequest{
+		SiteCode:        "TH",
+		SiteNameI18n:    json.RawMessage(`{"en":"Thailand"}`),
+		Currency:        "THB",
+		DisplaySymbol:   "฿",
+		DisplayDecimals: 2,
+		IANATimezone:    "Asia/Bangkok",
+		Languages:       []string{"th", "en"},
+		DefaultLanguage: "th",
+		IsEnabled:       true,
+	}, "req-site")
+	if err != nil {
+		t.Fatalf("CreateSite failed: %v", err)
+	}
+
+	invalidCases := []struct {
+		name string
+		raw  string
+	}{
+		{"empty_object", `{}`},
+		{"below_5_5_floor", `{"max_deposit_fee_permille":30,"min_target_margin_permille":54}`},
+		{"float_value_rejected", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55.5}`},
+		{"string_value_rejected", `{"max_deposit_fee_permille":"30","min_target_margin_permille":55}`},
+		{"margin_too_high", `{"max_deposit_fee_permille":30,"min_target_margin_permille":501}`},
+		{"fee_too_high", `{"max_deposit_fee_permille":201,"min_target_margin_permille":55}`},
+		{"negative_fee", `{"max_deposit_fee_permille":-1,"min_target_margin_permille":55}`},
+		{"rebate_too_high", `{"max_deposit_fee_permille":30,"rebate_envelope_permille":201,"min_target_margin_permille":55}`},
+		{"combined_overhead_absurd", `{"max_deposit_fee_permille":200,"rebate_envelope_permille":200,"min_target_margin_permille":400}`},
+		{"cashout_too_low", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"cashout_rate_permille":499}`},
+		{"sellback_over_1000", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"sellback_rate_permille":1001}`},
+		{"unknown_typo_field", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"cashout_rate_permile":800}`},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := svc.PublishPolicy(context.Background(), thOp, "TH", PurposePackMargin, PublishPolicyRequest{
+				ExpectedVersion: 0,
+				ConfigJSON:      json.RawMessage(tc.raw),
+			}, "req-"+tc.name); !errors.Is(err, ErrInvalidSiteInput) {
+				t.Fatalf("case %s: expected ErrInvalidSiteInput, got %v", tc.name, err)
+			}
+		})
+	}
+
+	// Valid recommended template succeeds
+	pol, err := svc.PublishPolicy(context.Background(), thOp, "TH", PurposePackMargin, PublishPolicyRequest{
+		ExpectedVersion: 0,
+		ConfigJSON: json.RawMessage(`{
+			"max_deposit_fee_permille": 30,
+			"max_deposit_fee_fixed_minor": 0,
+			"rebate_envelope_permille": 24,
+			"min_target_margin_permille": 55,
+			"cashout_rate_permille": 900,
+			"sellback_rate_permille": 930
+		}`),
+	}, "req-ok")
+	if err != nil || pol.Version != 1 {
+		t.Fatalf("expected valid PACK_MARGIN publish to succeed, got %+v err=%v", pol, err)
+	}
+
+	// Explicit zero rebate sets ZeroRebateExplicit=true
+	parsedZero, err := ParseAndValidatePackMarginPolicy(json.RawMessage(`{
+		"max_deposit_fee_permille": 20,
+		"rebate_envelope_permille": 0,
+		"min_target_margin_permille": 80
+	}`))
+	if err != nil || !parsedZero.ZeroRebateExplicit || parsedZero.RebateEnvelopePermille != 0 || parsedZero.CashoutRatePermille != 900 || parsedZero.SellbackRatePermille != 930 {
+		t.Fatalf("unexpected parsed zero-rebate config: %+v err=%v", parsedZero, err)
+	}
+}

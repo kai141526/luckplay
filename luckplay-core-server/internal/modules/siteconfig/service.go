@@ -207,6 +207,11 @@ func (s *Service) PublishPolicy(ctx context.Context, op adminauth.Operator, site
 	if len(req.ConfigJSON) == 0 || !json.Valid(req.ConfigJSON) {
 		return SitePolicy{}, ErrInvalidSiteInput
 	}
+	if purpose == PurposePackMargin {
+		if _, err := ParseAndValidatePackMarginPolicy(req.ConfigJSON); err != nil {
+			return SitePolicy{}, err
+		}
+	}
 	site, err := s.repo.GetSite(ctx, code)
 	if err != nil {
 		return SitePolicy{}, err

@@ -20,7 +20,7 @@
 2. 接口路径、核心入参/出参与状态流转；
 3. 本次计划改动的文件目录范围（Scope）；
 4. 关键异常与测试边界。
-负责人确认无误后：凡涉及建表的小切片，**必须同步在小切片文档第 2 节补全表结构/关系解释，并在 `luckplay-core-server/migrations/` 落盘可直接执行的标准 MySQL 8 `.up.sql` / `.down.sql` DDL 文件**（严格遵循 `02-schema-and-i18n-blueprint.md` §1.5：关键表统一带 `is_delete` [0正常/1删除]、`create_by`、`update_by`、`created_at`、`updated_at` 公共审计字段，禁存明文 PII），再执行业务编码。
+负责人确认无误后：凡涉及建表的小切片，**必须同步在小切片文档第 2 节补全表结构/关系解释，并在 `luckplay-core-server/migrations/` 落盘可直接执行的标准 MySQL 8 `.up.sql` / `.down.sql` DDL 文件**（严格遵循 `02-schema-and-i18n-blueprint.md` §1.4~§1.6 与 §4：雪花 `id` 主键、关键表统一带 `is_delete` [0正常/1删除]/`create_by`/`update_by`/`created_at`/`updated_at`、全表全字段中文 `COMMENT`、**所有公开媒体字段一律只存单列相对路径 `*_url` 且严禁建冗余 `*_media_id`**、禁存明文 PII），再执行业务编码。
 
 ## 3. 小切片只增不重排
 发现遗漏功能时，直接在对应大切片目录下顺延追加小切片（如 `S2.4-xxx.md`），并同步更新 `docs/INDEX.md` 与该大切片 `README.md`；**严禁重排其他大切片编号**。

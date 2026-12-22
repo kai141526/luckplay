@@ -3,6 +3,15 @@ import { adminFetch, hasPerm, type Operator, type Site, type SitePolicy } from '
 
 const PURPOSES = ['TOPUP', 'FIRST_DEPOSIT', 'CASHOUT', 'SHIPPING', 'PACK_MARGIN', 'WRITEOFF'] as const;
 
+const PACK_MARGIN_RECOMMENDED_TEMPLATE = {
+  max_deposit_fee_permille: 30,
+  max_deposit_fee_fixed_minor: 0,
+  rebate_envelope_permille: 24,
+  min_target_margin_permille: 55,
+  cashout_rate_permille: 900,
+  sellback_rate_permille: 930,
+};
+
 interface PolicyStateResponse {
   site_code: string;
   purpose: string;
@@ -495,6 +504,11 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
               onChange={(e) => setPolicyJSON(e.target.value)}
               disabled={!canWrite}
             />
+            {purpose === 'PACK_MARGIN' && (
+              <span className="luka-field-hint">
+                整数千分比口径（禁小数，如 <code>55</code>=5.5% 硬地板、<code>24</code>=2.4% 返利信封、<code>900</code>=90% 折现上限、<code>930</code>=93% 卖回上限）。后端强校验合理区间：通道费 0~200、返利 0~200、目标毛利 55~500（三项之和 &lt; 800）、折现/卖回 500~1000。
+              </span>
+            )}
           </label>
           {canWrite && (
             <div className="luka-actions-row">
@@ -503,6 +517,21 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
                   ? '发布中...'
                   : `发布 ${purpose} 新版本（乐观锁 v${policyState?.active?.version ?? 0}）`}
               </button>
+              {purpose === 'PACK_MARGIN' && (
+                <button
+                  type="button"
+                  className="luka-btn"
+                  onClick={() => {
+                    setPolicyJSON(JSON.stringify(PACK_MARGIN_RECOMMENDED_TEMPLATE, null, 2));
+                    setToast({
+                      kind: 'ok',
+                      text: '已填入 PACK_MARGIN 推荐模板（通道费 3.0%、返利 2.4%、最低毛利 5.5%、折现 90%、卖回 93%），可按需微调后发布。',
+                    });
+                  }}
+                >
+                  一键填入推荐模板
+                </button>
+              )}
               <button
                 type="button"
                 className="luka-btn"

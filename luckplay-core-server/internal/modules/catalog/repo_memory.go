@@ -232,6 +232,112 @@ func (r *MemoryRepository) GetSKUByID(_ context.Context, id idgen.ID) (SKU, erro
 	return s, nil
 }
 
+func (r *MemoryRepository) GetSKUsByIDs(_ context.Context, ids []idgen.ID) ([]SKU, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]SKU, 0, len(ids))
+	for _, id := range ids {
+		if s, ok := r.skus[id]; ok {
+			out = append(out, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (r *MemoryRepository) ListSKUsPaged(_ context.Context, f SKUPagedFilter) ([]SKU, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	page := f.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := f.PageSize
+	if pageSize < 1 {
+		pageSize = 10
+	}
+	if pageSize > 50 {
+		pageSize = 50
+	}
+	nowUTC := f.NowUTC.UTC()
+	if nowUTC.IsZero() {
+		nowUTC = time.Now().UTC()
+	}
+	kw := strings.ToLower(strings.TrimSpace(f.Keyword))
+	gradedMode := strings.ToLower(strings.TrimSpace(f.IsGraded))
+
+	matched := make([]SKU, 0)
+	for _, s := range r.skus {
+		if f.SiteCode != "" && s.OwnerSiteCode != f.SiteCode && s.OwnerSiteCode != "GLOBAL" {
+			continue
+		}
+		if f.IPCode != "" && s.IPCode != f.IPCode {
+			continue
+		}
+		if f.SKUType != "" && s.SKUType != f.SKUType {
+			continue
+		}
+		if kw != "" {
+			setCode := ""
+			if s.SetCode != nil {
+				setCode = *s.SetCode
+			}
+			cardNo := ""
+			if s.CardNo != nil {
+				cardNo = *s.CardNo
+			}
+			hay := strings.ToLower(s.SKUCode + " " + s.DisplayName + " " + setCode + " " + cardNo)
+			if !strings.Contains(hay, kw) {
+				continue
+			}
+		}
+		switch gradedMode {
+		case "true", "graded", "1":
+			if s.GradeEntity == nil {
+				continue
+			}
+			if f.GradeEntity != "" && *s.GradeEntity != f.GradeEntity {
+				continue
+			}
+		case "false", "raw", "0":
+			if s.GradeEntity != nil {
+				continue
+			}
+		default:
+			if f.GradeEntity != "" && (s.GradeEntity == nil || *s.GradeEntity != f.GradeEntity) {
+				continue
+			}
+		}
+		if f.FMVMinMinor != nil || f.FMVMaxMinor != nil {
+			if f.SiteCode == "" {
+				continue
+			}
+			p, ok := r.prices[s.ID.String()+":"+f.SiteCode]
+			if !ok || EffectivePriceStatus(&p, nowUTC) != PricingStatusApproved {
+				continue
+			}
+			if f.FMVMinMinor != nil && p.ApprovedFMVMinor < *f.FMVMinMinor {
+				continue
+			}
+			if f.FMVMaxMinor != nil && p.ApprovedFMVMinor > *f.FMVMaxMinor {
+				continue
+			}
+		}
+		matched = append(matched, s)
+	}
+	sort.Slice(matched, func(i, j int) bool { return matched[i].ID > matched[j].ID })
+	total := int64(len(matched))
+	start := (page - 1) * pageSize
+	if start >= len(matched) {
+		return []SKU{}, total, nil
+	}
+	end := start + pageSize
+	if end > len(matched) {
+		end = len(matched)
+	}
+	return matched[start:end], total, nil
+}
+
 func (r *MemoryRepository) ListSKUs(_ context.Context, filter SKUFilter) ([]SKU, idgen.ID, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

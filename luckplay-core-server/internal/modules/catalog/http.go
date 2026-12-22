@@ -31,6 +31,7 @@ func (h *HTTPHandler) RegisterAdminRoutes(ar *httpx.AdminRouter) {
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/media/{id}", "catalog:sku:read", h.handleServeAdminMedia)
 
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/skus", "catalog:sku:read", h.handleListSKUs)
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/skus/picker", "catalog:sku:read", h.handleListSKUsPicker)
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/skus/duplicates", "catalog:sku:read", h.handleFindDuplicates)
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/skus", "catalog:sku:write", h.handleCreateSKU)
 	ar.RegisterAdminRoute(http.MethodPut, "/api/v1/admin/skus/{id}", "catalog:sku:write", h.handleUpdateSKU)
@@ -161,8 +162,12 @@ func writeMediaStream(w http.ResponseWriter, m PublicMedia, rc io.ReadCloser, im
 }
 
 func (h *HTTPHandler) handleListSKUs(w http.ResponseWriter, r *http.Request) {
-	ac, _ := adminauth.FromContext(r.Context())
 	q := r.URL.Query()
+	if q.Has("page") || q.Has("page_size") || q.Has("fmv_min_minor") || q.Has("fmv_max_minor") || q.Has("is_graded") {
+		h.handleListSKUsPicker(w, r)
+		return
+	}
+	ac, _ := adminauth.FromContext(r.Context())
 	siteCode := strings.ToUpper(strings.TrimSpace(q.Get("site_code")))
 	filter := SKUFilter{
 		IPCode:      strings.ToUpper(strings.TrimSpace(q.Get("ip_code"))),
@@ -203,6 +208,72 @@ func (h *HTTPHandler) handleListSKUs(w http.ResponseWriter, r *http.Request) {
 		"items":       items,
 		"next_cursor": nextStr,
 	})
+}
+
+func (h *HTTPHandler) handleListSKUsPicker(w http.ResponseWriter, r *http.Request) {
+	ac, _ := adminauth.FromContext(r.Context())
+	q := r.URL.Query()
+	siteCode := strings.ToUpper(strings.TrimSpace(q.Get("site_code")))
+	if siteCode == "" && len(ac.Operator.AllowedSites) == 1 && ac.Operator.AllowedSites[0] != "*" {
+		siteCode = ac.Operator.AllowedSites[0]
+	}
+
+	var whID idgen.ID
+	if whStr := strings.TrimSpace(q.Get("warehouse_id")); whStr != "" {
+		parsed, err := idgen.ParseID(whStr)
+		if err != nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", "invalid warehouse_id")
+			return
+		}
+		whID = parsed
+	}
+
+	filter := SKUPagedFilter{
+		IPCode:      strings.ToUpper(strings.TrimSpace(q.Get("ip_code"))),
+		SKUType:     SKUType(strings.ToUpper(strings.TrimSpace(q.Get("sku_type")))),
+		Keyword:     strings.TrimSpace(q.Get("keyword")),
+		IsGraded:    strings.TrimSpace(q.Get("is_graded")),
+		GradeEntity: strings.ToUpper(strings.TrimSpace(q.Get("grade_entity"))),
+	}
+	if vStr := strings.TrimSpace(q.Get("fmv_min_minor")); vStr != "" {
+		v, err := strconv.ParseUint(vStr, 10, 64)
+		if err != nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", "invalid fmv_min_minor")
+			return
+		}
+		filter.FMVMinMinor = &v
+	}
+	if vStr := strings.TrimSpace(q.Get("fmv_max_minor")); vStr != "" {
+		v, err := strconv.ParseUint(vStr, 10, 64)
+		if err != nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", "invalid fmv_max_minor")
+			return
+		}
+		filter.FMVMaxMinor = &v
+	}
+	if pStr := strings.TrimSpace(q.Get("page")); pStr != "" {
+		v, err := strconv.Atoi(pStr)
+		if err != nil || v < 1 {
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", "page must be a positive integer")
+			return
+		}
+		filter.Page = v
+	}
+	if psStr := strings.TrimSpace(q.Get("page_size")); psStr != "" {
+		v, err := strconv.Atoi(psStr)
+		if err != nil || v < 1 || v > 50 {
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", "page_size must be between 1 and 50")
+			return
+		}
+		filter.PageSize = v
+	}
+
+	res, err := h.svc.ListSKUsPaged(r.Context(), ac.Operator, siteCode, whID, filter)
+	if err != nil {
+		writeCatalogErr(w, r, err)
+		return
+	}
+	httpx.WriteOK(w, r, res)
 }
 
 func (h *HTTPHandler) handleFindDuplicates(w http.ResponseWriter, r *http.Request) {

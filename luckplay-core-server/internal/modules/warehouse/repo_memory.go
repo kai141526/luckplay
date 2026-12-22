@@ -688,6 +688,64 @@ func (m *MemoryRepository) ListInventorySummaries(ctx context.Context, whID idge
 	return out, nil
 }
 
+func (m *MemoryRepository) ListInventorySummariesBySKUs(ctx context.Context, whID idgen.ID, skuIDs []idgen.ID) ([]SKUInventorySummary, error) {
+	if len(skuIDs) == 0 {
+		return []SKUInventorySummary{}, nil
+	}
+	want := make(map[idgen.ID]bool, len(skuIDs))
+	for _, id := range skuIDs {
+		want[id] = true
+	}
+	all, err := m.ListInventorySummaries(ctx, whID, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SKUInventorySummary, 0, len(skuIDs))
+	for _, item := range all {
+		if want[item.SKUID] {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryRepository) ListMaxInStockCostsBySKUs(_ context.Context, whID idgen.ID, skuIDs []idgen.ID) (map[idgen.ID][]MaxInStockCostGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[idgen.ID][]MaxInStockCostGroup, len(skuIDs))
+	if len(skuIDs) == 0 {
+		return out, nil
+	}
+	want := make(map[idgen.ID]bool, len(skuIDs))
+	for _, id := range skuIDs {
+		want[id] = true
+	}
+	type cKey struct {
+		skuID idgen.ID
+		ccy   string
+		prec  uint8
+	}
+	maxMap := make(map[cKey]uint64)
+	for _, lot := range m.lots {
+		if lot.WarehouseID != whID || lot.Status != LotStatusInStock || !want[lot.SKUID] {
+			continue
+		}
+		k := cKey{skuID: lot.SKUID, ccy: lot.CostCurrency, prec: lot.CostPrecision}
+		if lot.UnitCostMinor > maxMap[k] {
+			maxMap[k] = lot.UnitCostMinor
+		}
+	}
+	for k, maxAmt := range maxMap {
+		out[k.skuID] = append(out[k.skuID], MaxInStockCostGroup{
+			SKUID:         k.skuID,
+			CostCurrency:  k.ccy,
+			CostPrecision: k.prec,
+			MaxUnitMinor:  maxAmt,
+		})
+	}
+	return out, nil
+}
+
 func (m *MemoryRepository) LookupLotByCert(_ context.Context, whID idgen.ID, gradeEntity, certNumber string) (StockLot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

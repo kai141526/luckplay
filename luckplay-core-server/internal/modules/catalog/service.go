@@ -23,6 +23,7 @@ type Service struct {
 	sites              siteconfig.Repository
 	idgen              *idgen.Generator
 	auth               *adminauth.Service
+	supplyLookup       SKUSupplyLookup
 	publicMediaBaseURL string
 	clock              func() time.Time
 }
@@ -48,6 +49,21 @@ func NewService(
 		publicMediaBaseURL: strings.TrimRight(strings.TrimSpace(publicMediaBaseURL), "/"),
 		clock:              clock,
 	}
+}
+
+// SetSupplyLookup attaches the S2.2 warehouse supply checker for S2.5 Pack Studio SKU picker readiness.
+func (s *Service) SetSupplyLookup(lookup SKUSupplyLookup) {
+	s.supplyLookup = lookup
+}
+
+// ResolvePublicURL turns a stored relative key (perm/...) into a public URL using PUBLIC_MEDIA_BASE_URL.
+func (s *Service) ResolvePublicURL(storageKey string) string {
+	return mediastore.ResolvePublicURL(s.publicMediaBaseURL, storageKey)
+}
+
+// PromoteMediaForSite validates site ownership & promotes PENDING tmp/ media to ACTIVE perm/ storage.
+func (s *Service) PromoteMediaForSite(ctx context.Context, op adminauth.Operator, targetSite string, rawKey string) (string, error) {
+	return s.resolveAndPromoteMedia(ctx, op, targetSite, rawKey)
 }
 
 func (s *Service) decorateMedia(m PublicMedia) PublicMedia {
@@ -628,6 +644,134 @@ func (s *Service) ListSKUs(ctx context.Context, op adminauth.Operator, siteCode 
 		items[i] = s.decorateSKU(items[i], p, now)
 	}
 	return items, nextCursor, nil
+}
+
+type SKUPagedResult struct {
+	Items    []SKU `json:"items"`
+	Total    int64 `json:"total"`
+	Page     int   `json:"page"`
+	PageSize int   `json:"page_size"`
+}
+
+// ListSKUsPaged powers S2.5 Pack Studio independent paginated SKU picker with multi-condition filtering,
+// strict page_size cap (1..50, default 10), site isolation, approved FMV range filtering, and gacha eligibility.
+func (s *Service) ListSKUsPaged(ctx context.Context, op adminauth.Operator, siteCode string, warehouseID idgen.ID, filter SKUPagedFilter) (SKUPagedResult, error) {
+	site := strings.ToUpper(strings.TrimSpace(siteCode))
+	if site == "" {
+		return SKUPagedResult{}, fmt.Errorf("%w: site_code is required for paged SKU picker", ErrInvalidInput)
+	}
+	if !canAccessOwnerSite(op, site) {
+		return SKUPagedResult{}, adminauth.ErrSiteForbidden
+	}
+	page := filter.Page
+	if page == 0 {
+		page = 1
+	}
+	if page < 1 {
+		return SKUPagedResult{}, fmt.Errorf("%w: page must be >= 1", ErrInvalidInput)
+	}
+	pageSize := filter.PageSize
+	if pageSize == 0 {
+		pageSize = 10
+	}
+	if pageSize < 1 || pageSize > 50 {
+		return SKUPagedResult{}, fmt.Errorf("%w: page_size must be between 1 and 50", ErrInvalidInput)
+	}
+	if filter.FMVMinMinor != nil && filter.FMVMaxMinor != nil && *filter.FMVMinMinor > *filter.FMVMaxMinor {
+		return SKUPagedResult{}, fmt.Errorf("%w: fmv_min_minor cannot exceed fmv_max_minor", ErrInvalidInput)
+	}
+	gradedMode := strings.ToLower(strings.TrimSpace(filter.IsGraded))
+	switch gradedMode {
+	case "", "all":
+		gradedMode = "ALL"
+	case "true", "graded", "1":
+		gradedMode = "true"
+	case "false", "raw", "0":
+		gradedMode = "false"
+		filter.GradeEntity = ""
+	default:
+		return SKUPagedResult{}, fmt.Errorf("%w: is_graded must be ALL, true, or false", ErrInvalidInput)
+	}
+	now := s.clock().UTC()
+	filter.SiteCode = site
+	filter.IPCode = strings.ToUpper(strings.TrimSpace(filter.IPCode))
+	filter.GradeEntity = strings.ToUpper(strings.TrimSpace(filter.GradeEntity))
+	filter.IsGraded = gradedMode
+	filter.Page = page
+	filter.PageSize = pageSize
+	filter.NowUTC = now
+
+	items, total, err := s.repo.ListSKUsPaged(ctx, filter)
+	if err != nil {
+		return SKUPagedResult{}, err
+	}
+	ids := make([]idgen.ID, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	prices, err := s.repo.GetSKUSitePricesBatch(ctx, site, ids)
+	if err != nil {
+		return SKUPagedResult{}, err
+	}
+	var supplyMap map[idgen.ID]SKUSupplySnapshot
+	if s.supplyLookup != nil && len(ids) > 0 {
+		sm, sErr := s.supplyLookup.LookupSKUSupplyBatch(ctx, site, warehouseID, ids)
+		if sErr != nil {
+			return SKUPagedResult{}, sErr
+		}
+		supplyMap = sm
+	}
+
+	for i := range items {
+		var p *SKUSitePrice
+		if sp, ok := prices[items[i].ID]; ok {
+			p = &sp
+		}
+		items[i] = s.decorateSKU(items[i], p, now)
+		items[i].PricingStatus = items[i].EffectivePricingStatus
+		if p != nil && items[i].EffectivePricingStatus == PricingStatusApproved {
+			v := p.ApprovedFMVMinor
+			items[i].ApprovedFMVMinor = &v
+		}
+
+		eligible := true
+		reason := ""
+		switch {
+		case items[i].DisabledForGacha:
+			eligible = false
+			reason = "DISABLED_FOR_GACHA"
+		case strings.TrimSpace(items[i].FrontImageKey) == "":
+			eligible = false
+			reason = "MISSING_FRONT_IMAGE"
+		case items[i].EffectivePricingStatus != PricingStatusApproved:
+			eligible = false
+			reason = "PRICE_UNRESOLVED_OR_EXPIRED"
+		default:
+			if supplyMap != nil {
+				if snap, ok := supplyMap[items[i].ID]; ok {
+					items[i].SelectedSupplySource = snap.SelectedSource
+					avail := snap.AvailableQty
+					items[i].SupplyAvailableQty = &avail
+					if !snap.Ready {
+						eligible = false
+						reason = snap.BlockReason
+					}
+				} else {
+					eligible = false
+					reason = "SUPPLY_SOURCE_NOT_SELECTED"
+				}
+			}
+		}
+		items[i].GachaEligible = &eligible
+		items[i].IneligibleReason = reason
+	}
+
+	return SKUPagedResult{
+		Items:    items,
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
+	}, nil
 }
 
 func (s *Service) FindDuplicates(ctx context.Context, op adminauth.Operator, filter DuplicateCheckFilter) ([]SKU, error) {

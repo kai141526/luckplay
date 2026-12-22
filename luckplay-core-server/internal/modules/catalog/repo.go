@@ -21,6 +21,20 @@ type SKUFilter struct {
 	Limit         int
 }
 
+type SKUPagedFilter struct {
+	SiteCode      string
+	IPCode        string
+	SKUType       SKUType
+	Keyword       string
+	FMVMinMinor   *uint64
+	FMVMaxMinor   *uint64
+	IsGraded      string // "", "ALL", "true", "false"
+	GradeEntity   string
+	Page          int
+	PageSize      int
+	NowUTC        time.Time
+}
+
 type DuplicateCheckFilter struct {
 	OwnerSiteCode string
 	IPCode        string
@@ -53,7 +67,9 @@ type Repository interface {
 	CreateSKU(ctx context.Context, sku SKU) error
 	UpdateSKU(ctx context.Context, sku SKU, expectedRevision uint32) error
 	GetSKUByID(ctx context.Context, id idgen.ID) (SKU, error)
+	GetSKUsByIDs(ctx context.Context, ids []idgen.ID) ([]SKU, error)
 	ListSKUs(ctx context.Context, filter SKUFilter) ([]SKU, idgen.ID, error)
+	ListSKUsPaged(ctx context.Context, filter SKUPagedFilter) ([]SKU, int64, error)
 	FindDuplicateSKUs(ctx context.Context, filter DuplicateCheckFilter) ([]SKU, error)
 
 	// Site-specific approved FMV prices

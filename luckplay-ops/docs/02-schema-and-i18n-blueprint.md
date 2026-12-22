@@ -100,12 +100,12 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 
 - **高频筛选/排序/计费列直接放 `bd_skus` 主表**：
   - 归属与分类：`id`（雪花主键）, `sku_code`, `public_id`, `owner_site_code`, `ip_code`（关联 `cnf_catalog_ips`）, `sku_type`（`RAW_CARD` / `GRADED_CARD` / `STANDARD_CARD` / `SEALED_PACK` / `SEALED_BOX` / `SEALED_CASE`）, `delivery_mode`（`FIXED` / `RANDOM`）, `print_lang`（可空）
-  - 公共展示：`display_name`（规范英文主名）, `display_name_i18n JSON`, `front_media_id`, `back_media_id`, `card_render_mode`（`AUTO_SLAB` 评级裸图自动套壳 / `DIRECT_PHOTO` 原图直出，防带壳整图重复渲染评级壳）
+  - 公共展示：`display_name`（规范英文主名）, `display_name_i18n JSON`, `front_image_url`, `back_image_url`, `card_render_mode`（`AUTO_SLAB` 评级裸图自动套壳 / `DIRECT_PHOTO` 原图直出，防带壳整图重复渲染评级壳）
   - **5 个高频卡牌/评级筛选列（可空，走组合索引）**：`set_code`, `card_no`, `grade_entity`（`PSA`/`BGS`/`CGC`等）, `grade_score`（整数如 `100=10分`、`95=9.5分`）, `grade_label`（如 `BLACK_LABEL`/`GOLD_LABEL`）
   - 定价与运费计量：`pricing_mode`, `base_fmv_micro_usd`, `shipping_billing_mode`（`SLOT_BOX` / `PER_PIECE`）, `slot_units`（裸卡/散卡标品 1、评级卡/原封散包 5、原封盒/整箱 0）
 - **低频/品类专属属性统一放 `attributes_json JSON`**：如 `year`、`card_rarity`、`internal_condition`（后台分档，前台统一展示流通品相）、`package_unit`、`contained_qty`、`random_scope`、`show_image_disclaimer`、`extra_note_i18n` 及未来新商类扩展字段。（如后期某 JSON 字段变高频查询，直接用 MySQL 8 虚拟生成列 + 索引即可，零拆表。）
 - **评级证号不进 `bd_skus`**：同一评级 SKU 可对应多张实物，证号严格落在 **`br_inv_stock_lots`** 并建 `UNIQUE(grade_entity, cert_number)`，支持毫秒级证号反查与全生命周期追踪。
-- **公开媒体统一走通用 `bd_public_media` + 业务表单列相对路径（0 JOIN 直出，不冗余 `*_media_id`，严禁存带域名 URL）**：`bd_public_media` 支持图片/视频/SVG 图标/文档，以 `UNIQUE(storage_key)` 为索引承载归属站点校验、`PENDING → ACTIVE` 转正、`meta_json` 与 `is_manual_priority`；业务表仅存 1 列相对路径（如 `bd_skus.front_image_url`、`cnf_catalog_ips.default_back_image_url`，不含域名），后端按 `PUBLIC_MEDIA_BASE_URL` 统一拼域名（本地走 `LocalFSStore`，生产切 Cloudflare R2 CDN）；超时未提交的 `PENDING` 孤儿图随 `tmp/` 文件物理清理。
+- **全局公开媒体单列相对路径铁律（全库适用：SKU / IP / 卡包封面 / 轮播图 / 活动素材等）**：`bd_public_media` 支持图片/视频/SVG 图标/文档，以 `UNIQUE(storage_key)` 为索引承载归属站点校验、`PENDING → ACTIVE` 转正、`meta_json` 与 `is_manual_priority`；**所有业务表一律仅存 1 列相对路径 `*_url`（如 `bd_skus.front_image_url`、`bd_packs.cover_image_url`、`cnf_catalog_ips.default_back_image_url`，仅存 `perm/...` 不含域名，0 JOIN 直出，严禁再建冗余 `*_media_id` 列）**，后端按 `PUBLIC_MEDIA_BASE_URL` 统一拼域名（本地走 `LocalFSStore`，生产切 Cloudflare R2 CDN）；超时未提交的 `PENDING` 孤儿图随 `tmp/` 文件物理清理。
 
 ---
 
