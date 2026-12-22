@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 5174",
     "typecheck": "tsc --noEmit",
+    "test": "node ./scripts/run-tests.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4174"
   },

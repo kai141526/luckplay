@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { adminFetch, type Site } from '../../app/api';
+import { buildSkuPickerQueryParams } from './helpers';
 import { formatMinor, type PickerSKU, type SKUPagedResponse } from './types';
 
 interface PackSkuPickerModalProps {
@@ -57,24 +58,19 @@ export function PackSkuPickerModal({
     let cancelled = false;
     setLoading(true);
     setError('');
-    const params = new URLSearchParams();
-    params.set('site_code', site.site_code);
-    if (warehouseId) params.set('warehouse_id', warehouseId);
-    if (ipCode) params.set('ip_code', ipCode);
-    if (keyword.trim()) params.set('keyword', keyword.trim());
-    const scale = 10 ** decimals;
-    if (fmvMin.trim() !== '' && !Number.isNaN(Number(fmvMin))) {
-      params.set('fmv_min_minor', String(Math.max(0, Math.round(Number(fmvMin) * scale))));
-    }
-    if (fmvMax.trim() !== '' && !Number.isNaN(Number(fmvMax))) {
-      params.set('fmv_max_minor', String(Math.max(0, Math.round(Number(fmvMax) * scale))));
-    }
-    params.set('is_graded', isGraded);
-    if (isGraded !== 'false' && gradeEntity) {
-      params.set('grade_entity', gradeEntity);
-    }
-    params.set('page', String(page));
-    params.set('page_size', String(pageSize));
+    const params = buildSkuPickerQueryParams({
+      siteCode: site.site_code,
+      warehouseId,
+      ipCode,
+      keyword,
+      fmvMin,
+      fmvMax,
+      isGraded,
+      gradeEntity,
+      page,
+      pageSize,
+      decimals,
+    });
 
     adminFetch<SKUPagedResponse>(`/api/v1/admin/skus/picker?${params.toString()}`)
       .then((res) => {

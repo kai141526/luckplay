@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { adminFetch, type Site } from '../../app/api';
 import {
+  buildAutofillTierRulesPayload,
+  buildDefaultAutofillRules,
+  type TierRuleFormRow,
+} from './helpers';
+import {
   formatMinor,
   type AutofillDraftItem,
   type AutofillDraftResult,
@@ -9,14 +14,6 @@ import {
   type DraftTier,
   type WarehouseItem,
 } from './types';
-
-interface TierRuleFormRow {
-  tier_code: string;
-  label: string;
-  minMajor: string;
-  maxMajor: string;
-  maxCount: number;
-}
 
 interface PackDraftAutofillModalProps {
   open: boolean;
@@ -29,27 +26,6 @@ interface PackDraftAutofillModalProps {
   tiers: DraftTier[];
   onClose: () => void;
   onApply: (items: AutofillDraftItem[], mode: AutofillMode, warehouseId: string) => void;
-}
-
-function buildDefaultRules(tiers: DraftTier[]): TierRuleFormRow[] {
-  const presets: Array<{ min: string; max: string; cap: number }> = [
-    { min: '1000', max: '', cap: 3 },
-    { min: '300', max: '999.99', cap: 6 },
-    { min: '80', max: '299.99', cap: 10 },
-    { min: '1', max: '79.99', cap: 15 },
-    { min: '1', max: '49.99', cap: 15 },
-    { min: '1', max: '29.99', cap: 15 },
-  ];
-  return tiers.map((t, idx) => {
-    const p = presets[idx] ?? { min: '1', max: '', cap: 10 };
-    return {
-      tier_code: t.tier_code,
-      label: t.label || t.tier_code,
-      minMajor: p.min,
-      maxMajor: p.max,
-      maxCount: p.cap,
-    };
-  });
 }
 
 export function PackDraftAutofillModal({
@@ -66,7 +42,6 @@ export function PackDraftAutofillModal({
 }: PackDraftAutofillModalProps) {
   const decimals = site?.display_decimals ?? 2;
   const currency = site?.currency ?? 'THB';
-  const scale = 10 ** decimals;
 
   const [warehouseId, setWarehouseId] = useState(defaultWarehouseId);
   const [formFilter, setFormFilter] = useState<AutofillFormFilter>('ALL');
@@ -79,7 +54,7 @@ export function PackDraftAutofillModal({
   useEffect(() => {
     if (!open) return;
     const initWh = defaultWarehouseId || warehouses[0]?.id || '';
-    const initRules = buildDefaultRules(tiers);
+    const initRules = buildDefaultAutofillRules(tiers);
     setWarehouseId(initWh);
     setFormFilter('ALL');
     setMode('REPLACE');
@@ -105,23 +80,7 @@ export function PackDraftAutofillModal({
     setLoading(true);
     setErrMsg(null);
     try {
-      const payloadRules = ruleRows.map((r) => {
-        const minNum = r.minMajor.trim() === '' ? 0 : Number(r.minMajor);
-        const maxTrim = r.maxMajor.trim();
-        const maxNum = maxTrim === '' ? null : Number(maxTrim);
-        if (!Number.isFinite(minNum) || minNum < 0) {
-          throw new Error(`档位 ${r.tier_code} 最低 FMV 无效`);
-        }
-        if (maxNum != null && (!Number.isFinite(maxNum) || maxNum < minNum)) {
-          throw new Error(`档位 ${r.tier_code} 最高 FMV 不能低于最低 FMV`);
-        }
-        return {
-          tier_code: r.tier_code,
-          fmv_min_minor: Math.round(minNum * scale),
-          fmv_max_minor: maxNum == null ? null : Math.round(maxNum * scale),
-          max_count: Math.min(30, Math.max(1, Math.floor(Number(r.maxCount) || 1))),
-        };
-      });
+      const payloadRules = buildAutofillTierRulesPayload(ruleRows, decimals);
 
       const res = await adminFetch<AutofillDraftResult>(
         `/api/v1/admin/packs/${packId}/autofill-draft`,

@@ -17,6 +17,7 @@ import {
 import { PackUnpublishModal, PackVersionsModal } from './PackLifecycleModal';
 import { PackDraftAutofillModal } from './PackDraftAutofillModal';
 import { PackSkuPickerModal } from './PackSkuPickerModal';
+import { computeAdoptedPriceInputs, mergeAutofillDraftItems } from './helpers';
 import {
   formatMinor,
   formatPctFromWeight,
@@ -344,22 +345,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
   function handleApplyAutofillSkus(items: AutofillDraftItem[], mode: AutofillMode, warehouseId: string) {
     if (items.length === 0) return;
     if (warehouseId) setSelectedWarehouseId(warehouseId);
-    const mapped = items.map((s) => ({
-      sku_id: s.sku_id,
-      warehouse_id: s.warehouse_id || warehouseId,
-      tier_code: s.tier_code,
-      sku_code: s.sku_code,
-      display_name: s.sku_display_name,
-      front_image_url: s.front_image_url,
-      approved_fmv_minor: s.approved_fmv_minor,
-    }));
-    let nextItems: typeof poolItems;
-    if (mode === 'MERGE') {
-      const existingIds = new Set(poolItems.map((x) => x.sku_id));
-      nextItems = [...poolItems, ...mapped.filter((x) => !existingIds.has(x.sku_id))];
-    } else {
-      nextItems = mapped;
-    }
+    const nextItems = mergeAutofillDraftItems(poolItems, items, mode, warehouseId);
     setPoolItems(nextItems);
     setAutofillOpen(false);
     setAutofillReviewPending(true);
@@ -376,18 +362,17 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
   function handleAdoptSuggestedPrice(sp: MarginProofSite) {
     if (!canWrite) return;
     const spDec = sites.find((s) => s.site_code === sp.site_code)?.display_decimals ?? decimals;
-    const nextLocal = sp.suggested_price_minor && sp.suggested_price_minor > 0
-      ? (sp.suggested_price_minor / 10 ** spDec).toFixed(spDec)
-      : localPriceDisplay;
-    const nextUSD = sp.suggested_price_micro_usd && sp.suggested_price_micro_usd > 0
-      ? (sp.suggested_price_micro_usd / 1_000_000).toFixed(6)
-      : basePriceUSD;
+    const { nextLocalDisplay: nextLocal, nextBaseUSD: nextUSD } = computeAdoptedPriceInputs(
+      sp,
+      pricingMode,
+      spDec,
+      localPriceDisplay,
+      basePriceUSD,
+    );
 
+    setLocalPriceDisplay(nextLocal);
     if (pricingMode === 'FX_FROM_USD') {
       setBasePriceUSD(nextUSD);
-      setLocalPriceDisplay(nextLocal);
-    } else {
-      setLocalPriceDisplay(nextLocal);
     }
     setToast({
       kind: 'ok',
@@ -396,7 +381,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     if (selectedPack && poolItems.length > 0) {
       void runPreviewCompileWithItems(poolItems, {
         localPriceDisplay: nextLocal,
-        basePriceUSD: pricingMode === 'FX_FROM_USD' ? nextUSD : basePriceUSD,
+        basePriceUSD: nextUSD,
       });
     }
   }

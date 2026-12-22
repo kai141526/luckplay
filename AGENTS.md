@@ -20,6 +20,8 @@
 - **DDL 双交付、雪花主键、单列媒体路径与中文注释铁律**：凡涉及建表的小切片，同步在小切片文档第 2 节补全表结构/关系解释，并在 `luckplay-core-server/migrations/000X_*.{up,down}.sql` 落盘可执行 DDL；严格遵守 `02-schema-and-i18n-blueprint.md` §1.4~§1.6 与 §4：① 单列主键统一为雪花 `id BIGINT UNSIGNED NOT NULL PRIMARY KEY`（对外编号紧跟其下，HTTP DTO 必用强类型 `idgen.ID` 强制 JSON 字符串化防 JS 丢精度）；② 必带 `is_delete`（`0` 正常 / `1` 删除）、`create_by`、`update_by`、`created_at`、`updated_at`；③ **每张表与每个字段必须带完整中文 `COMMENT`**；④ **全库所有公开媒体字段一律只存单列相对路径 `*_url`（如 `front_image_url`、`cover_image_url`，存 `perm/...` 不含域名、0 JOIN 直出、严禁建冗余 `*_media_id`）**，统一由 `bd_public_media(storage_key)` 做上传转正与孤儿清理。
 - **小切片只增不重排**：补漏功能直接在对应大切片目录下顺延追加（如 `S2.5`），不改后续编号。
 - **Mango-Lite 分级验收**：`Risk: HIGH` 必须跑迁移往返 + 核心单测 + 1 次独立只读 Reviewer 对照 `00-top0-invariants.md` 审计 Diff。
+- **前后端轻量边界单测铁律**：每个切片开发完毕后，除 Go 服务端关键边界单测（`go test ./...`）外，凡改动前端（`luckplay-admin`、`luckplay-web`、`luckplay-ops/shared/render-kit`）的关键参数换算、表单校验、合并去重、权限门禁、时区时钟或词典逻辑时，必须同步在对应 `tests/*.test.ts` 补充轻量边界单测，并执行 `npm test`、`npm run typecheck`、`npm run build` 全绿验收。
+- **Git 中文提交备注铁律**：所有 `git commit` 提交备注必须使用**简体中文**，清晰列出切片范围、核心改动与验收结果。
 - **收尾强制 3 处同步打标**：完成或中途暂停时，必须同步更新「小切片 `Status`」「`luckplay-ops/docs/INDEX.md` 状态与计数」「`luckplay-ops/docs/PROGRESS.md` 当前断点与流水」。
 
 ## 三、数据库环境隔离铁律（local / dev / prod）
