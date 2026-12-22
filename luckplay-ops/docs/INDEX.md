@@ -73,7 +73,7 @@
 | [S8.1 五源夜间采集接入](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) | `NORMAL` | hub / core | 按需 | Yuyu-tei / SNKRDUNK / Renaiss / PriceCharting / Collectr | `⬜ 待开工` |
 | [S8.2 策略 A 自动切版与 `libvips` 内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) | `HIGH` | hub / core | 无 | 暴跌停抽、暴涨对称防护、证书/条码内存遮蔽 | `⬜ 待开工` |
 | **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
-| [S9.1 真邮件 OTP、泰国官方零资金充值与代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core | 无 | 替换 Mock OTP 与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
+| [S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core / web | 无 | 替换 Mock OTP / Captcha（Turnstile）与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
 | [S9.2 真 YubiKey 双签与 5-Zone 生产硬化部署](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) | `HIGH` | 全部 5 仓 | 无 | 关闭 Dev 开关、拆出 Zone 4 物流节点、气隙防火墙与压测 | `⬜ 待开工` |
 
 ---

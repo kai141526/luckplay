@@ -22,7 +22,8 @@
 
 | 能力 | 接口边界（Zone 2 ↔ External Hub） | Phase 1 Mock 实现 | Phase 3 真实替换 |
 |---|---|---|---|
-| **邮箱 OTP 登录** | `POST /internal/v1/otp/send` | 打印 6 位验证码至日志并暴露 dev 查询端点（或支持配置测试码）；`core-server` 走完整过期/限流/防暴破逻辑 | 替换 `otp/` 驱动为真实邮件通道 |
+| **邮箱 OTP 登录（预留 WhatsApp / SMS / Google OIDC）** | `POST /internal/v1/otp/send` | 打印 6 位验证码至日志并暴露 dev 查询端点（或支持配置测试码）；`core-server` 走完整过期/4 维限流/防暴破逻辑；`bd_user_identities.provider_namespace` 预留 `WHATSAPP_OTP` / `PHONE_SMS_OTP` / `GOOGLE_OIDC` / `LINE_OIDC` | 替换 `otp/` 驱动为真实邮件通道；按需启用 WhatsApp / Google 通道 |
+| **人机校验（防脚本刷登录）** | `POST /internal/v1/captcha/verify`（Zone 2 严禁直连外网） | `CAPTCHA_PROVIDER=MOCK`（校验契约与 `X-Captcha-Response` 请求头预埋，支持模拟通过/拒绝） | 切 CF 域名后启用真实 **Cloudflare Turnstile Managed**（`TURNSTILE_SECRET_KEY` 仅驻留 Zone 3，Fail-Closed） |
 | **法币/USDT 充值 & 运费支付** | `POST /internal/v1/payin/create` + NATS 回调队列（Zone 2 `Pull`） | `external-hub` 提供极简 **Mock Cashier 页面**（支持模拟“成功 / 失败 / 超时迟付 / 重复回调”） | 替换 `payment/` 适配器为泰国官方通道与 USDT 托管 |
 | **折现代付** | `POST /internal/v1/payout/dispatch` + `GET /query` | `external-hub` 提供 **Mock Payout 控制台**（支持模拟“成功 / 明确失败 / 超时未知”） | 替换真实代付通道 |
 | **盲发物流 `:8444`** | `POST /internal/v1/logistics/parcels` + 核销回执 | `logistics/` 本地模拟 X25519 解密与一次性 `SHP-` 核销回执 | 独立部署到真实 Zone 4 仓配节点 |
@@ -116,7 +117,7 @@
 | **`ANON`**（匿名可访，仅限流与站点注入） | `GET /healthz`、`GET /api/v1/public/site-bootstrap`、`POST /api/v1/auth/otp/request`、`POST /api/v1/auth/otp/verify`、`GET /api/v1/packs`、`GET /api/v1/packs/{pack_id}`、`GET /api/v1/public/cms/{banners,faqs}` |
 | **`AUTH_PLAYER`**（需玩家登录；写请求自动叠加 `session_sign_key` HMAC + Nonce） | `GET /api/v1/auth/me`、`POST /api/v1/auth/logout{,-all}`、`GET /api/v1/wallet/{summary,topups}`、`POST /api/v1/cashier/topups`、`POST /api/v1/packs/{pack_id}/draw`、`GET /api/v1/draws/{draw_id}/fairness`、`GET /api/v1/vault/items`、`POST /api/v1/vault/sell-back`、`GET /api/v1/orders/{tab}`、`/api/v1/account/{payout-accounts,addresses}`、`POST /api/v1/cashout/{quote,orders}`、`POST /api/v1/shipping/{quote,parcels}`、`POST /api/v1/orders/shipping/{parcel_id}/shortage-choice` |
 | **`AUTH_ADMIN + PERM(code)`**（仅 `:9443`；仅 `POST /api/v1/admin/auth/login` 与 `GET /admin/healthz` 除外） | 全部 `/api/v1/admin/*` 接口均强制绑定具体权限码与 `site_code` 归属（如 `site:config:write`、`fx:rate:write`、`catalog:sku:write`、`warehouse:intake:write`、`pack:publish`、`cashout:approve`、`fulfillment:dispatch`） |
-| **`INTERNAL_S2S`**（S2S `HMAC-SHA256` ±300s） | `core-server` ↔ `external-hub` 全部 `/internal/v1/{otp,payin,payout,logistics}/*` 内部接口 |
+| **`INTERNAL_S2S`**（S2S `HMAC-SHA256` ±300s） | `core-server` ↔ `external-hub` 全部 `/internal/v1/{otp,captcha,payin,payout,logistics}/*` 内部接口 |
 
 ### 5.8 双端共享静态渲染工具包（`@luckplay/render-kit`，零库表同步）
 - **定位**：位于 `luckplay-ops/shared/render-kit/`，由 `luckplay-web` 与 `luckplay-admin` 通过本地包依赖共同引入（等价 Java 多模块公共依赖包），彻底避免 Web 与 Admin 各自维护一套渲染逻辑导致展示漂移。
