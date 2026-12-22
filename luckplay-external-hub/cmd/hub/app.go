@@ -1,21 +1,58 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+
+	"luckplay-external-hub/internal/captcha"
+	"luckplay-external-hub/internal/otp"
+	"luckplay-external-hub/internal/s2s"
 )
 
 const HeaderServerTimeMs = "X-Server-Time-Ms"
 
 type HubConfig struct {
-	PublicAddr    string
-	LogisticsAddr string
-	Env           string
-	S2SKeyID      string
-	S2SSecret     string
-	Clock         func() time.Time
+	PublicAddr      string // :18711 (public webhooks & DEV_MOCK=true /mock/*; NEVER mounts /internal/v1/*)
+	InternalAddr    string // :18712 (Zone 2 -> Zone 3 /internal/v1/* behind inbound S2S HMAC)
+	LogisticsAddr   string // :8444  (Zone 4 blind-3PL listener)
+	Env             string
+	DevMock         bool
+	CaptchaProvider string
+	S2SKeyID        string
+	S2SSecret       string
+	NonceStore      s2s.NonceStore
+	Clock           func() time.Time
+}
+
+type HubDeps struct {
+	Captcha *captcha.Handler
+	OTP     *otp.Handler
+	MockOTP *otp.MockSender
+	Nonces  s2s.NonceStore
+	Clock   func() time.Time
+}
+
+func NewHubDeps(cfg HubConfig) *HubDeps {
+	clock := cfg.Clock
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
+	nonces := cfg.NonceStore
+	if nonces == nil {
+		nonces = s2s.NewMemoryNonceStore(clock)
+	}
+	mockOTP := otp.NewMockSender(cfg.DevMock, clock)
+	return &HubDeps{
+		Captcha: captcha.NewHandler(captcha.NewProviderFromName(cfg.CaptchaProvider, clock), clock),
+		OTP:     otp.NewHandler(mockOTP, mockOTP, cfg.DevMock, clock),
+		MockOTP: mockOTP,
+		Nonces:  nonces,
+		Clock:   clock,
+	}
 }
 
 type hubEnvelope struct {
@@ -41,46 +78,102 @@ func writeHubJSON(w http.ResponseWriter, clock func() time.Time, status int, cod
 	})
 }
 
-// NewHubHandler builds the Zone 3 main handler (:8081) with /healthz and /mock/ console landing page.
-// Security boundary: NEVER mounts any /admin/* route or holds Zone 2 DB credentials.
-func NewHubHandler(cfg HubConfig) http.Handler {
+// NewHubPublicHandler builds the Zone 3 public/webhook listener (:18711).
+// Security invariants (§5.6 & §5.10):
+// - NEVER mounts /internal/v1/* or /admin/* routes.
+// - NEVER mounts /mock/* unless DEV_MOCK=true.
+// - NEVER initiates outbound HTTP calls to Zone 2.
+func NewHubPublicHandler(cfg HubConfig, deps *HubDeps) http.Handler {
+	if deps == nil {
+		deps = NewHubDeps(cfg)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeHubJSON(w, cfg.Clock, http.StatusOK, "OK", "", map[string]any{
+		writeHubJSON(w, deps.Clock, http.StatusOK, "OK", "", map[string]any{
 			"service":  "luckplay-external-hub",
-			"listener": "hub",
+			"listener": "hub-public",
+			"env":      cfg.Env,
+			"dev_mock": cfg.DevMock,
+			"status":   "ok",
+		})
+	})
+
+	if cfg.DevMock {
+		mux.HandleFunc("GET /mock/", func(w http.ResponseWriter, _ *http.Request) {
+			nowMs := deps.Clock().UTC().UnixMilli()
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set(HeaderServerTimeMs, strconv.FormatInt(nowMs, 10))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Luckplay External Hub Mock Console</title></head>
+<body>
+  <h1>Luckplay External Hub · Local Mock Console (:18711)</h1>
+  <p>Zone 3/4 local simulator entry (DEV_MOCK=true).</p>
+  <ul>
+    <li>OTP lookup: <code>GET /mock/otp/latest?email=player@example.com</code></li>
+    <li>Internal S2S listener is isolated on <code>HUB_INTERNAL_ADDR</code> (:18712).</li>
+  </ul>
+</body>
+</html>`))
+		})
+		mux.HandleFunc("GET /mock/otp/latest", deps.OTP.HandleMockLatest)
+	}
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		writeHubJSON(w, deps.Clock, http.StatusNotFound, "NOT_FOUND", "route not found", nil)
+	})
+	return mux
+}
+
+// NewHubInternalHandler builds the isolated Zone 3 internal S2S listener (:18712).
+// Only reachable from Zone 2 core-server via firewall/WireGuard + inbound S2S HMAC-SHA256 (±300s + Nonce).
+func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
+	if deps == nil {
+		deps = NewHubDeps(cfg)
+	}
+	s2sMW := s2s.Middleware(s2s.VerifierConfig{
+		LookupKey: func(_ context.Context, keyID string) ([]byte, bool) {
+			if strings.TrimSpace(cfg.S2SKeyID) == "" || strings.TrimSpace(cfg.S2SSecret) == "" {
+				return nil, false
+			}
+			if keyID != cfg.S2SKeyID {
+				return nil, false
+			}
+			return []byte(cfg.S2SSecret), true
+		},
+		Nonces: deps.Nonces,
+		Clock:  deps.Clock,
+	})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeHubJSON(w, deps.Clock, http.StatusOK, "OK", "", map[string]any{
+			"service":  "luckplay-external-hub",
+			"listener": "hub-internal-s2s",
 			"env":      cfg.Env,
 			"status":   "ok",
 		})
 	})
-	mux.HandleFunc("GET /mock/", func(w http.ResponseWriter, _ *http.Request) {
-		nowMs := time.Now().UTC().UnixMilli()
-		if cfg.Clock != nil {
-			nowMs = cfg.Clock().UTC().UnixMilli()
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set(HeaderServerTimeMs, strconv.FormatInt(nowMs, 10))
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Luckplay External Hub Mock Console</title></head>
-<body>
-  <h1>Luckplay External Hub · Local Mock Console</h1>
-  <p>Zone 3/4 local simulator entry (Phase 1 adapters will register here: OTP / Cashier / Payout / Blind 3PL :8444).</p>
-</body>
-</html>`))
-	})
+
+	mux.Handle("POST /internal/v1/captcha/verify", s2sMW(http.HandlerFunc(deps.Captcha.HandleVerify)))
+	mux.Handle("POST /internal/v1/otp/send", s2sMW(http.HandlerFunc(deps.OTP.HandleInternalSend)))
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		writeHubJSON(w, cfg.Clock, http.StatusNotFound, "NOT_FOUND", "route not found", nil)
+		writeHubJSON(w, deps.Clock, http.StatusNotFound, "NOT_FOUND", "internal route not found", nil)
 	})
 	return mux
 }
 
 // NewLogisticsHandler builds the isolated Zone 4 blind-3PL mock listener (:8444).
 func NewLogisticsHandler(cfg HubConfig) http.Handler {
+	clock := cfg.Clock
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeHubJSON(w, cfg.Clock, http.StatusOK, "OK", "", map[string]any{
+		writeHubJSON(w, clock, http.StatusOK, "OK", "", map[string]any{
 			"service":  "luckplay-external-hub",
 			"listener": "logistics-8444",
 			"env":      cfg.Env,
@@ -88,7 +181,7 @@ func NewLogisticsHandler(cfg HubConfig) http.Handler {
 		})
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		writeHubJSON(w, cfg.Clock, http.StatusNotFound, "NOT_FOUND", "logistics route not found", nil)
+		writeHubJSON(w, clock, http.StatusNotFound, "NOT_FOUND", "logistics route not found", nil)
 	})
 	return mux
 }

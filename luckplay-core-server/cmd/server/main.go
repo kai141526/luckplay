@@ -2,50 +2,182 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"flag"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
+
+	_ "github.com/go-sql-driver/mysql"
+	"github.com/redis/go-redis/v9"
+
+	platformdb "luckplay-core-server/internal/platform/db"
 )
 
 func envOrDefault(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
 	}
 	return fallback
 }
 
+func envBool(key string, fallback bool) bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
+	if v == "" {
+		return fallback
+	}
+	return v == "1" || v == "true" || v == "yes"
+}
+
+func envList(key string) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 func main() {
+	roleFlag := flag.String("role", envOrDefault("SERVER_ROLE", "all"), "process role: all | api | worker")
+	migrateOnly := flag.Bool("migrate", false, "run SQL migrations up and exit")
+	migrationsDir := flag.String("migrations-dir", envOrDefault("MIGRATIONS_DIR", "migrations"), "path to SQL migrations directory")
+	flag.Parse()
+
+	appEnv := envOrDefault("APP_ENV", "local")
+
+	var redisClient *redis.Client
+	if redisAddr := strings.TrimSpace(os.Getenv("REDIS_ADDR")); redisAddr != "" {
+		dbNum, _ := strconv.Atoi(envOrDefault("REDIS_DB", "0"))
+		rc := redis.NewClient(&redis.Options{
+			Addr:     redisAddr,
+			Password: os.Getenv("REDIS_PASSWORD"),
+			DB:       dbNum,
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := rc.Ping(ctx).Err(); err != nil {
+			cancel()
+			log.Fatalf("[luckplay-core-server] Redis ping failed (%s): %v", redisAddr, err)
+		}
+		cancel()
+		redisClient = rc
+		defer func() { _ = redisClient.Close() }()
+		log.Printf("[luckplay-core-server] connected to Redis (%s)", redisAddr)
+	}
+
 	cfg := ServerConfig{
-		PublicAddr: envOrDefault("CORE_PUBLIC_ADDR", ":9999"),
-		AdminAddr:  envOrDefault("CORE_ADMIN_ADDR", ":9443"),
-		Env:        envOrDefault("APP_ENV", "local"),
-		Clock:      defaultClock,
+		PublicAddr:         envOrDefault("CORE_PUBLIC_ADDR", ":9999"),
+		AdminAddr:          envOrDefault("CORE_ADMIN_ADDR", ":9443"),
+		Env:                appEnv,
+		Role:               strings.ToLower(strings.TrimSpace(*roleFlag)),
+		AllowDevDualCoSign: envBool("ALLOW_DEV_DUAL_COSIGN", appEnv == "local"),
+		SecureCookie:       envBool("ADMIN_SECURE_COOKIE", appEnv != "local"),
+		DefaultSite:        envOrDefault("DEFAULT_SITE_COUNTRY", "TH"),
+		HubInternalBaseURL: envOrDefault("CORE_HUB_INTERNAL_BASE_URL", "http://127.0.0.1:18712"),
+		S2SKeyID:           envOrDefault("S2S_KEY_ID", "hub-local-v1"),
+		S2SSecret:          envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
+		PIIHMACKey:         envOrDefault("PII_HMAC_KEY", "local-dev-pii-hmac-secret-32bytes-minimum"),
+		SessionKeyEncKey:   envOrDefault("SESSION_KEY_ENCRYPTION_KEY", "local-dev-session-aes256-key-32b"),
+		CaptchaRequired:    envBool("CAPTCHA_REQUIRED", appEnv != "local"),
+		AllowedOrigins:     envList("PLAYER_ALLOWED_ORIGINS"),
+		RiskIPFallbackKey:  envOrDefault("RISK_IP_SECRET_CURR", "local-dev-risk-ip-secret-curr-change-me"),
+		RedisClient:        redisClient,
+		Clock:              defaultClock,
+	}
+
+	var dbConn *sql.DB
+	if rawDSN := strings.TrimSpace(os.Getenv("MYSQL_DSN")); rawDSN != "" {
+		normDSN, err := platformdb.NormalizeMySQLUTCDSN(rawDSN)
+		if err != nil {
+			log.Fatalf("[luckplay-core-server] invalid MYSQL_DSN: %v", err)
+		}
+		conn, err := sql.Open("mysql", normDSN)
+		if err != nil {
+			log.Fatalf("[luckplay-core-server] sql.Open failed: %v", err)
+		}
+		conn.SetMaxOpenConns(25)
+		conn.SetMaxIdleConns(10)
+		conn.SetConnMaxLifetime(5 * time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := platformdb.VerifySessionUTC(ctx, conn); err != nil {
+			cancel()
+			log.Fatalf("[luckplay-core-server] MySQL UTC/ping check failed: %v", err)
+		}
+		cancel()
+		dbConn = conn
+		defer func() { _ = dbConn.Close() }()
+		log.Printf("[luckplay-core-server] connected to MySQL (UTC+0 verified)")
+	}
+
+	if *migrateOnly {
+		if dbConn == nil {
+			log.Fatalf("[luckplay-core-server] -migrate requires MYSQL_DSN")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		n, err := platformdb.ApplyUp(ctx, dbConn, *migrationsDir)
+		if err != nil {
+			log.Fatalf("[luckplay-core-server] migration up failed: %v", err)
+		}
+		log.Printf("[luckplay-core-server] applied %d migration(s)", n)
+		return
+	}
+
+	deps, err := NewAppDeps(dbConn, cfg)
+	if err != nil {
+		log.Fatalf("[luckplay-core-server] init dependencies failed: %v", err)
+	}
+
+	// Optional local dev bootstrap operators when running in local mode with BOOTSTRAP_ADMIN_PASSWORD set
+	if appEnv == "local" {
+		if pwd := os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"); pwd != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, _ = deps.AdminAuth.BootstrapOperator(ctx, "admin", "Local Super Admin", pwd, true, []string{"*"}, []string{"SUPER_ADMIN"})
+			_, _ = deps.AdminAuth.BootstrapOperator(ctx, "checker", "Local Risk Checker", pwd, false, []string{"*"}, []string{"RISK_APPROVER"})
+			cancel()
+		}
+	}
+
+	if cfg.Role == "worker" {
+		log.Printf("[luckplay-core-server] running in worker-only mode (env=%s); waiting for signal", cfg.Env)
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+		<-sigCh
+		return
 	}
 
 	publicSrv := &http.Server{
 		Addr:              cfg.PublicAddr,
-		Handler:           NewPublicHandler(cfg),
+		Handler:           NewPublicHandler(cfg, deps),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	adminSrv := &http.Server{
 		Addr:              cfg.AdminAddr,
-		Handler:           NewAdminHandler(cfg),
+		Handler:           NewAdminHandler(cfg, deps),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
 	errCh := make(chan error, 2)
 	go func() {
-		log.Printf("[luckplay-core-server] public listener listening on %s (env=%s)", cfg.PublicAddr, cfg.Env)
+		log.Printf("[luckplay-core-server] public listener listening on %s (env=%s role=%s)", cfg.PublicAddr, cfg.Env, cfg.Role)
 		if err := publicSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
 	go func() {
-		log.Printf("[luckplay-core-server] admin listener listening on %s (env=%s)", cfg.AdminAddr, cfg.Env)
+		log.Printf("[luckplay-core-server] admin listener listening on %s (env=%s role=%s)", cfg.AdminAddr, cfg.Env, cfg.Role)
 		if err := adminSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

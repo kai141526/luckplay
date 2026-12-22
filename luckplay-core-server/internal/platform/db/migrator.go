@@ -167,3 +167,41 @@ func ApplyUp(ctx context.Context, conn *sql.DB, dir string) (int, error) {
 	}
 	return applied, nil
 }
+
+// ApplyDownAll reverts all applied migrations in reverse order (used in local up -> down -> up round-trip tests).
+func ApplyDownAll(ctx context.Context, conn *sql.DB, dir string) (int, error) {
+	if err := VerifySessionUTC(ctx, conn); err != nil {
+		return 0, err
+	}
+	pairs, err := LoadMigrationPairs(dir)
+	if err != nil {
+		return 0, err
+	}
+	reverted := 0
+	for i := len(pairs) - 1; i >= 0; i-- {
+		pair := pairs[i]
+		var exists int
+		err := conn.QueryRowContext(ctx, "SELECT COUNT(1) FROM schema_migrations WHERE version = ?", pair.Version).Scan(&exists)
+		if err != nil {
+			return reverted, fmt.Errorf("db: check migration %s: %w", pair.Version, err)
+		}
+		if exists == 0 {
+			continue
+		}
+		content, err := os.ReadFile(pair.DownPath)
+		if err != nil {
+			return reverted, fmt.Errorf("db: read %s: %w", pair.DownPath, err)
+		}
+		for _, stmt := range SplitSQLStatements(string(content)) {
+			if _, err := conn.ExecContext(ctx, stmt); err != nil {
+				return reverted, fmt.Errorf("db: exec down migration %s_%s: %w", pair.Version, pair.Name, err)
+			}
+		}
+		if _, err := conn.ExecContext(ctx, "DELETE FROM schema_migrations WHERE version = ?", pair.Version); err != nil {
+			return reverted, fmt.Errorf("db: delete migration record %s: %w", pair.Version, err)
+		}
+		reverted++
+	}
+	return reverted, nil
+}
+

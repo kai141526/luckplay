@@ -1,0 +1,153 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/go-sql-driver/mysql"
+)
+
+// TestMigration0001Standards statically verifies Blueprint §1.4, §1.5, and §1.6 DDL invariants on 0001.
+func TestMigration0001Standards(t *testing.T) {
+	migrationsDir := filepath.Join("..", "..", "..", "migrations")
+	pairs, err := LoadMigrationPairs(migrationsDir)
+	if err != nil {
+		t.Fatalf("LoadMigrationPairs failed: %v", err)
+	}
+	if len(pairs) == 0 || pairs[0].Version != "0001" {
+		t.Fatalf("expected 0001 migration pair, got %+v", pairs)
+	}
+
+	rawUp, err := os.ReadFile(pairs[0].UpPath)
+	if err != nil {
+		t.Fatalf("read 0001 up sql: %v", err)
+	}
+	upSQL := string(rawUp)
+	upperSQL := strings.ToUpper(upSQL)
+
+	if strings.Contains(upperSQL, "AUTO_INCREMENT") {
+		t.Fatalf("0001 DDL violates §1.4: AUTO_INCREMENT is forbidden (must use Snowflake BIGINT UNSIGNED id)")
+	}
+	if strings.Contains(upperSQL, " FLOAT") || strings.Contains(upperSQL, " DOUBLE") {
+		t.Fatalf("0001 DDL violates T0-2: FLOAT/DOUBLE columns are forbidden")
+	}
+
+	stmts := SplitSQLStatements(upSQL)
+	createCount := 0
+	for _, stmt := range stmts {
+		up := strings.ToUpper(stmt)
+		if !strings.HasPrefix(up, "CREATE TABLE ") {
+			continue
+		}
+		createCount++
+		for _, reqCol := range []string{"is_delete", "create_by", "update_by", "created_at", "updated_at", "COMMENT='"} {
+			if !strings.Contains(stmt, reqCol) {
+				t.Fatalf("CREATE TABLE missing required §1.5/§1.6 element %q:\n%s", reqCol, stmt)
+			}
+		}
+	}
+	if createCount != 15 {
+		t.Fatalf("expected exactly 15 CREATE TABLE statements in 0001, got %d", createCount)
+	}
+
+	// Verify all subsequent migrations (including 0002) enforce §1.4/§1.5/§1.6 standards
+	if len(pairs) < 2 || pairs[1].Version != "0002" {
+		t.Fatalf("expected 0002 migration pair, got %+v", pairs)
+	}
+	for _, p := range pairs[1:] {
+		raw, err := os.ReadFile(p.UpPath)
+		if err != nil {
+			t.Fatalf("read %s up sql: %v", p.Version, err)
+		}
+		sqlStr := string(raw)
+		cnt := 0
+		for _, stmt := range SplitSQLStatements(sqlStr) {
+			upStmt := strings.ToUpper(stmt)
+			if strings.Contains(upStmt, "AUTO_INCREMENT") {
+				t.Fatalf("%s DDL violates §1.4: AUTO_INCREMENT is forbidden:\n%s", p.Version, stmt)
+			}
+			if strings.Contains(upStmt, " FLOAT") || strings.Contains(upStmt, " DOUBLE") {
+				t.Fatalf("%s DDL violates T0-2: FLOAT/DOUBLE columns are forbidden:\n%s", p.Version, stmt)
+			}
+			if !strings.HasPrefix(upStmt, "CREATE TABLE ") {
+				continue
+			}
+			cnt++
+			for _, reqCol := range []string{"is_delete", "create_by", "update_by", "created_at", "updated_at", "COMMENT='"} {
+				if !strings.Contains(stmt, reqCol) {
+					t.Fatalf("%s CREATE TABLE missing required §1.5/§1.6 element %q:\n%s", p.Version, reqCol, stmt)
+				}
+			}
+		}
+		if p.Version == "0002" && cnt != 4 {
+			t.Fatalf("expected exactly 4 CREATE TABLE statements in 0002, got %d", cnt)
+		}
+	}
+}
+
+// TestMigrationRoundTripLocalMySQL runs a real up -> down -> up round-trip against local MySQL
+// whenever MYSQL_DSN is explicitly configured (strictly local database only).
+func TestMigrationRoundTripLocalMySQL(t *testing.T) {
+	rawDSN := strings.TrimSpace(os.Getenv("MYSQL_DSN"))
+	if rawDSN == "" {
+		t.Skip("MYSQL_DSN not set; skipping live local MySQL up -> down -> up round-trip")
+	}
+	if strings.Contains(strings.ToLower(rawDSN), "prod") {
+		t.Fatalf("refusing to run migration round-trip against non-local DSN")
+	}
+	normDSN, err := NormalizeMySQLUTCDSN(rawDSN)
+	if err != nil {
+		t.Fatalf("NormalizeMySQLUTCDSN failed: %v", err)
+	}
+	if os.Getenv("MYSQL_AUTO_CREATE_LOCAL_DB") == "1" {
+		if err := ensureLocalDatabaseExists(normDSN); err != nil {
+			t.Fatalf("ensureLocalDatabaseExists failed: %v", err)
+		}
+	}
+	conn, err := sql.Open("mysql", normDSN)
+	if err != nil {
+		t.Fatalf("sql.Open failed: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	migrationsDir := filepath.Join("..", "..", "..", "migrations")
+	if _, err := ApplyUp(ctx, conn, migrationsDir); err != nil {
+		t.Fatalf("initial ApplyUp failed: %v", err)
+	}
+	if _, err := ApplyDownAll(ctx, conn, migrationsDir); err != nil {
+		t.Fatalf("ApplyDownAll failed: %v", err)
+	}
+	if _, err := ApplyUp(ctx, conn, migrationsDir); err != nil {
+		t.Fatalf("second ApplyUp (round-trip) failed: %v", err)
+	}
+}
+
+func ensureLocalDatabaseExists(normDSN string) error {
+	base, query, _ := strings.Cut(normDSN, "?")
+	slash := strings.LastIndex(base, "/")
+	if slash <= 0 || slash >= len(base)-1 {
+		return nil
+	}
+	dbName := base[slash+1:]
+	if !strings.HasSuffix(strings.ToLower(dbName), "_local") {
+		return nil
+	}
+	serverDSN := base[:slash+1] + "?" + query
+	conn, err := sql.Open("mysql", serverDSN)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err = conn.ExecContext(ctx, "CREATE DATABASE IF NOT EXISTS `"+dbName+"` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci")
+	return err
+}

@@ -19,7 +19,7 @@
    - 无需 Docker，直接下载官方单二进制 `nats-server.exe -js`（Windows）或 `nats-server -js`（Linux `systemd`）启动。
 5. **启动 Go 服务与前端**
    - Core Server：`cd luckplay-core-server && go run ./cmd/server`（公共 `:9999` + 内网 Admin `:9443`）
-   - External Hub：`cd luckplay-external-hub && go run ./cmd/hub`（主端口 `:8081` + 盲发模拟 `:8444`）
+   - External Hub：`cd luckplay-external-hub && go run ./cmd/hub`（对外 Webhook/Mock `:18711` + 内部 S2S `:18712` + 盲发模拟 `:8444`）
    - Web：`cd luckplay-web && npm run dev`
    - Admin：`cd luckplay-admin && npm run dev`
    - Linux 交叉编译产物：`GOOS=linux GOARCH=amd64 go build ./cmd/server`（纯静态单二进制，已内嵌 `time/tzdata`）。

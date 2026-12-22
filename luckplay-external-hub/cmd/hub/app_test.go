@@ -5,27 +5,39 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"luckplay-external-hub/internal/s2s"
 )
 
-func TestHubAndLogisticsHandlers(t *testing.T) {
-	fixed := time.Date(2026, 12, 21, 10, 30, 0, 0, time.UTC)
+func TestHubThreePortIsolationAndS2SFlow(t *testing.T) {
+	fixed := time.Date(2026, 12, 22, 10, 30, 0, 0, time.UTC)
+	secret := "hub-test-s2s-secret-32-bytes-min!!"
 	cfg := HubConfig{
-		PublicAddr:    ":8081",
-		LogisticsAddr: ":8444",
-		Env:           "local",
-		Clock:         func() time.Time { return fixed },
+		PublicAddr:      ":18711",
+		InternalAddr:    ":18712",
+		LogisticsAddr:   ":8444",
+		Env:             "local",
+		DevMock:         true,
+		CaptchaProvider: "MOCK",
+		S2SKeyID:        "hub-local-v1",
+		S2SSecret:       secret,
+		Clock:           func() time.Time { return fixed },
 	}
 
-	hub := NewHubHandler(cfg)
+	deps := NewHubDeps(cfg)
+	pub := NewHubPublicHandler(cfg, deps)
+	internal := NewHubInternalHandler(cfg, deps)
 	logistics := NewLogisticsHandler(cfg)
 
+	// 1. Public port (:18711) healthz and DEV_MOCK console
 	rec := httptest.NewRecorder()
-	hub.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	pub.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 on hub /healthz, got %d", rec.Code)
+		t.Fatalf("expected 200 on hub-public /healthz, got %d", rec.Code)
 	}
 	var env hubEnvelope
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
@@ -36,52 +48,71 @@ func TestHubAndLogisticsHandlers(t *testing.T) {
 	}
 
 	mockRec := httptest.NewRecorder()
-	hub.ServeHTTP(mockRec, httptest.NewRequest(http.MethodGet, "/mock/", nil))
+	pub.ServeHTTP(mockRec, httptest.NewRequest(http.MethodGet, "/mock/", nil))
 	if mockRec.Code != http.StatusOK || !strings.Contains(mockRec.Body.String(), "Mock Console") {
 		t.Fatalf("unexpected /mock/ response: code=%d", mockRec.Code)
 	}
 
+	// 2. Public port (:18711) MUST NOT expose /internal/v1/*
+	isoRec := httptest.NewRecorder()
+	pub.ServeHTTP(isoRec, httptest.NewRequest(http.MethodPost, "/internal/v1/otp/send", nil))
+	if isoRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for /internal/v1/* on public port, got %d", isoRec.Code)
+	}
+
+	// 3. Internal port (:18712) rejects unsigned requests with 401
+	unauthRec := httptest.NewRecorder()
+	internal.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodPost, "/internal/v1/otp/send", bytes.NewReader([]byte(`{}`))))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unsigned on internal port, got %d", unauthRec.Code)
+	}
+
+	// 4. Signed S2S captcha verify + otp send on :18712 -> retrieve via :18711 /mock/otp/latest
+	signReq := func(path string, nonce string, body []byte) *http.Request {
+		ts := strconv.FormatInt(fixed.UTC().UnixMilli(), 10)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(s2s.HeaderKeyID, cfg.S2SKeyID)
+		req.Header.Set(s2s.HeaderTimestampMs, ts)
+		req.Header.Set(s2s.HeaderNonce, nonce)
+		req.Header.Set(s2s.HeaderSignature, s2s.ComputeSignature([]byte(secret), http.MethodPost, path, ts, nonce, body))
+		return req
+	}
+
+	capBody := []byte(`{"token":"mock-pass","site_code":"TH","action":"otp_request"}`)
+	capRec := httptest.NewRecorder()
+	internal.ServeHTTP(capRec, signReq("/internal/v1/captcha/verify", "n-cap-1", capBody))
+	if capRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 captcha verify, got %d body=%s", capRec.Code, capRec.Body.String())
+	}
+
+	otpBody := []byte(`{"channel":"EMAIL_OTP","destination":"Alice@Example.com","code":"654321","site_code":"TH","ttl_seconds":300}`)
+	otpRec := httptest.NewRecorder()
+	internal.ServeHTTP(otpRec, signReq("/internal/v1/otp/send", "n-otp-1", otpBody))
+	if otpRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 otp send, got %d body=%s", otpRec.Code, otpRec.Body.String())
+	}
+
+	latestRec := httptest.NewRecorder()
+	pub.ServeHTTP(latestRec, httptest.NewRequest(http.MethodGet, "/mock/otp/latest?email=alice@example.com", nil))
+	if latestRec.Code != http.StatusOK || !strings.Contains(latestRec.Body.String(), `"654321"`) {
+		t.Fatalf("expected 200 with code 654321, got %d body=%s", latestRec.Code, latestRec.Body.String())
+	}
+
+	// 5. Production mode (DevMock=false) MUST hide /mock/ and /mock/otp/latest
+	prodCfg := cfg
+	prodCfg.DevMock = false
+	prodPub := NewHubPublicHandler(prodCfg, NewHubDeps(prodCfg))
+	prodMockRec := httptest.NewRecorder()
+	prodPub.ServeHTTP(prodMockRec, httptest.NewRequest(http.MethodGet, "/mock/otp/latest?email=alice@example.com", nil))
+	if prodMockRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 on /mock/otp/latest when DevMock=false, got %d", prodMockRec.Code)
+	}
+
+	// 6. Logistics port (:8444) healthz
 	logRec := httptest.NewRecorder()
 	logistics.ServeHTTP(logRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if logRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on logistics /healthz, got %d", logRec.Code)
-	}
-}
-
-func TestS2SSignerCanonicalMatch(t *testing.T) {
-	fixed := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
-	signer := NewS2SSigner("hub-local-v1", "shared-secret-1234", func() time.Time { return fixed })
-
-	body := []byte(`{"attempt_id":"pay_001"}`)
-	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9999/internal/v1/payin/callback", bytes.NewReader(body))
-	signer.SignRequest(req, body)
-
-	if req.Header.Get(HeaderKeyID) != "hub-local-v1" {
-		t.Fatalf("unexpected key id: %s", req.Header.Get(HeaderKeyID))
-	}
-	if req.Header.Get(HeaderTimestampMs) == "" || req.Header.Get(HeaderNonce) == "" || req.Header.Get(HeaderSignature) == "" {
-		t.Fatalf("expected all S2S headers populated")
-	}
-
-	// Verify deterministic recomputation matches attached header and fails on 1-byte tamper
-	expected := signer.ComputeSignature(
-		http.MethodPost,
-		"/internal/v1/payin/callback",
-		req.Header.Get(HeaderTimestampMs),
-		req.Header.Get(HeaderNonce),
-		body,
-	)
-	if req.Header.Get(HeaderSignature) != expected {
-		t.Fatalf("signature mismatch")
-	}
-	tampered := signer.ComputeSignature(
-		http.MethodPost,
-		"/internal/v1/payin/callback",
-		req.Header.Get(HeaderTimestampMs),
-		req.Header.Get(HeaderNonce),
-		[]byte(`{"attempt_id":"pay_002"}`),
-	)
-	if req.Header.Get(HeaderSignature) == tampered {
-		t.Fatalf("expected different signature for tampered body")
 	}
 }

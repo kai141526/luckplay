@@ -7,32 +7,79 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"luckplay-external-hub/internal/s2s"
 )
 
 func envOrDefault(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
 	}
 	return fallback
 }
 
+func envBool(key string, fallback bool) bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
+	if v == "" {
+		return fallback
+	}
+	return v == "1" || v == "true" || v == "yes"
+}
+
 func main() {
-	cfg := HubConfig{
-		PublicAddr:    envOrDefault("HUB_PUBLIC_ADDR", ":8081"),
-		LogisticsAddr: envOrDefault("HUB_LOGISTICS_ADDR", ":8444"),
-		Env:           envOrDefault("APP_ENV", "local"),
-		S2SKeyID:      envOrDefault("S2S_KEY_ID", "hub-local-v1"),
-		S2SSecret:     envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
-		Clock:         func() time.Time { return time.Now().UTC() },
+	appEnv := envOrDefault("APP_ENV", "local")
+	clock := func() time.Time { return time.Now().UTC() }
+
+	var nonceStore s2s.NonceStore = s2s.NewMemoryNonceStore(clock)
+	var redisClient *redis.Client
+	if redisAddr := strings.TrimSpace(os.Getenv("HUB_REDIS_ADDR")); redisAddr != "" {
+		dbNum, _ := strconv.Atoi(envOrDefault("HUB_REDIS_DB", "1"))
+		rc := redis.NewClient(&redis.Options{
+			Addr:     redisAddr,
+			Password: os.Getenv("HUB_REDIS_PASSWORD"),
+			DB:       dbNum,
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := rc.Ping(ctx).Err(); err != nil {
+			cancel()
+			log.Fatalf("[luckplay-external-hub] Zone 3 Redis ping failed (%s db=%d): %v", redisAddr, dbNum, err)
+		}
+		cancel()
+		redisClient = rc
+		defer func() { _ = redisClient.Close() }()
+		nonceStore = s2s.NewRedisNonceStore(redisClient, "lp:hub:nonce:")
+		log.Printf("[luckplay-external-hub] connected to Zone 3 Redis (%s db=%d)", redisAddr, dbNum)
 	}
 
-	_ = NewS2SSigner(cfg.S2SKeyID, cfg.S2SSecret, cfg.Clock)
+	cfg := HubConfig{
+		PublicAddr:      envOrDefault("HUB_PUBLIC_ADDR", ":18711"),
+		InternalAddr:    envOrDefault("HUB_INTERNAL_ADDR", ":18712"),
+		LogisticsAddr:   envOrDefault("HUB_LOGISTICS_ADDR", ":8444"),
+		Env:             appEnv,
+		DevMock:         envBool("DEV_MOCK", appEnv == "local"),
+		CaptchaProvider: envOrDefault("CAPTCHA_PROVIDER", "MOCK"),
+		S2SKeyID:        envOrDefault("S2S_KEY_ID", "hub-local-v1"),
+		S2SSecret:       envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
+		NonceStore:      nonceStore,
+		Clock:           clock,
+	}
 
-	hubSrv := &http.Server{
+	deps := NewHubDeps(cfg)
+
+	publicSrv := &http.Server{
 		Addr:              cfg.PublicAddr,
-		Handler:           NewHubHandler(cfg),
+		Handler:           NewHubPublicHandler(cfg, deps),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	internalSrv := &http.Server{
+		Addr:              cfg.InternalAddr,
+		Handler:           NewHubInternalHandler(cfg, deps),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	logisticsSrv := &http.Server{
@@ -41,15 +88,21 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	go func() {
-		log.Printf("[luckplay-external-hub] hub listener listening on %s (env=%s)", cfg.PublicAddr, cfg.Env)
-		if err := hubSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Printf("[luckplay-external-hub] public/mock listener on %s (env=%s dev_mock=%v)", cfg.PublicAddr, cfg.Env, cfg.DevMock)
+		if err := publicSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
 	go func() {
-		log.Printf("[luckplay-external-hub] blind-3pl logistics listener listening on %s (env=%s)", cfg.LogisticsAddr, cfg.Env)
+		log.Printf("[luckplay-external-hub] internal S2S listener on %s (env=%s)", cfg.InternalAddr, cfg.Env)
+		if err := internalSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	go func() {
+		log.Printf("[luckplay-external-hub] blind-3pl logistics listener on %s (env=%s)", cfg.LogisticsAddr, cfg.Env)
 		if err := logisticsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -67,6 +120,7 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = hubSrv.Shutdown(ctx)
+	_ = publicSrv.Shutdown(ctx)
+	_ = internalSrv.Shutdown(ctx)
 	_ = logisticsSrv.Shutdown(ctx)
 }

@@ -1,0 +1,105 @@
+package siteconfig
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"luckplay-core-server/internal/modules/adminauth"
+	"luckplay-core-server/internal/platform/idgen"
+)
+
+func TestSiteIsolationUnconfiguredClosedAndOptimisticLock(t *testing.T) {
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	gen, _ := idgen.NewGenerator(1)
+	repo := NewMemoryRepository()
+	svc := NewService(repo, gen, nil, func() time.Time { return now })
+
+	thOp := adminauth.Operator{ID: 10, Username: "th_ops", AllowedSites: []string{"TH"}}
+	sgOp := adminauth.Operator{ID: 11, Username: "sg_ops", AllowedSites: []string{"SG"}}
+
+	// Cross-site creation rejected with ErrSiteForbidden
+	_, err := svc.CreateSite(context.Background(), sgOp, UpsertSiteRequest{
+		SiteCode:        "TH",
+		SiteNameI18n:    json.RawMessage(`{"en":"Thailand","th":"ไทย"}`),
+		Currency:        "THB",
+		DisplaySymbol:   "฿",
+		DisplayDecimals: 2,
+		IANATimezone:    "Asia/Bangkok",
+		Languages:       []string{"th", "en", "zh-Hans", "zh-Hant"},
+		DefaultLanguage: "th",
+		IsEnabled:       true,
+	}, "req-1")
+	if !errors.Is(err, adminauth.ErrSiteForbidden) {
+		t.Fatalf("expected ErrSiteForbidden for SG op creating TH site, got %v", err)
+	}
+
+	// Authorized creation succeeds
+	site, err := svc.CreateSite(context.Background(), thOp, UpsertSiteRequest{
+		SiteCode:        "TH",
+		SiteNameI18n:    json.RawMessage(`{"en":"Thailand","th":"ไทย"}`),
+		Currency:        "THB",
+		DisplaySymbol:   "฿",
+		DisplayDecimals: 2,
+		IANATimezone:    "Asia/Bangkok",
+		Languages:       []string{"th", "en", "zh-Hans", "zh-Hant"},
+		DefaultLanguage: "th",
+		IsEnabled:       true,
+	}, "req-2")
+	if err != nil || site.Version != 1 {
+		t.Fatalf("CreateSite failed: site=%+v err=%v", site, err)
+	}
+
+	// Unconfigured purposes MUST report closed (false) in public bootstrap (T0-6)
+	boot, err := svc.GetPublicBootstrap(context.Background(), "TH")
+	if err != nil {
+		t.Fatalf("GetPublicBootstrap failed: %v", err)
+	}
+	for _, p := range AllPolicyPurposes {
+		if boot.PurposesOpen[string(p)] {
+			t.Fatalf("expected unconfigured purpose %s to be closed", p)
+		}
+	}
+
+	// Publish TOPUP v1 with local Bangkok time (<= now) -> automatically converted to UTC (-7h)
+	// Note: now is 2026-12-22 10:00:00 UTC == 17:00:00 Asia/Bangkok.
+	pol1, err := svc.PublishPolicy(context.Background(), thOp, "TH", PurposeTopup, PublishPolicyRequest{
+		ExpectedVersion:  0,
+		ConfigJSON:       json.RawMessage(`{"fiat_enabled":true,"usdt_enabled":true}`),
+		EffectiveAtLocal: "2026-12-22 12:00:00",
+	}, "req-3")
+	if err != nil || pol1.Version != 1 {
+		t.Fatalf("PublishPolicy v1 failed: %+v err=%v", pol1, err)
+	}
+	if pol1.EffectiveAt.Format("2006-01-02 15:04:05") != "2026-12-22 05:00:00" {
+		t.Fatalf("expected Bangkok 12:00 -> 05:00 UTC, got %s", pol1.EffectiveAt)
+	}
+
+	// Future effective_at_local must be rejected so unscheduled policy cannot prematurely open bootstrap
+	if _, err := svc.PublishPolicy(context.Background(), thOp, "TH", PurposeCashout, PublishPolicyRequest{
+		ExpectedVersion:  0,
+		ConfigJSON:       json.RawMessage(`{"fiat_enabled":true}`),
+		EffectiveAtLocal: "2026-12-22 20:00:00", // 13:00 UTC > now 10:00 UTC
+	}, "req-future"); !errors.Is(err, ErrInvalidSiteInput) {
+		t.Fatalf("expected ErrInvalidSiteInput for future effective_at_local, got %v", err)
+	}
+
+	// Stale expected_version=0 conflict returns ErrVersionConflict (409)
+	if _, err := svc.PublishPolicy(context.Background(), thOp, "TH", PurposeTopup, PublishPolicyRequest{
+		ExpectedVersion: 0,
+		ConfigJSON:      json.RawMessage(`{"fiat_enabled":false}`),
+	}, "req-4"); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("expected ErrVersionConflict on stale version, got %v", err)
+	}
+
+	// Bootstrap now shows ONLY TOPUP open; CASHOUT remains closed; SG site fails closed
+	boot2, _ := svc.GetPublicBootstrap(context.Background(), "TH")
+	if !boot2.PurposesOpen["TOPUP"] || boot2.PurposesOpen["CASHOUT"] {
+		t.Fatalf("unexpected bootstrap open map: %+v", boot2.PurposesOpen)
+	}
+	if _, err := svc.GetPublicBootstrap(context.Background(), "SG"); !errors.Is(err, ErrSiteDisabled) {
+		t.Fatalf("expected unconfigured SG site to fail closed with ErrSiteDisabled, got %v", err)
+	}
+}

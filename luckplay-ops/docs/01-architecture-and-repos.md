@@ -103,13 +103,14 @@
    - 公共口 `:9999` 顺序：`Recovery → RequestID → ServerTimeEnvelope(X-Server-Time-Ms) → Origin/CORS白名单 → RiskIPHash → Redis限流 → Auth(Cookie/Bearer + 冻结拦截) → 写请求HMAC验签(±60s + Nonce) → Handler`。
    - 管理口 `:9443` 顺序：`Recovery → RequestID → ServerTimeEnvelope → AdminAuth(3h/12h Opaque Token) → RBAC权限码校验(Redis缓存+改权秒删) → SiteCode隔离校验 → AuditLog → Handler`。
 
-### 5.6 端口隔离规范（弃用常见默认 `8080`）
-| 服务与监听面 | 默认端口 | 隔离说明 |
-|---|---|---|
-| `luckplay-core-server` 公共 API 监听 | **`:9999`** | 仅经 Zone 1 Nginx 反代暴露，严禁注册任何 `/admin/*` 路由 |
-| `luckplay-core-server` 内网 Admin 监听 | **`:9443`** | 仅限 Zone 5 内网/mTLS 访问，严禁公网暴露 |
-| `luckplay-external-hub` 主监听 | **`:8081`** | Zone 3 外部交互与开发态 Mock 控制台 |
-| `luckplay-external-hub` 盲发物流监听 | **`:8444`** | Zone 4 盲发核销端点（生产独立拆出） |
+### 5.6 端口隔离规范（弃用常见默认 `8080`/`8081`/`8082`，全部支持环境变量覆写）
+| 服务与监听面 | 环境变量 | 默认端口 | 隔离说明 |
+|---|---|---|---|
+| `luckplay-core-server` 公共 API 监听 | `CORE_PUBLIC_ADDR` | **`:9999`** | 仅经 Zone 1 Nginx 反代暴露，严禁注册任何 `/admin/*` 路由 |
+| `luckplay-core-server` 内网 Admin 监听 | `CORE_ADMIN_ADDR` | **`:9443`** | 仅限 Zone 5 内网/mTLS 访问，严禁公网暴露 |
+| `luckplay-external-hub` 对外 Webhook / Mock 监听 | `HUB_PUBLIC_ADDR` | **`:18711`** | 仅挂载 `/healthz`、公网 Webhook（生产经 Nginx `:443` 反代到本机）与 `DEV_MOCK=true` 的 `/mock/*` 控制台；**绝不挂载 `/internal/v1/*`** |
+| `luckplay-external-hub` 内部 S2S 监听 | `HUB_INTERNAL_ADDR` | **`:18712`** | 独占 `/internal/v1/*`（全量强制 S2S `HMAC-SHA256` ±300s + Nonce 验签），生产防火墙仅放行 Zone 2 IP |
+| `luckplay-external-hub` 盲发物流监听 | `HUB_LOGISTICS_ADDR` | **`:8444`** | Zone 4 盲发核销端点（生产独立拆出至仓配节点） |
 
 ### 5.7 Phase 1 全接口准入级别速查矩阵
 | 准入标签 | 覆盖接口清单（Phase 1） |
@@ -135,4 +136,14 @@
   2. **单二进制角色开关 + MySQL 防重跑（参考 Luka `gacha-worker` 咨询锁）**：`core-server` 支持 `--role=all|api|worker`（默认 `all` 本地单进程全跑）；多实例同时运行时，行级扫描任务（如 `S6.1` 事件重试、超时关单）统一走 **MySQL `FOR UPDATE SKIP LOCKED`**，全站周期任务统一走 **MySQL `GET_LOCK('luckplay:job:<name>', 0)`** 抢锁互斥，主节点宕机连接断开自动放锁、备节点自动接管。
   3. **队列消费防重复**：Zone 2 订阅 Zone 3 NATS JetStream 回调统一使用 **Durable Queue Group**（同组多实例竞争消费，单条消息仅派发 1 个实例），叠加业务库唯一幂等键（如 `(provider_code, provider_tx_id)`）双重兜底。
   4. **Cloudflare → Zone 1 真实 IP 透传**：切入 Cloudflare 后，Zone 1 Edge Nginx 须配置 `set_real_ip_from <CF IP段>` 与 `real_ip_header CF-Connecting-IP`，确保 njs 对玩家真实 IP 做双窗口 HMAC-SHA256，防止全站撞同一 CF 节点 IP 误触限流（且 Zone 2 仍保持零明文 IP 红线）。
+
+### 5.10 Zone 2 → Zone 3 单向调用安全边界与防穿透铁律
+1. **单向可达 + 端口/IP 白名单**：仅允许 Zone 2（`luckplay-core-server`）经内网/WireGuard + mTLS + S2S `HMAC-SHA256`（`±300s` + `Nonce`）主动调用 Zone 3（`luckplay-external-hub`）的 `/internal/v1/*`；**严禁 Zone 3 配置或主动反向请求 Zone 2 任何接口**（所有外部异步回调一律写入 NATS JetStream，由 Zone 2 主动 `Pull`）。Zone 3 生产部署须隔离公网 Webhook 端口与仅对 Zone 2 IP 放行的内部端口。
+2. **禁止玩家轮询穿透第三方**：
+   - Web 端查询支付/充值/运费状态 **100% 只读 Zone 2 本地 MySQL**，绝不每次刷新同步穿透 `Zone 2 → Zone 3 → 第三方`；
+   - 回调丢失或延迟由 **Zone 2 后台定时补查 Worker** 低频限流向 Zone 3 查单回写本地库（若提供玩家手动核实按钮，须加单笔订单 `>= 30s` 冷却锁）；
+   - 仅低频受控场景允许同步调用 Zone 3：申请 OTP / 人机校验（已有冷却与 4 维限流）、创建支付单获取收银台链接、以及 Admin `:9443` 验权后触发异常单 `UNKNOWN` 原单查证（`Reconcile`）；代付派发由审批后后台 Worker 异步发起。
+3. **三段式防持锁调外部 HTTP（防 DB 锁雪崩）**：**严禁在 MySQL `FOR UPDATE` 事务持锁期间向 Zone 3 发起任何 HTTP 调用**；一律拆为「短事务 1 落单置状态并释放锁 → 带 `5~8s` 超时调 Zone 3 → 短事务 2 按结果幂等推进状态」。
+4. **半可信域交叉复核**：Zone 2 接收 Zone 3 查单响应或 NATS 回调消息时，必须强制核对 `attempt_id`、`currency`、`amount_minor` 与本地冻结记录完全一致才允许入账，防止 Zone 3 被控后伪造金额回执。
+5. **Zone 2 / Zone 3 存储与缓存物理隔离**：Zone 3 严禁持有 Zone 2 MySQL 或 Zone 2 Redis 任何凭据与网络可达性；Zone 3 自身防重/限流/缓冲所需的 Redis 通过独立环境变量 `HUB_REDIS_ADDR` / `HUB_REDIS_PASSWORD` / `HUB_REDIS_DB` 接入独立实例（本地单机开发暂以 `REDIS_DB=0` 与 `HUB_REDIS_DB=1` 分库隔离，生产部署须物理拆分为各自独立 Redis 实例）。
 

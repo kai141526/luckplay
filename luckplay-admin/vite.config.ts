@@ -11,6 +11,10 @@ export default defineConfig({
         target: 'http://127.0.0.1:9443',
         changeOrigin: true,
       },
+      '/api/v1/admin': {
+        target: 'http://127.0.0.1:9443',
+        changeOrigin: true,
+      },
     },
   },
 });

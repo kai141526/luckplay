@@ -7,10 +7,10 @@
 
 ## 当前进度断点（一秒捡起）
 
-- **当前进行中**：`无` → **下一片待启动**：[S1.1 后台 RBAC 与多国站点/策略/汇率配置](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md)
-- **最近已完成**：`P0.2 老内核纯算法移植与多国化（Phase 0 全部完成）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **当前进行中**：`无` → **下一片待启动**：[S1.3 三桶钱包、水位线与 Mock 充值入账](workflow/phase-1-core-loop/S1-site-auth-topup/S1.3-wallet-and-mock-topup.md)
+- **最近已完成**：`S1.2 玩家 Mock OTP 注册登录与双端会话（0002 本机 MySQL 往返 + Zone 3 三端口 :18711/:18712/:8444 实测通过）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 0/19` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `2/31`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 2/19` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `4/31`）
 
 ---
 
@@ -29,8 +29,8 @@
 | 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
 |---|---|---|---|---|---|
 | **[S1 总览](workflow/phase-1-core-loop/S1-site-auth-topup/README.md)** | — | 全部 4 业务仓 | `0001`~`0003` | 多国站点配置 + Mock OTP 登录 + 模拟充值入账 | `⬜ 待开工` |
-| [S1.1 后台 RBAC 与多国站点/策略/汇率配置](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md) | `HIGH` | core / admin | `0001`: `sys_*`, `cnf_sites/policies/fx` | 管理员权限、站点配置、策略版本（未配即关）、手动双边汇率 | `⬜ 待开工` |
-| [S1.2 玩家 Mock OTP 注册登录与双端会话](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) | `NORMAL` | core / hub | `0002`: `bd_users`, `bd_user_identities`, `bd_user_sessions`, `bd_user_verification_claims` | 零 PII 注册、Mock OTP、7d 滑动/30d 绝对 Opaque Token 与 `session_sign_key` | `⬜ 待开工` |
+| [S1.1 后台 RBAC 与多国站点/策略/汇率配置](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md) | `HIGH` | core / admin | `0001`: `sys_*`, `cnf_sites/policies/fx` | 管理员权限、站点配置、策略版本（未配即关）、手动双边汇率 | `✅ 已完成` |
+| [S1.2 玩家 Mock OTP 注册登录与双端会话](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) | `NORMAL` | core / hub | `0002`: `bd_users`, `bd_user_identities`, `bd_user_sessions`, `bd_user_verification_claims` | 零 PII 注册、Mock OTP、7d 滑动/30d 绝对 Opaque Token 与 `session_sign_key` | `✅ 已完成` |
 | [S1.3 三桶钱包、水位线与 Mock 充值入账](workflow/phase-1-core-loop/S1-site-auth-topup/S1.3-wallet-and-mock-topup.md) | `HIGH` | core / hub | `0003`: `br_wallet*`, `br_user_rail_net*`, `br_payment_attempts`, `br_treasury*`, `br_outbox_events` | Mock Cashier 回调 → NATS → Zone 2 Pull 入账与 Cover 守恒 | `⬜ 待开工` |
 | [S1.4 Web 消费端壳、4 语切换与登录/充值联调](workflow/phase-1-core-loop/S1-site-auth-topup/S1.4-web-shell-i18n-and-cashier.md) | `NORMAL` | web | 无 | 游客态、泰/英/简/繁静态包、Mock OTP 弹窗与模拟收银台对接 | `⬜ 待开工` |
 | **[S2 总览](workflow/phase-1-core-loop/S2-catalog-inventory-packs/README.md)** | — | ops / core / web / admin | `0004`~`0006` | 共享渲染包 + 统一建品 + 主仓入库 + 概率组包与上下架 | `⬜ 待开工` |
