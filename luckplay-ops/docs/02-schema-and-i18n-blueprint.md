@@ -59,6 +59,13 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
    - **`bd_sku_site_prices (sku_id, site_code)`**：支持各国独立核准本币价，或未来按 `base_fmv_micro_usd` 汇率派生。
 3. **库存绑定仓库（`warehouse_id`）而非国家**：`br_inv_supply_ledger` 主键 `(warehouse_id, sku_id)`，通过 `cnf_site_warehouses` 映射。一期 TH 独享唯一主仓；未来多国共用中心仓零改造。
 4. **账本双币记录**：钱包、流水、抽单、藏品同时记录 `(currency, *_minor)` 与 `(*_micro_usd, fx_snapshot_id)`，未来切 USD 结算无缝兼容。
+5. **跨国共享 Box 资金隔离与双演进模式（核心铁律：货/包可共享，人/钱/账按 `site_code` 严格单币隔离）**：
+   - **模式 A · 多本币独立站共享同一 Box（如 `TH` 记 `THB`、`MY` 记 `MYR`）**：
+     - 卡包本体（`bd_packs.owner_site_code = 'GLOBAL'`）与 `bd_pool_versions`（单一 `1e8` 票表与 `pool_hash`）跨国共享，发布时由 `kernel/margin` 对全部上架国家逐国校验 `>= 5.5%` 净毛利；`bd_pack_site_listings` 支持逐国独立定价（`FIXED_LOCAL` 固定本币整数价，或 `FX_FROM_USD` 按美元基准乘实时汇率派生）与独立上下架。
+     - 玩家注册即锁定站点 `site_code` 与 `home_currency`：三桶钱包（`paid / free / free_locked`）、`br_user_rail_net_deposits` 原路退本水位线与 `br_treasury_solvency(site_code)` 110% Cover 全部按本站点单币核算；中奖入库 `br_vault_items` 当场冻结本站点 `currency` 与 `fmv_snapshot_minor`，绝不发生同账号跨币串账。
+   - **模式 B · 美元结算国际站（Steam 展示换算模式）**：
+     - 未来如需「按用户地区展示换算价、实际按美金结算」，仅需在 `cnf_sites` 新增 `site_code = 'GLOBAL', currency = 'USD', settlement_mode = 'USD_BASE'` 站点：三桶钱包、水位线、藏品 FMV 与折现全用纯 `USD` 整数美分记账，前端展示层按地区汇率换算提示，三桶与水位线核心算法零改动。
+   - **未来扩展仅需 3 处轻增量**：① Admin 左上角为总部超管增加 `GLOBAL` 视角维护共享 SKU/Box 并勾选发布国家（单国运营仅限本国定价与上下架）；② 共享物理仓跨国发货在目标国 `cnf_shipping_zones` 配置跨境邮编运价；③ 启用 `FX_FROM_USD` 时在汇率版本发布后触发 `kernel/margin` 5.5% 毛利复检。
 
 ---
 

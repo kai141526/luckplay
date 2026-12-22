@@ -129,3 +129,10 @@
   - 已下线模板仅标 `deprecated: true`（在 Admin 选择器隐藏但保留历史渲染映射），未知编号自动降级安全默认封面/中性灰标，历史卡包与记录永不白屏；
   - Admin 模板选择列表走前端内存分页 + 普通 `<img>` 缩略图懒加载，右侧仅 1 个轻量 2D 合成预览，点击「预览 3D 开包」弹窗才按需挂载单实例 WebGL 并在关闭时调用 `loseContext()` 释放显存。
 
+### 5.9 极简单库与同区多实例高可用纪律（如新加坡双部署防单点）
+- **定位**：前期严守**单 MySQL 主库 + 单 Redis + 单套二进制**，不做过度分布式拆分；仅通过以下 4 条零额外中间件的轻量纪律，确保 `luckplay-core-server` 与 `luckplay-external-hub` 可随时在新加坡同区双活部署（防单机故障 + 负载均衡），未来若多洲大流量再按 `site_code` 单元化演进：
+  1. **API 纯无状态**：写请求 Nonce 去重（`signing.NonceStore`）、OTP 验证码、4 维发码频控与 RBAC 权限缓存**生产一律走 Redis**（`MemoryNonceStore` 仅限单测），严禁在 Go 进程内存存放跨请求状态；时间生死线裁决统一以 MySQL `UTC_TIMESTAMP(6)` 为准。
+  2. **单二进制角色开关 + MySQL 防重跑（参考 Luka `gacha-worker` 咨询锁）**：`core-server` 支持 `--role=all|api|worker`（默认 `all` 本地单进程全跑）；多实例同时运行时，行级扫描任务（如 `S6.1` 事件重试、超时关单）统一走 **MySQL `FOR UPDATE SKIP LOCKED`**，全站周期任务统一走 **MySQL `GET_LOCK('luckplay:job:<name>', 0)`** 抢锁互斥，主节点宕机连接断开自动放锁、备节点自动接管。
+  3. **队列消费防重复**：Zone 2 订阅 Zone 3 NATS JetStream 回调统一使用 **Durable Queue Group**（同组多实例竞争消费，单条消息仅派发 1 个实例），叠加业务库唯一幂等键（如 `(provider_code, provider_tx_id)`）双重兜底。
+  4. **Cloudflare → Zone 1 真实 IP 透传**：切入 Cloudflare 后，Zone 1 Edge Nginx 须配置 `set_real_ip_from <CF IP段>` 与 `real_ip_header CF-Connecting-IP`，确保 njs 对玩家真实 IP 做双窗口 HMAC-SHA256，防止全站撞同一 CF 节点 IP 误触限流（且 Zone 2 仍保持零明文 IP 红线）。
+
