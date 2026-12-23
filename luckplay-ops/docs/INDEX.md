@@ -7,10 +7,10 @@
 
 ## 当前进度断点（一秒捡起）
 
-- **当前进行中**：`无` → **下一片待启动**：[S8.1 五源夜间采集接入](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md)（`Risk: NORMAL` · Phase 3 启幕）
-- **最近已完成**：`S7.2 + S7.3（合并批次：C2C 一级好友邀请返佣复用 S7.1 托管池与发放总账、四语动态 FAQ 与全站/首页/藏品库同源更新、独立 bd_user_profiles 昵称/20 枚内置像素头像/HMAC 写签名安全头像上传/风控匿名屏蔽/在途折现锁定双步换邮，迁移 0016）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **当前进行中**：`无` → **下一片待启动**：[S8.2 策略 A 自动切版与 `libvips` 内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md)（`Risk: HIGH` · S8 第 2 批）
+- **最近已完成**：`S8.1（五源采集/裁决底座 + 独立 NATS 行情流 + Mock/样本回放）+ S8.3（分级后台任务与 Worker 运维调度台，迁移 0017）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 0/4`（总计 `32/36`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 2/5`（总计 `34/37`）
 
 ---
 
@@ -73,9 +73,10 @@
 ### Phase 3 · 真实第三方接入与生产硬化
 | 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
 |---|---|---|---|---|---|
-| **[S8 总览](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/README.md)** | — | hub / core | 按需 | 五源夜间抓价 + 策略 A 切版 + 内存脱敏图床 | `⬜ 待开工` |
-| [S8.1 五源夜间采集接入](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) | `NORMAL` | hub / core | 按需 | Yuyu-tei / SNKRDUNK / Renaiss / PriceCharting / Collectr | `⬜ 待开工` |
+| **[S8 总览](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/README.md)** | — | hub / core / admin | `0017` | 五源夜间抓价 + 策略 A 切版 + 内存脱敏图床 + 分级 Worker 运维调度台 | `🟡 进行中 (2/3)` |
+| [S8.1 五源夜间采集接入](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) | `NORMAL` | hub / core / admin | `0017`: `br_oracle_*` | 五源插件化底座 + 独立行情流 + 裁决引擎（待后续插拔 5 源实网 Adapter，见文档 §7） | `✅ 已完成（底座）` |
 | [S8.2 策略 A 自动切版与 `libvips` 内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) | `HIGH` | hub / core | 无 | 暴跌停抽、暴涨对称防护、证书/条码内存遮蔽 | `⬜ 待开工` |
+| [S8.3 后台任务与 Worker 运维调度台](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.3-worker-scheduler-console.md) | `NORMAL` | core / hub / admin | `0017`: `sys_job_schedules`, `sys_job_runs` | 底层核心 Worker 严格只读健康态 + 业务批处理（抓价/切版/回补）安全调时、启停与防重入手动触发 | `✅ 已完成` |
 | **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
 | [S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core / web | 无 | 替换 Mock OTP / Captcha（Turnstile）与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
 | [S9.2 真 YubiKey 双签与 5-Zone 生产硬化部署](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) | `HIGH` | 全部 5 仓 | 无 | 关闭 Dev 开关、拆出 Zone 4 物流节点、气隙防火墙与压测 | `⬜ 待开工` |
@@ -112,3 +113,6 @@
 | 藏品发货下单 / 0 元免付 / Mock 运费支付（`br_shipment_parcels*`） | [S5.3](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.3-parcel-checkout-and-mock-pay.md) |
 | 待买清单 / Mock `:8444` 盲发核销 / 缺货赔付执行（`br_procurement_tasks`） | [S5.4](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.4-procurement-blind3pl-shortage.md) |
 | 异步事件重试 Worker / Admin 事件中心 / `rpt_*` 统计宽表 | [S6.1](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md) · [S6.2](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.2-admin-event-console.md) · [S6.3](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.3-reporting-wide-tables.md) |
+| 营销域底座 / 卡券 / 首充周签 / 限时加赠 / 兑换码（`mkt_*`） | [S7.1](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.1-vouchers-and-checkin.md) |
+| C2C 一级邀请返佣 / 四语动态 FAQ / 个人资料头像与双步换邮（`mkt_referral_*`, `mkt_cms_faqs`, `bd_user_profiles`） | [S7.2](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.2-referral-and-faq.md) · [S7.3](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.3-profile-and-account-security.md) |
+| 五源夜间抓价 / 策略 A 自动切版 / 实拍图内存脱敏 / 分级 Worker 运维调度台（`br_oracle_*`, `sys_job_*`） | [S8.1](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) · [S8.2](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) · [S8.3](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.3-worker-scheduler-console.md) |

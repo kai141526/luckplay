@@ -10,6 +10,7 @@ import (
 
 	"luckplay-external-hub/internal/captcha"
 	"luckplay-external-hub/internal/logistics"
+	"luckplay-external-hub/internal/oracle"
 	"luckplay-external-hub/internal/otp"
 	"luckplay-external-hub/internal/payment"
 	"luckplay-external-hub/internal/s2s"
@@ -29,6 +30,7 @@ type HubConfig struct {
 	S2SSecret       string
 	NonceStore      s2s.NonceStore
 	PayinPublisher      payment.CallbackPublisher
+	OraclePublisher     oracle.QuotePublisher
 	BlindX25519PrivHex  string
 	Clock               func() time.Time
 }
@@ -40,6 +42,7 @@ type HubDeps struct {
 	Payment   *payment.Handler
 	Payout    *payment.PayoutHandler
 	Logistics *logistics.Handler
+	Oracle    *oracle.Handler
 	Nonces    s2s.NonceStore
 	Clock     func() time.Time
 }
@@ -60,6 +63,7 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 	if err != nil {
 		panic(err)
 	}
+	oracleSvc := oracle.NewService(cfg.DevMock, cfg.OraclePublisher, clock)
 	return &HubDeps{
 		Captcha:   captcha.NewHandler(captcha.NewProviderFromName(cfg.CaptchaProvider, clock), clock),
 		OTP:       otp.NewHandler(mockOTP, mockOTP, cfg.DevMock, clock),
@@ -67,6 +71,7 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 		Payment:   payment.NewHandler(paySvc, cfg.DevMock, clock),
 		Payout:    payment.NewPayoutHandler(payoutSvc, cfg.DevMock, clock),
 		Logistics: logistics.NewHandler(logiSvc, cfg.DevMock, clock),
+		Oracle:    oracle.NewHandler(oracleSvc, clock),
 		Nonces:    nonces,
 		Clock:     clock,
 	}
@@ -185,6 +190,8 @@ func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 	mux.Handle("GET /internal/v1/payin/query/{attempt_no}", s2sMW(http.HandlerFunc(deps.Payment.HandleInternalQuery)))
 	mux.Handle("POST /internal/v1/payout/dispatch", s2sMW(http.HandlerFunc(deps.Payout.HandleInternalDispatch)))
 	mux.Handle("GET /internal/v1/payout/query/{provider_request_no}", s2sMW(http.HandlerFunc(deps.Payout.HandleInternalQuery)))
+	mux.Handle("GET /internal/v1/oracle/sources", s2sMW(http.HandlerFunc(deps.Oracle.HandleInternalListSources)))
+	mux.Handle("POST /internal/v1/oracle/fetch", s2sMW(http.HandlerFunc(deps.Oracle.HandleInternalFetch)))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeHubJSON(w, deps.Clock, http.StatusNotFound, "NOT_FOUND", "internal route not found", nil)

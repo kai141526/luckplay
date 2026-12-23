@@ -21,7 +21,8 @@ export type AdminViewId =
   | 'cms-banners'
   | 'cms-faq'
   | 'event-center'
-  | 'pnl-wide';
+  | 'pnl-wide'
+  | 'ops-jobs';
 
 export interface NavItemConfig {
   id: AdminViewId;
@@ -349,6 +350,17 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
         status: 'live',
         sliceTag: 'S6.3',
         requiredPerm: 'report:financial:read',
+      },
+      {
+        id: 'ops-jobs',
+        label: {
+          'zh-Hans': '任务调度与行情观测',
+          'zh-Hant': '任務排程與行情觀測',
+          en: 'Jobs & Oracle',
+        },
+        status: 'live',
+        sliceTag: 'S8.1+S8.3',
+        requiredPerm: 'ops:jobs:read',
       },
     ],
   },

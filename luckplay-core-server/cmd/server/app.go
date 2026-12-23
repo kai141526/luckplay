@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -22,8 +23,10 @@ import (
 	"luckplay-core-server/internal/modules/eventadmin"
 	"luckplay-core-server/internal/modules/fulfillment"
 	"luckplay-core-server/internal/modules/fxrates"
+	"luckplay-core-server/internal/modules/jobops"
 	"luckplay-core-server/internal/modules/lobbyfeed"
 	"luckplay-core-server/internal/modules/marketing"
+	"luckplay-core-server/internal/modules/oraclehub"
 	"luckplay-core-server/internal/modules/packstudio"
 	"luckplay-core-server/internal/modules/profile"
 	"luckplay-core-server/internal/modules/referral"
@@ -94,6 +97,8 @@ type AppDeps struct {
 	Referral    *referral.Service
 	CMS         *cms.Service
 	Profile     *profile.Service
+	OracleHub   *oraclehub.Service
+	JobOps      *jobops.Service
 	Nonces      signing.NonceStore
 }
 
@@ -523,6 +528,8 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var referralSvc *referral.Service
 	var cmsSvc *cms.Service
 	var profileSvc *profile.Service
+	var oracleSvc *oraclehub.Service
+	var jobOpsSvc *jobops.Service
 	if dbConn != nil {
 		// Pass raw configured secrets (no dev fallback in non-dev) so NewCryptoBox fails closed in prod (P0-5)
 		cryptoBox, cryptoErr := shipping.NewCryptoBox(cfg.Env, cfg.SessionKeyEncKey, cfg.PIIHMACKey, cfg.BlindX25519PubHex)
@@ -563,6 +570,55 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		}
 		eventAdminSvc = eventadmin.NewService(dbConn, eventBus, adminSvc, clock)
 
+		oracleHubCli := oraclehub.NewHTTPHubClient(hubURL, s2sKeyID, s2sSecret, oraclehub.DefaultHubTimeout, clock)
+		natsEnabled := strings.TrimSpace(cfg.NATSURL) != ""
+		oracleSvc = oraclehub.NewService(dbConn, gen, adminSvc, oracleHubCli, natsEnabled, clock)
+		jobOpsSvc = jobops.NewService(dbConn, gen, adminSvc, natsEnabled, clock)
+
+		// Bind S8.1 5-source oracle fetch jobs (each isolated by source_code)
+		for _, pair := range []struct {
+			jobCode    string
+			sourceCode string
+		}{
+			{"oracle_fetch_yuyutei", oraclehub.SourceYuyuTei},
+			{"oracle_fetch_snkrdunk", oraclehub.SourceSnkrdunk},
+			{"oracle_fetch_renaiss", oraclehub.SourceRenaiss},
+			{"oracle_fetch_pricecharting", oraclehub.SourcePriceCharting},
+			{"oracle_fetch_collectr", oraclehub.SourceCollectr},
+		} {
+			src := pair.sourceCode
+			jobOpsSvc.RegisterHandler(pair.jobCode, func(ctx context.Context, triggerSource string, actor string) (map[string]any, error) {
+				b, err := oracleSvc.RunFetchBatch(ctx, oraclehub.RunBatchInput{
+					TriggerSource: triggerSource,
+					SourceScope:   src,
+					Actor:         actor,
+				})
+				if err != nil {
+					return nil, err
+				}
+				stats := map[string]any{
+					"batch_no":            b.BatchNo,
+					"status":              b.Status,
+					"requested_sku_count": b.RequestedSKUCount,
+					"observed_count":      b.ObservedCount,
+					"resolved_count":      b.ResolvedCount,
+					"failed_sources":      b.FailedSources,
+				}
+				if b.Status == "FAILED" {
+					return stats, fmt.Errorf("oracle batch %s failed: %v", b.BatchNo, b.FailedSources)
+				}
+				return stats, nil
+			})
+		}
+		// Bind S6.3 reporting hourly incremental backfill job
+		jobOpsSvc.RegisterHandler("reporting_hourly_backfill", func(ctx context.Context, _ string, _ string) (map[string]any, error) {
+			n, err := reportingSvc.BackfillHistorical(ctx, eventBus)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"queued_deliveries": n}, nil
+		})
+
 		if drawSvc != nil && lobbySvc != nil {
 			drawSvc.SetOnDrawCommitted(func(ctx context.Context, siteCode string) {
 				lobbySvc.InvalidateSiteFeedCache(ctx, siteCode)
@@ -595,6 +651,8 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		Referral:    referralSvc,
 		CMS:         cmsSvc,
 		Profile:     profileSvc,
+		OracleHub:   oracleSvc,
+		JobOps:      jobOpsSvc,
 		Nonces:      nonceStore,
 	}, nil
 }
@@ -747,6 +805,12 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.Profile != nil {
 		profile.NewHandler(deps.Profile).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.OracleHub != nil {
+		oraclehub.NewHandler(deps.OracleHub).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.JobOps != nil {
+		jobops.NewHandler(deps.JobOps).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

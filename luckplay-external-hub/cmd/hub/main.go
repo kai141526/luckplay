@@ -14,6 +14,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"luckplay-external-hub/internal/oracle"
 	"luckplay-external-hub/internal/payment"
 	"luckplay-external-hub/internal/s2s"
 )
@@ -59,6 +60,7 @@ func main() {
 	}
 
 	var payinPub payment.CallbackPublisher = payment.NewMemoryPublisher()
+	var oraclePub oracle.QuotePublisher = oracle.NewMemoryPublisher()
 	if natsURL := strings.TrimSpace(os.Getenv("NATS_URL")); natsURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		np, err := payment.NewNATSPublisher(ctx, natsURL)
@@ -68,7 +70,16 @@ func main() {
 		}
 		defer np.Close()
 		payinPub = np
-		log.Printf("[luckplay-external-hub] connected to NATS JetStream (%s)", natsURL)
+
+		octx, ocancel := context.WithTimeout(context.Background(), 5*time.Second)
+		op, err := oracle.NewNATSPublisher(octx, natsURL)
+		ocancel()
+		if err != nil {
+			log.Fatalf("[luckplay-external-hub] NATS Oracle JetStream init failed (%s): %v", natsURL, err)
+		}
+		defer op.Close()
+		oraclePub = op
+		log.Printf("[luckplay-external-hub] connected to NATS JetStream (%s, streams: payin/payout + isolated %s)", natsURL, oracle.StreamOracleQuotes)
 	}
 
 	cfg := HubConfig{
@@ -83,6 +94,7 @@ func main() {
 		S2SSecret:       envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
 		NonceStore:         nonceStore,
 		PayinPublisher:     payinPub,
+		OraclePublisher:    oraclePub,
 		BlindX25519PrivHex: strings.TrimSpace(os.Getenv("WAREHOUSE_BLIND_X25519_PRIV_HEX")),
 		Clock:              clock,
 	}

@@ -23,6 +23,7 @@ import { VouchersGrantsPage } from '../modules/marketing/VouchersGrantsPage';
 import { RedeemCodesPage } from '../modules/marketing/RedeemCodesPage';
 import { ReferralsPage } from '../modules/marketing/ReferralsPage';
 import { FaqsPage } from '../modules/cms/FaqsPage';
+import { JobSchedulerPage } from '../modules/ops/JobSchedulerPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -161,6 +162,8 @@ export function App() {
         return <EventCenterPage operator={operator} perms={perms} activeSite={activeSite} />;
       case 'pnl-wide':
         return <FinancialsOverviewPage sites={sites} activeSite={activeSite} />;
+      case 'ops-jobs':
+        return <JobSchedulerPage operator={operator} perms={perms} />;
       default:
         return (
           <div>

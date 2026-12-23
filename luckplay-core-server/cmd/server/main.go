@@ -19,6 +19,7 @@ import (
 
 	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/cashout"
+	"luckplay-core-server/internal/modules/oraclehub"
 	platformdb "luckplay-core-server/internal/platform/db"
 )
 
@@ -233,6 +234,23 @@ func main() {
 			go payoutConsumer.Run(workerCtx)
 		}
 	}
+	// S8.1 Physically isolated NATS JetStream Pull consumer for LUCKPLAY_ORACLE_QUOTES (never shares payment streams)
+	var stopOracleConsumer func()
+	if (cfg.Role == "all" || cfg.Role == "worker") && cfg.NATSURL != "" && deps.OracleHub != nil {
+		oCtx, oCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		stopFn, oErr := oraclehub.StartOracleQuoteConsumer(oCtx, cfg.NATSURL, deps.OracleHub)
+		oCancel()
+		if oErr != nil {
+			log.Printf("[luckplay-core-server] oracle NATS consumer init skipped/warn (%s): %v", cfg.NATSURL, oErr)
+		} else {
+			stopOracleConsumer = stopFn
+			log.Printf("[luckplay-core-server] started isolated NATS oracle consumer (%s)", oraclehub.StreamOracleQuotes)
+		}
+	}
+	// S8.3 Managed business batch job scheduler (30s tick, GET_LOCK protected)
+	if (cfg.Role == "all" || cfg.Role == "worker") && deps.JobOps != nil {
+		deps.JobOps.StartScheduler(workerCtx, 30*time.Second)
+	}
 	// Hourly orphan PENDING media cleanup worker (MySQL GET_LOCK protected against multi-instance overlap)
 	if (cfg.Role == "all" || cfg.Role == "worker") && deps.Catalog != nil {
 		go func() {
@@ -297,6 +315,9 @@ func main() {
 	// Cancel workerCtx BEFORE closing NATS connection so in-flight Ack() calls finish cleanly (LIFO order).
 	defer func() {
 		workerCancel()
+		if stopOracleConsumer != nil {
+			stopOracleConsumer()
+		}
 		if payoutConsumer != nil {
 			payoutConsumer.Close()
 		}
