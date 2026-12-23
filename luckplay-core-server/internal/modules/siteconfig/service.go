@@ -212,6 +212,11 @@ func (s *Service) PublishPolicy(ctx context.Context, op adminauth.Operator, site
 			return SitePolicy{}, err
 		}
 	}
+	if purpose == PurposeCashout {
+		if _, err := ParseAndValidateCashoutPolicy(req.ConfigJSON); err != nil {
+			return SitePolicy{}, err
+		}
+	}
 	site, err := s.repo.GetSite(ctx, code)
 	if err != nil {
 		return SitePolicy{}, err
@@ -279,6 +284,7 @@ func (s *Service) GetPublicBootstrap(ctx context.Context, siteCode string) (Site
 	}
 	now := s.clock().UTC()
 	topupChannels := make([]PublicTopupChannel, 0)
+	cashoutChannels := make([]PublicCashoutChannel, 0)
 	for _, pol := range activePolicies {
 		if !pol.IsActive || pol.EffectiveAt.After(now) {
 			continue
@@ -316,6 +322,28 @@ func (s *Service) GetPublicBootstrap(ctx context.Context, siteCode string) (Site
 				continue
 			}
 		}
+		if pol.Purpose == PurposeCashout {
+			if cfg, err := ParseAndValidateCashoutPolicy(pol.ConfigJSON); err == nil {
+				anyEnabled := false
+				for _, ch := range cfg.Channels {
+					if !ch.Enabled {
+						continue
+					}
+					anyEnabled = true
+					cashoutChannels = append(cashoutChannels, PublicCashoutChannel{
+						ChannelCode:    ch.ChannelCode,
+						Rail:           ch.Rail,
+						Network:        ch.Network,
+						MinPayoutMinor: ch.MinPayoutMinor,
+						MaxPayoutMinor: ch.MaxPayoutMinor,
+					})
+				}
+				openMap[string(PurposeCashout)] = anyEnabled
+				continue
+			}
+			openMap[string(PurposeCashout)] = false
+			continue
+		}
 		openMap[string(pol.Purpose)] = true
 	}
 
@@ -332,6 +360,7 @@ func (s *Service) GetPublicBootstrap(ctx context.Context, siteCode string) (Site
 		SettlementMode:  site.SettlementMode,
 		PurposesOpen:    openMap,
 		TopupChannels:   topupChannels,
+		CashoutChannels: cashoutChannels,
 	}, nil
 }
 

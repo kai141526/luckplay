@@ -18,6 +18,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"luckplay-core-server/internal/modules/cashier"
+	"luckplay-core-server/internal/modules/cashout"
 	platformdb "luckplay-core-server/internal/platform/db"
 )
 
@@ -154,9 +155,10 @@ func main() {
 		}
 	}
 
-	// Start Zone 2 Pull-Only NATS JetStream consumer when role is all|worker and NATS_URL is configured (§5.9 & T0-6).
+	// Start Zone 2 Pull-Only NATS JetStream consumers when role is all|worker and NATS_URL is configured (§5.9 & T0-6).
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	var pullConsumer *cashier.NATSPullConsumer
+	var payoutConsumer *cashout.NATSPayoutConsumer
 	if (cfg.Role == "all" || cfg.Role == "worker") && cfg.NATSURL != "" {
 		initCtx, initCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		pc, err := cashier.NewNATSPullConsumer(initCtx, cfg.NATSURL, deps.Cashier)
@@ -167,6 +169,19 @@ func main() {
 		}
 		pullConsumer = pc
 		go pullConsumer.Run(workerCtx)
+
+		if deps.Cashout != nil {
+			pCtx, pCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			poc, err := cashout.NewNATSPayoutConsumer(pCtx, cfg.NATSURL, deps.Cashout)
+			pCancel()
+			if err != nil {
+				workerCancel()
+				pullConsumer.Close()
+				log.Fatalf("[luckplay-core-server] NATS JetStream payout pull consumer init failed (%s): %v", cfg.NATSURL, err)
+			}
+			payoutConsumer = poc
+			go payoutConsumer.Run(workerCtx)
+		}
 	}
 	// Hourly orphan PENDING media cleanup worker (MySQL GET_LOCK protected against multi-instance overlap)
 	if (cfg.Role == "all" || cfg.Role == "worker") && deps.Catalog != nil {
@@ -193,6 +208,9 @@ func main() {
 	// Cancel workerCtx BEFORE closing NATS connection so in-flight Ack() calls finish cleanly (LIFO order).
 	defer func() {
 		workerCancel()
+		if payoutConsumer != nil {
+			payoutConsumer.Close()
+		}
 		if pullConsumer != nil {
 			pullConsumer.Close()
 		}

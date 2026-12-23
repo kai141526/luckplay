@@ -141,7 +141,7 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
       'zh-Hant': '資金與風控審批',
       en: 'Finance & Risk',
     },
-    defaultOpen: false,
+    defaultOpen: true,
     items: [
       {
         id: 'cashout-review',
@@ -150,13 +150,9 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
           'zh-Hant': '折現審批與風控抽屜',
           en: 'Cashout & Risk Drawer',
         },
-        status: 'planned',
+        status: 'live',
         sliceTag: 'S4.2',
-        plannedSummary: {
-          'zh-Hans': '出金审批队列、右侧滑出风控档案抽屉与异员双签放款，待 S4.2 切片接入。',
-          'zh-Hant': '出金審批隊列、右側滑出風控檔案抽屜與異員雙簽放款，待 S4.2 切片接入。',
-          en: 'Cashout review queue, slide-over risk dossier drawer, and maker-checker payout release. Unlocked in S4.2.',
-        },
+        requiredPerm: 'cashout:read',
       },
       {
         id: 'anomaly-audit',

@@ -7,10 +7,10 @@
 
 ## 当前进度断点（一秒捡起）
 
-- **当前进行中**：`无` → **下一片待启动**：[S4.1 收款账户绑定与原路退本瀑布报价](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md)（`Risk: HIGH`）
-- **最近已完成**：`S3.3 + S3.4（合并批次：藏品库、一键/批量 93% 卖回与订单 5 页签外壳 + 首页轮播 CMS、24h 神卡榜与实时开卡动态，S3 大切片 4/4 全套收官）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **当前进行中**：`无` → **下一片待启动**：[S5.1 邮编运区费率配置与零 PII 加密地址簿](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.1-shipping-zones-and-addresses.md)（`Risk: NORMAL`）
+- **最近已完成**：`S4.1 + S4.2 + S4.3（合并批次：零 PII 收款账户与原路退本瀑布报价、原子折现下单/24h 双锁/四级审批与 2/2 异员双签、External Hub Mock 代付控制台/失败改付/未知查单与终态释库，S4 大切片 3/3 全套收官）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 17/23` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `19/35`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 20/23` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `22/35`）
 
 ---
 
@@ -48,13 +48,13 @@
 | [S3.2 Web 大厅、奖池、5 步开包动画与验真](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) | `NORMAL` | web | 无 | IP/类型筛选大厅、奖池概率、WebGL2 5 步开包动画、Provably Fair 验真 | `✅ 已完成` |
 | [S3.3 藏品库、一键 93% 卖回与订单 5 页签外壳](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.3-vault-sellback-and-orders.md) | `HIGH` | core / web | `0007a`: `br_sellback_orders`, `br_sellback_order_items` | 藏品库单/批量卖回回原桶与释库、主从两表防大 JSON、单表游标订单记录 | `✅ 已完成` |
 | [S3.4 首页轮播、24 小时神卡榜与实时开卡动态](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.4-home-banners-top24h-and-live-feed.md) | `NORMAL` | core / web / admin | `0007b`: `br_public_pull_feed`, `mkt_cms_banners` | 独立脱敏开奖流表 + Redis 短缓存、首页轮播 CMS 与 3 列玩法引导（零扫资产表） | `✅ 已完成` |
-| **[S4 总览](workflow/phase-1-core-loop/S4-cashout-and-risk/README.md)** | — | 全部 4 业务仓 | `0008`~`0009` | 折现拆单 + 风控审核 + Mock 代付 | `⬜ 待开工` |
-| [S4.1 收款账户绑定与原路退本瀑布报价](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md) | `HIGH` | core / web | `0008`: `bd_user_payout_accounts` | 银行/电子钱包/USDT 绑定、1~2 leg 瀑布拆单与双通道计费试算 | `⬜ 待开工` |
-| [S4.2 折现下单、24h 计数与模拟双签审批](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.2-cashout-order-and-approval.md) | `HIGH` | core / web / admin | `0009`: `br_buyback_orders*`, `br_payout_*` | 不可逆状态机、24h 双独立锁、风控抽屉与 Dev 双人审批 | `⬜ 待开工` |
-| [S4.3 Mock 代付执行、失败改付与未知查单](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.3-mock-payout-and-reconcile.md) | `HIGH` | core / hub / admin | 无 | External Hub Mock 代付控制台、原单查证、终态释库与水位结算 | `⬜ 待开工` |
+| **[S4 总览](workflow/phase-1-core-loop/S4-cashout-and-risk/README.md)** | — | 全部 4 业务仓 | `0008`~`0009` | 折现拆单 + 风控审核 + Mock 代付 | `✅ 已完成` |
+| [S4.1 收款账户绑定与原路退本瀑布报价](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md) | `HIGH` | core / web | `0008`: `bd_user_payout_accounts`, `br_cashout_quotes` | 银行/电子钱包/USDT 绑定、1~2 leg 瀑布拆单与双通道计费试算 | `✅ 已完成` |
+| [S4.2 折现下单、24h 计数与模拟双签审批](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.2-cashout-order-and-approval.md) | `HIGH` | core / web / admin | `0009`: `br_buyback_orders*`, `br_payout_*` | 不可逆状态机、24h 双独立锁、风控抽屉与 Dev 双人审批 | `✅ 已完成` |
+| [S4.3 Mock 代付执行、失败改付与未知查单](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.3-mock-payout-and-reconcile.md) | `HIGH` | core / hub / admin | 无 | External Hub Mock 代付控制台、原单查证、终态释库与水位结算 | `✅ 已完成` |
 | **[S5 总览](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/README.md)** | — | 全部 4 业务仓 | `0010`~`0012` | 邮编运区 + 邮费计算引擎 + 发货支付 + Mock 盲发 | `⬜ 待开工` |
-| [S5.1 邮编运区费率配置与零 PII 加密地址簿](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.1-shipping-zones-and-addresses.md) | `NORMAL` | core / web / admin | `0010`: `cnf_shipping_zones`, `bd_user_addresses` | 邮编区间/前缀运区、卡箱/按件/保价配置、客户端加密地址簿 | `⬜ 待开工` |
-| [S5.2 邮费计算与试算引擎（方案 B + Luka 逐卡分摊）](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.2-shipping-fee-calculator.md) | `HIGH` | core | 无 | `1/5/15` 卡箱 + 大件按件、整单取整/最大余数法分摊、退差重算 | `⬜ 待开工` |
+| [S5.1 邮编运区费率配置与零 PII 加密地址簿](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.1-shipping-zones-and-addresses.md) | `NORMAL` | core / web / admin | `0010`: `cnf_shipping_zones`, `bd_user_addresses` | 扁平单表邮编区间运费（默认只读+二次确认）、零 PII 加密地址簿 | `⬜ 待开工` |
+| [S5.2 邮费计算与试算引擎（15 格分箱 + 原封按件 + 逐卡保价分摊）](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.2-shipping-fee-calculator.md) | `HIGH` | core | 无 | `1/5/15` 卡箱 + 原封盒按件、整单取整/最大余数法分摊、退差重算 | `⬜ 待开工` |
 | [S5.3 藏品发货下单、0 元免付与 Mock 运费支付](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.3-parcel-checkout-and-mock-pay.md) | `HIGH` | core / hub / web | `0011`: `br_shipment_parcels`, `br_shipment_parcel_items` | 藏品库发货模式、锁卡锁价、0 元免付直通、30m 超时查单 | `⬜ 待开工` |
 | [S5.4 待买签收、Mock `:8444` 盲发与缺货退差](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.4-procurement-blind3pl-shortage.md) | `HIGH` | core / hub / web / admin | `0012`: `br_procurement_tasks`, `br_compensation_payables` | 先挂卡两步签收、Mock 盲发核销、录运单号与缺货赔付退差 | `⬜ 待开工` |
 
@@ -107,8 +107,8 @@
 | 收款方式绑定 / 折现拆单报价（`bd_user_payout_accounts`） | [S4.1](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md) |
 | 折现下单 / 24h 计数 / 审批与模拟双签（`br_buyback_orders*`, `br_payout_*`） | [S4.2](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.2-cashout-order-and-approval.md) |
 | Mock 代付 / 失败改收款 / 未知查单 | [S4.3](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.3-mock-payout-and-reconcile.md) |
-| 邮编区间运区费率 / 加密地址簿（`cnf_shipping_zones`, `bd_user_addresses`） | [S5.1](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.1-shipping-zones-and-addresses.md) |
-| 邮费计算公式（方案 B 格数+按件、Luka 最大余数法逐卡分摊、退差重算） | [S5.2](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.2-shipping-fee-calculator.md) |
+| 邮编运费扁平表 / 零 PII 加密地址簿（`cnf_shipping_zones`, `bd_user_addresses`） | [S5.1](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.1-shipping-zones-and-addresses.md) |
+| 邮费计算公式（15 格分箱 + 原封按件、最大余数法逐卡保价分摊、退差重算） | [S5.2](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.2-shipping-fee-calculator.md) |
 | 藏品发货下单 / 0 元免付 / Mock 运费支付（`br_shipment_parcels*`） | [S5.3](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.3-parcel-checkout-and-mock-pay.md) |
 | 待买清单 / Mock `:8444` 盲发核销 / 缺货赔付执行（`br_procurement_tasks`） | [S5.4](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.4-procurement-blind3pl-shortage.md) |
 | 异步事件重试 Worker / Admin 事件中心 / `rpt_*` 统计宽表 | [S6.1](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md) · [S6.2](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.2-admin-event-console.md) · [S6.3](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.3-reporting-wide-tables.md) |

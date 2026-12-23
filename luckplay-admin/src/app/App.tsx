@@ -11,6 +11,7 @@ import { CatalogPage } from '../modules/catalog/CatalogPage';
 import { WarehousePage } from '../modules/warehouse/WarehousePage';
 import { PackStudioPage } from '../modules/pack-studio/PackStudioPage';
 import { BannersPage } from '../modules/cms/BannersPage';
+import { CashoutReviewPage } from '../modules/cashout/CashoutReviewPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -117,6 +118,8 @@ export function App() {
         return <PackStudioPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cms-banners':
         return <BannersPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'cashout-review':
+        return <CashoutReviewPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       default:
         return (
           <div>

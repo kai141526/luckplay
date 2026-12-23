@@ -36,6 +36,7 @@ type HubDeps struct {
 	OTP     *otp.Handler
 	MockOTP *otp.MockSender
 	Payment *payment.Handler
+	Payout  *payment.PayoutHandler
 	Nonces  s2s.NonceStore
 	Clock   func() time.Time
 }
@@ -51,11 +52,13 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 	}
 	mockOTP := otp.NewMockSender(cfg.DevMock, clock)
 	paySvc := payment.NewMockPayinService(cfg.PublicBaseURL, cfg.PayinPublisher, clock)
+	payoutSvc := payment.NewMockPayoutService(cfg.PublicBaseURL, cfg.PayinPublisher, clock)
 	return &HubDeps{
 		Captcha: captcha.NewHandler(captcha.NewProviderFromName(cfg.CaptchaProvider, clock), clock),
 		OTP:     otp.NewHandler(mockOTP, mockOTP, cfg.DevMock, clock),
 		MockOTP: mockOTP,
 		Payment: payment.NewHandler(paySvc, cfg.DevMock, clock),
+		Payout:  payment.NewPayoutHandler(payoutSvc, cfg.DevMock, clock),
 		Nonces:  nonces,
 		Clock:   clock,
 	}
@@ -126,6 +129,9 @@ func NewHubPublicHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 		mux.HandleFunc("GET /mock/otp/latest", deps.OTP.HandleMockLatest)
 		mux.HandleFunc("GET /mock/cashier/{attempt_no}", deps.Payment.HandleMockCashierPage)
 		mux.HandleFunc("POST /mock/cashier/{attempt_no}/simulate", deps.Payment.HandleMockSimulate)
+		mux.HandleFunc("GET /mock/payout", deps.Payout.HandleMockConsolePage)
+		mux.HandleFunc("GET /mock/payout/items", deps.Payout.HandleMockListJSON)
+		mux.HandleFunc("POST /mock/payout/{provider_request_no}/simulate", deps.Payout.HandleMockSimulate)
 	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -167,6 +173,8 @@ func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 	mux.Handle("POST /internal/v1/captcha/verify", s2sMW(http.HandlerFunc(deps.Captcha.HandleVerify)))
 	mux.Handle("POST /internal/v1/otp/send", s2sMW(http.HandlerFunc(deps.OTP.HandleInternalSend)))
 	mux.Handle("POST /internal/v1/payin/create", s2sMW(http.HandlerFunc(deps.Payment.HandleInternalCreate)))
+	mux.Handle("POST /internal/v1/payout/dispatch", s2sMW(http.HandlerFunc(deps.Payout.HandleInternalDispatch)))
+	mux.Handle("GET /internal/v1/payout/query/{provider_request_no}", s2sMW(http.HandlerFunc(deps.Payout.HandleInternalQuery)))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeHubJSON(w, deps.Clock, http.StatusNotFound, "NOT_FOUND", "internal route not found", nil)

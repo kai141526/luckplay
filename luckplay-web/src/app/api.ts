@@ -16,6 +16,14 @@ export interface PublicTopupChannel {
   max_credit_minor: number;
 }
 
+export interface PublicCashoutChannel {
+  channel_code: string;
+  rail: 'FIAT' | 'CRYPTO_USDT';
+  network?: string;
+  min_payout_minor: number;
+  max_payout_minor: number;
+}
+
 export interface SiteBootstrap {
   site_code: string;
   site_name_i18n: Record<string, string>;
@@ -29,6 +37,7 @@ export interface SiteBootstrap {
   settlement_mode: 'LOCAL_CURRENCY' | 'USD_BASE';
   purposes_open: Record<string, boolean>;
   topup_channels: PublicTopupChannel[];
+  cashout_channels?: PublicCashoutChannel[];
 }
 
 export interface PlayerUser {
@@ -844,4 +853,242 @@ export const webApi = {
     const qs = afterId ? `?after_id=${encodeURIComponent(afterId)}` : '';
     return apiRequest<LobbyHighlightsDTO>(`/api/v1/public/lobby/highlights${qs}`);
   },
+
+  // S4.1 Payout Accounts & Cashout Quote
+  listPayoutAccounts: () => apiRequest<{ items: PayoutAccountDTO[] }>('/api/v1/account/payout-accounts'),
+
+  bindPayoutAccount: (payload: {
+    rail: 'FIAT' | 'CRYPTO_USDT';
+    channel_code: string;
+    bank_code?: string;
+    network?: string;
+    account_target: string;
+    set_default?: boolean;
+  }) =>
+    apiRequest<PayoutAccountDTO>('/api/v1/account/payout-accounts', {
+      method: 'POST',
+      signed: true,
+      body: payload,
+    }),
+
+  setDefaultPayoutAccount: (accountId: string) =>
+    apiRequest<PayoutAccountDTO>(`/api/v1/account/payout-accounts/${encodeURIComponent(accountId)}/default`, {
+      method: 'PUT',
+      signed: true,
+      body: {},
+    }),
+
+  disablePayoutAccount: (accountId: string) =>
+    apiRequest<{ disabled: boolean; account_id: string }>(
+      `/api/v1/account/payout-accounts/${encodeURIComponent(accountId)}`,
+      { method: 'DELETE', signed: true },
+    ),
+
+  createCashoutQuote: (payload: {
+    vault_item_ids: string[];
+    primary_account_id?: string;
+    overflow_account_id?: string;
+  }) =>
+    apiRequest<CashoutQuoteDTO>('/api/v1/cashout/quote', {
+      method: 'POST',
+      signed: true,
+      body: payload,
+    }),
+
+  // S4.2 Cashout Order Create, List, Detail & Cancel
+  createCashoutOrder: (
+    payload: {
+      quote_id: string;
+      quote_digest: string;
+      expected_gross_minor: number;
+      expected_total_fee_minor: number;
+      expected_total_net_minor: number;
+    },
+    idempotencyKey: string,
+  ) =>
+    apiRequest<BuybackOrderDTO>('/api/v1/cashout/orders', {
+      method: 'POST',
+      signed: true,
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: payload,
+    }),
+
+  listCashoutOrders: (cursor?: string, limit = 20) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (cursor) qs.set('cursor', cursor);
+    return apiRequest<{ items: BuybackOrderDTO[]; next_cursor?: string; has_more: boolean }>(
+      `/api/v1/orders/cashout?${qs.toString()}`,
+    );
+  },
+
+  getCashoutOrderDetail: (orderId: string) =>
+    apiRequest<BuybackOrderDTO>(`/api/v1/orders/cashout/${encodeURIComponent(orderId)}`),
+
+  cancelCashoutOrder: (orderId: string, reason?: string) =>
+    apiRequest<BuybackOrderDTO>(`/api/v1/cashout/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: 'POST',
+      signed: true,
+      body: reason ? { reason } : {},
+    }),
+
+  // S4.3 Player confirm destination change on FAILED_CONFIRMED leg
+  confirmLegChangeDest: (
+    orderId: string,
+    legId: string,
+    payload: { new_account_id: string; expected_new_fee_minor?: number; expected_new_net_minor?: number },
+  ) =>
+    apiRequest<ChangeDestPreviewDTO>(
+      `/api/v1/cashout/orders/${encodeURIComponent(orderId)}/legs/${encodeURIComponent(legId)}/confirm-change-dest`,
+      {
+        method: 'POST',
+        signed: true,
+        body: payload,
+      },
+    ),
 };
+
+export interface PayoutAccountDTO {
+  id: string;
+  site_code: string;
+  user_id: string;
+  rail: 'FIAT' | 'CRYPTO_USDT';
+  channel_code: string;
+  bank_code?: string;
+  network?: string;
+  masked_label: string;
+  dest_hmac: string;
+  is_default: boolean;
+  status: string;
+  created_at: string;
+}
+
+export interface QuoteLegDTO {
+  leg_seq: number;
+  rail: 'FIAT' | 'CRYPTO_USDT';
+  principal_rail: 'FIAT' | 'CRYPTO_USDT' | 'OVERFLOW';
+  watermark_reserve_minor: number;
+  payout_account_id: string;
+  channel_code: string;
+  network?: string;
+  masked_label: string;
+  gross_minor: number;
+  gross_micro_usd: number;
+  fee_minor: number;
+  net_minor: number;
+  wire_currency: string;
+  wire_amount_minor: number;
+  dest_24h_used_micro_usd: number;
+}
+
+export interface CashoutQuoteDTO {
+  quote_id: string;
+  quote_digest: string;
+  site_code: string;
+  currency: string;
+  display_symbol: string;
+  display_decimals: number;
+  fx_rate_snapshot_id: string;
+  fx_rate_version: number;
+  policy_version: number;
+  item_count: number;
+  vault_item_ids: string[];
+  gross_minor: number;
+  gross_micro_usd: number;
+  total_fee_minor: number;
+  total_net_minor: number;
+  legs: QuoteLegDTO[];
+  user_24h_used_micro_usd: number;
+  estimated_approval_tier: 'AUTO' | 'SINGLE_1_OF_1' | 'DUAL_2_OF_2' | 'HOLD';
+  expires_at: string;
+}
+
+export interface BuybackOrderItemDTO {
+  id: string;
+  order_id: string;
+  vault_item_id: string;
+  vault_item_no: string;
+  sku_code: string;
+  sku_name: string;
+  front_image_url: string;
+  tier_code: string;
+  currency: string;
+  frozen_fmv_minor: number;
+  cashout_gross_minor: number;
+  cashout_gross_micro_usd: number;
+  is_active: boolean;
+}
+
+export interface PayoutAttemptDTO {
+  id: string;
+  attempt_seq: number;
+  provider_code: string;
+  provider_request_no: string;
+  provider_tx_id?: string;
+  status: string;
+  failure_code?: string;
+  failure_reason?: string;
+  created_at: string;
+}
+
+export interface PayoutLegDTO {
+  id: string;
+  leg_no: string;
+  leg_seq: number;
+  rail: 'FIAT' | 'CRYPTO_USDT';
+  principal_rail: 'FIAT' | 'CRYPTO_USDT' | 'OVERFLOW';
+  payout_account_id: string;
+  channel_code: string;
+  network?: string;
+  masked_label: string;
+  gross_minor: number;
+  fee_minor: number;
+  net_minor: number;
+  wire_currency: string;
+  wire_amount_minor: number;
+  status: string;
+  attempt_count: number;
+  pending_new_account_id?: string;
+  pending_new_fee_minor?: number;
+  pending_new_net_minor?: number;
+  pending_new_wire_currency?: string;
+  pending_new_wire_amount?: number;
+  pending_user_confirmed_at?: string;
+  last_failure_reason?: string;
+  attempts?: PayoutAttemptDTO[];
+}
+
+export interface BuybackOrderDTO {
+  id: string;
+  order_no: string;
+  site_code: string;
+  currency: string;
+  item_count: number;
+  gross_minor: number;
+  gross_micro_usd: number;
+  total_fee_minor: number;
+  total_net_minor: number;
+  leg_count: number;
+  approval_tier: string;
+  risk_flags: string[];
+  status: string;
+  decision_reason?: string;
+  first_dispatched_at?: string;
+  completed_at?: string;
+  can_cancel: boolean;
+  created_at: string;
+  items?: BuybackOrderItemDTO[];
+  legs?: PayoutLegDTO[];
+}
+
+export interface ChangeDestPreviewDTO {
+  leg_id: string;
+  order_id: string;
+  new_account_id: string;
+  new_channel_code: string;
+  new_masked_label: string;
+  new_fee_minor: number;
+  new_net_minor: number;
+  new_wire_currency: string;
+  new_wire_amount_minor: number;
+  change_digest: string;
+}

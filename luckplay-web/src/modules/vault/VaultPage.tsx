@@ -17,6 +17,9 @@ import {
   MAX_SELLBACK_BATCH,
   summarizeSelectedForSellback,
 } from './vaultUtils';
+import { CashoutModal } from '../cashout/CashoutModal';
+import { PayoutAccountsModal } from '../cashout/PayoutAccountsModal';
+import { isCashoutEnabledForSite } from '../cashout/cashoutUtils';
 
 function newSellbackIdemKey(): string {
   const bytes = new Uint8Array(10);
@@ -55,7 +58,11 @@ export function VaultPage() {
     totalFmvMinor: number;
     hasFreeLockedUnunlocked: boolean;
   } | null>(null);
+  const [cashoutItems, setCashoutItems] = useState<VaultListItemDTO[]>([]);
+  const [accountsModalOpen, setAccountsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const cashoutEnabled = isCashoutEnabledForSite(bootstrap);
 
   const decimals = summary?.display_decimals ?? bootstrap?.display_decimals ?? 2;
   const symbol = summary?.display_symbol ?? bootstrap?.display_symbol ?? '';
@@ -151,6 +158,12 @@ export function VaultPage() {
     });
   };
 
+  const openBatchCashout = () => {
+    const chosen = items.filter((it) => selectedIds.has(it.id) && it.can_cashout);
+    if (chosen.length === 0) return;
+    setCashoutItems(chosen);
+  };
+
   const executeSellback = async () => {
     if (!confirmTarget || submitting) return;
     setSubmitting(true);
@@ -205,6 +218,13 @@ export function VaultPage() {
           <p className="lp-muted">{t(locale, 'vault.subtitle')}</p>
         </div>
         <div className="lp-vault-head-actions">
+          <button
+            type="button"
+            className="lp-btn lp-btn-secondary"
+            onClick={() => setAccountsModalOpen(true)}
+          >
+            {t(locale, 'cashout.manageAccountsBtn')}
+          </button>
           <Link to="/orders" className="lp-btn lp-btn-secondary">
             {t(locale, 'vault.viewOrders')}
           </Link>
@@ -441,7 +461,7 @@ export function VaultPage() {
                     </div>
 
                     {it.can_sellback && (
-                      <div className="lp-vault-card-actions">
+                      <div className="lp-vault-card-actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           className="lp-btn lp-btn-primary lp-btn-sm"
@@ -451,6 +471,17 @@ export function VaultPage() {
                             amount: formatMinorAmount(it.compiled_max_credit_minor, decimals, symbol, currency),
                           })}
                         </button>
+                        {cashoutEnabled && it.can_cashout && (
+                          <button
+                            type="button"
+                            className="lp-btn lp-btn-secondary lp-btn-sm"
+                            onClick={() => setCashoutItems([it])}
+                          >
+                            {t(locale, 'cashout.cashoutOneBtn', {
+                              amount: formatMinorAmount(it.compiled_max_cash_minor, decimals, symbol, currency),
+                            })}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -500,6 +531,15 @@ export function VaultPage() {
             >
               {t(locale, 'vault.batchSellbackBtn')}
             </button>
+            {cashoutEnabled && items.some((it) => selectedIds.has(it.id) && it.can_cashout) && (
+              <button
+                type="button"
+                className="lp-btn lp-btn-secondary"
+                onClick={openBatchCashout}
+              >
+                {t(locale, 'cashout.batchCashoutBtn')}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -629,6 +669,32 @@ export function VaultPage() {
           </div>
         </div>
       )}
+
+      <PayoutAccountsModal
+        open={accountsModalOpen}
+        onClose={() => setAccountsModalOpen(false)}
+      />
+
+      <CashoutModal
+        items={cashoutItems}
+        onClose={() => setCashoutItems([])}
+        onManageAccounts={() => {
+          setCashoutItems([]);
+          setAccountsModalOpen(true);
+        }}
+        onSuccess={(order) => {
+          setCashoutItems([]);
+          setSelectedIds(new Set());
+          setNotice(
+            t(locale, 'cashout.orderCreatedNotice', {
+              orderNo: order.order_no,
+              status: order.status,
+              amount: formatMinorAmount(order.total_net_minor, decimals, symbol, order.currency || currency),
+            }),
+          );
+          void loadVault(false);
+        }}
+      />
     </div>
   );
 }

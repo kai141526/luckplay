@@ -3,6 +3,9 @@ import {
   ApiError,
   formatMinorAmount,
   webApi,
+  type BuybackOrderDTO,
+  type PayoutAccountDTO,
+  type PayoutLegDTO,
   type PullOrderRowDTO,
   type SellbackOrderDTO,
   type SellbackOrderItemDTO,
@@ -13,6 +16,7 @@ import { t } from '../../i18n';
 import { SlabCardView } from '../../shared/renderKit';
 import { FairnessModal } from '../fairness/FairnessModal';
 import { resolveTierRank } from '../fairness/verify';
+import { filterEligibleChangeDestAccounts, formatWireAmount } from '../cashout/cashoutUtils';
 
 type OrderTab = 'buyback' | 'cashout' | 'top-up' | 'shipping' | 'pulls';
 
@@ -40,6 +44,14 @@ export function OrdersPage() {
   const [inspectHistItem, setInspectHistItem] = useState<SellbackOrderItemDTO | null>(null);
   const [verifyDrawId, setVerifyDrawId] = useState<string | null>(null);
 
+  // S4 Cashout order detail, cancel & failed-leg change-destination
+  const [cashoutDetail, setCashoutDetail] = useState<BuybackOrderDTO | null>(null);
+  const [cashoutAccounts, setCashoutAccounts] = useState<PayoutAccountDTO[]>([]);
+  const [changeDestLeg, setChangeDestLeg] = useState<PayoutLegDTO | null>(null);
+  const [changeDestAccountId, setChangeDestAccountId] = useState('');
+  const [cashoutBusy, setCashoutBusy] = useState(false);
+  const [cashoutNotice, setCashoutNotice] = useState<string | null>(null);
+
   const decimals = bootstrap?.display_decimals ?? 2;
   const symbol = bootstrap?.display_symbol ?? '';
   const currency = bootstrap?.currency ?? '';
@@ -51,11 +63,19 @@ export function OrdersPage() {
       else setLoading(true);
       setError(null);
       try {
-        const res = await webApi.listOrdersByTab(tab, append ? cursor : undefined, 20);
-        setSlotStatus(res.slot_status ?? '');
-        setNextCursor(res.next_cursor ?? '');
-        setHasMore(Boolean(res.has_more));
-        setRows((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+        if (tab === 'cashout') {
+          const res = await webApi.listCashoutOrders(append ? cursor : undefined, 20);
+          setSlotStatus('');
+          setNextCursor(res.next_cursor ?? '');
+          setHasMore(Boolean(res.has_more));
+          setRows((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+        } else {
+          const res = await webApi.listOrdersByTab(tab, append ? cursor : undefined, 20);
+          setSlotStatus(res.slot_status ?? '');
+          setNextCursor(res.next_cursor ?? '');
+          setHasMore(Boolean(res.has_more));
+          setRows((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+        }
       } catch (err) {
         setError(err instanceof ApiError ? err.message : String(err));
       } finally {
@@ -86,6 +106,57 @@ export function OrdersPage() {
       setError(err instanceof ApiError ? err.message : String(err));
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const openCashoutDetail = async (orderId: string) => {
+    setError(null);
+    setCashoutNotice(null);
+    setChangeDestLeg(null);
+    try {
+      const [detail, accRes] = await Promise.all([
+        webApi.getCashoutOrderDetail(orderId),
+        webApi.listPayoutAccounts(),
+      ]);
+      setCashoutDetail(detail);
+      setCashoutAccounts(accRes.items ?? []);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    }
+  };
+
+  const handleCancelCashout = async (orderId: string) => {
+    setCashoutBusy(true);
+    setError(null);
+    try {
+      const updated = await webApi.cancelCashoutOrder(orderId);
+      setCashoutNotice(t(locale, 'cashout.cancelledNotice', { orderNo: updated.order_no }));
+      if (cashoutDetail?.id === orderId) setCashoutDetail(updated);
+      await loadTab('cashout', false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setCashoutBusy(false);
+    }
+  };
+
+  const handleConfirmChangeDest = async () => {
+    if (!cashoutDetail || !changeDestLeg || !changeDestAccountId) return;
+    setCashoutBusy(true);
+    setError(null);
+    try {
+      await webApi.confirmLegChangeDest(cashoutDetail.id, changeDestLeg.id, {
+        new_account_id: changeDestAccountId,
+      });
+      setChangeDestLeg(null);
+      setChangeDestAccountId('');
+      setCashoutNotice(t(locale, 'cashout.changeDestConfirmedNotice'));
+      await openCashoutDetail(cashoutDetail.id);
+      await loadTab('cashout', false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setCashoutBusy(false);
     }
   };
 
@@ -129,6 +200,7 @@ export function OrdersPage() {
         ))}
       </div>
 
+      {cashoutNotice && <div className="lp-banner is-ok">{cashoutNotice}</div>}
       {error && <div className="lp-banner is-err">{error}</div>}
 
       {loading ? (
@@ -187,6 +259,63 @@ export function OrdersPage() {
                   >
                     {t(locale, 'orders.viewItemsBtn')}
                   </button>
+                </div>
+              </div>
+            ))}
+
+          {activeTab === 'cashout' &&
+            (rows as BuybackOrderDTO[]).map((o) => (
+              <div key={o.id} className="lp-order-row">
+                <div className="lp-order-main">
+                  <div className="lp-order-title">
+                    <strong className="mono">{o.order_no}</strong>
+                    <span className="lp-micro-tag">{o.approval_tier}</span>
+                    <span className={o.status === 'COMPLETED' ? 'lp-pill-ok' : 'lp-pill-muted'}>
+                      {o.status}
+                    </span>
+                    {o.leg_count > 1 && <span className="lp-micro-tag">{o.leg_count} legs</span>}
+                  </div>
+                  <div className="lp-order-sub mono">
+                    <span>
+                      {o.item_count} {t(locale, 'orders.itemsUnit')}
+                    </span>
+                    <span>·</span>
+                    <span>{new Date(o.created_at).toLocaleString()}</span>
+                    {o.legs && o.legs.length > 0 && (
+                      <>
+                        <span>·</span>
+                        <span>{o.legs.map((l) => `${l.masked_label} (${l.status})`).join(' + ')}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="lp-order-amount">
+                  <strong className="num is-accent">
+                    {formatMinorAmount(o.total_net_minor, decimals, symbol, o.currency || currency)}
+                  </strong>
+                  <span className="lp-muted num">
+                    {t(locale, 'cashout.feeLabel')} -
+                    {formatMinorAmount(o.total_fee_minor, decimals, symbol, o.currency || currency)}
+                  </span>
+                </div>
+                <div className="lp-order-actions" style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-secondary lp-btn-sm"
+                    onClick={() => void openCashoutDetail(o.id)}
+                  >
+                    {t(locale, 'cashout.detailBtn')}
+                  </button>
+                  {o.can_cancel && (
+                    <button
+                      type="button"
+                      className="lp-btn lp-btn-secondary lp-btn-sm"
+                      disabled={cashoutBusy}
+                      onClick={() => void handleCancelCashout(o.id)}
+                    >
+                      {t(locale, 'cashout.cancelOrderBtn')}
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -362,6 +491,134 @@ export function OrdersPage() {
                 size="inspector"
                 allowFlip={Boolean(inspectHistItem.item_snapshot.back_image_url)}
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* S4 Cashout Order Detail & Change-Dest Modal */}
+      {cashoutDetail && (
+        <div className="lp-modal-backdrop" onClick={() => setCashoutDetail(null)}>
+          <div className="lp-fairness-modal" style={{ maxWidth: 780 }} onClick={(e) => e.stopPropagation()}>
+            <div className="lp-modal-head">
+              <div>
+                <h3>
+                  {t(locale, 'cashout.detailTitle')} · <span className="mono">{cashoutDetail.order_no}</span>
+                </h3>
+                <span className="lp-muted mono">
+                  {cashoutDetail.status} · {cashoutDetail.approval_tier} ·{' '}
+                  {formatMinorAmount(cashoutDetail.total_net_minor, decimals, symbol, cashoutDetail.currency || currency)}
+                </span>
+              </div>
+              <button type="button" className="lp-icon-btn" onClick={() => setCashoutDetail(null)}>
+                ✕
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
+              <strong>{t(locale, 'cashout.legsBreakdownTitle', { count: String(cashoutDetail.legs?.length ?? 0) })}</strong>
+              {(cashoutDetail.legs ?? []).map((leg) => {
+                const eligibleAccs = filterEligibleChangeDestAccounts(leg, cashoutAccounts);
+                return (
+                  <div key={leg.id} className="lp-card" style={{ padding: '10px 12px', fontSize: 13 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div>
+                        <strong>
+                          Leg #{leg.leg_seq} · {leg.masked_label}
+                        </strong>{' '}
+                        <span className="lp-micro-tag">{leg.channel_code}</span>{' '}
+                        <span className={leg.status === 'COMPLETED' ? 'lp-pill-ok' : 'lp-pill-muted'}>
+                          {leg.status}
+                        </span>
+                      </div>
+                      <strong className="num">
+                        {formatWireAmount(leg.rail, leg.wire_currency, leg.wire_amount_minor, decimals, symbol)}
+                      </strong>
+                    </div>
+                    {leg.last_failure_reason && (
+                      <div className="lp-muted" style={{ color: '#f87171', marginTop: 4, fontSize: 12 }}>
+                        {leg.last_failure_reason}
+                      </div>
+                    )}
+                    {leg.status === 'FAILED_CONFIRMED' && (
+                      <div style={{ marginTop: 8 }}>
+                        {changeDestLeg?.id === leg.id ? (
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <select
+                              className="lp-select"
+                              value={changeDestAccountId}
+                              onChange={(e) => setChangeDestAccountId(e.target.value)}
+                            >
+                              <option value="">{t(locale, 'cashout.selectNewAccount')}</option>
+                              {eligibleAccs.map((a) => (
+                                <option key={a.id} value={a.id}>
+                                  [{a.rail}] {a.masked_label} ({a.channel_code})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="lp-btn lp-btn-primary lp-btn-sm"
+                              disabled={!changeDestAccountId || cashoutBusy}
+                              onClick={() => void handleConfirmChangeDest()}
+                            >
+                              {t(locale, 'cashout.confirmChangeDestBtn')}
+                            </button>
+                            <button
+                              type="button"
+                              className="lp-btn lp-btn-secondary lp-btn-sm"
+                              onClick={() => setChangeDestLeg(null)}
+                            >
+                              {t(locale, 'vault.cancelBtn')}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="lp-btn lp-btn-secondary lp-btn-sm"
+                            onClick={() => {
+                              setChangeDestLeg(leg);
+                              setChangeDestAccountId(eligibleAccs[0]?.id ?? '');
+                            }}
+                          >
+                            {t(locale, 'cashout.changeDestBtn')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              <strong style={{ marginTop: 6 }}>
+                {t(locale, 'cashout.orderItemsTitle', { count: String(cashoutDetail.items?.length ?? 0) })}
+              </strong>
+              <div style={{ display: 'grid', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
+                {(cashoutDetail.items ?? []).map((it) => (
+                  <div
+                    key={it.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '6px 10px',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 8,
+                      fontSize: 13,
+                    }}
+                  >
+                    <div>
+                      <strong>{it.sku_name}</strong>{' '}
+                      <span className="lp-muted mono" style={{ fontSize: 11 }}>
+                        {it.vault_item_no} · {it.tier_code}
+                      </span>
+                    </div>
+                    <strong className="num">
+                      {formatMinorAmount(it.cashout_gross_minor, decimals, symbol, it.currency || currency)}
+                    </strong>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>

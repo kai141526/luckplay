@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { adminFetch, hasPerm, type Operator, type Site, type SitePolicy } from '../../app/api';
+import { buildRecommendedCashoutTemplate } from '../cashout/cashoutUtils';
 
 const PURPOSES = ['TOPUP', 'FIRST_DEPOSIT', 'CASHOUT', 'SHIPPING', 'PACK_MARGIN', 'WRITEOFF'] as const;
 
@@ -510,6 +511,11 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
                 整数千分比口径（禁小数，如 <code>55</code>=5.5% 硬地板、<code>24</code>=2.4% 返利信封、<code>900</code>=90% 折现上限、<code>930</code>=93% 卖回上限）。后端强校验合理区间：通道费 0~200、返利 0~200、目标毛利 55~500（三项之和 &lt; 800）、折现/卖回 500~1000。
               </span>
             )}
+            {purpose === 'CASHOUT' && (
+              <span className="luka-field-hint">
+                纯整数配置（禁小数，所有阈值采用 <code>micro_usd</code>，1 USD = 1,000,000；渠道起提额采用站点本币最小单位 <code>minor</code>）。后端严格校验通道轨道、USDT 网络（TRC20/BEP20）与自动/双签门槛顺序。
+              </span>
+            )}
           </label>
           {canWrite && (
             <div className="luka-actions-row">
@@ -531,6 +537,21 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
                   }}
                 >
                   一键填入推荐模板
+                </button>
+              )}
+              {purpose === 'CASHOUT' && (
+                <button
+                  type="button"
+                  className="luka-btn"
+                  onClick={() => {
+                    setPolicyJSON(JSON.stringify(buildRecommendedCashoutTemplate(activeSite), null, 2));
+                    setToast({
+                      kind: 'ok',
+                      text: `已填入 ${activeSite} 站 CASHOUT 推荐模板（本地银行/PromptPay + USDT TRC20/BEP20，自动秒付 $100、2/2 双签 $1000），可按需微调后发布。`,
+                    });
+                  }}
+                >
+                  一键填入 CASHOUT 推荐模板
                 </button>
               )}
               <button

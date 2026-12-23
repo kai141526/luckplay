@@ -90,19 +90,28 @@ type PublicTopupChannel struct {
 	MaxCreditMinor int64  `json:"max_credit_minor"`
 }
 
+type PublicCashoutChannel struct {
+	ChannelCode    string `json:"channel_code"`
+	Rail           string `json:"rail"`
+	Network        string `json:"network,omitempty"`
+	MinPayoutMinor int64  `json:"min_payout_minor"`
+	MaxPayoutMinor int64  `json:"max_payout_minor"`
+}
+
 type SiteBootstrap struct {
-	SiteCode        string               `json:"site_code"`
-	SiteNameI18n    json.RawMessage      `json:"site_name_i18n"`
-	Currency        string               `json:"currency"`
-	DisplaySymbol   string               `json:"display_symbol"`
-	DisplayDecimals uint8                `json:"display_decimals"`
-	IANATimezone    string               `json:"iana_timezone"`
-	CalendarType    string               `json:"calendar_type"`
-	Languages       []string             `json:"languages"`
-	DefaultLanguage string               `json:"default_language"`
-	SettlementMode  SettlementMode       `json:"settlement_mode"`
-	PurposesOpen    map[string]bool      `json:"purposes_open"`
-	TopupChannels   []PublicTopupChannel `json:"topup_channels"`
+	SiteCode        string                 `json:"site_code"`
+	SiteNameI18n    json.RawMessage        `json:"site_name_i18n"`
+	Currency        string                 `json:"currency"`
+	DisplaySymbol   string                 `json:"display_symbol"`
+	DisplayDecimals uint8                  `json:"display_decimals"`
+	IANATimezone    string                 `json:"iana_timezone"`
+	CalendarType    string                 `json:"calendar_type"`
+	Languages       []string               `json:"languages"`
+	DefaultLanguage string                 `json:"default_language"`
+	SettlementMode  SettlementMode         `json:"settlement_mode"`
+	PurposesOpen    map[string]bool        `json:"purposes_open"`
+	TopupChannels   []PublicTopupChannel   `json:"topup_channels"`
+	CashoutChannels []PublicCashoutChannel `json:"cashout_channels"`
 }
 
 type Repository interface {

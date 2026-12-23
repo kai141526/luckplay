@@ -15,6 +15,7 @@ import (
 	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/auth"
 	"luckplay-core-server/internal/modules/cashier"
+	"luckplay-core-server/internal/modules/cashout"
 	"luckplay-core-server/internal/modules/catalog"
 	"luckplay-core-server/internal/modules/draw"
 	"luckplay-core-server/internal/modules/fxrates"
@@ -70,6 +71,7 @@ type AppDeps struct {
 	Draw       *draw.Service
 	Vault      *vault.Service
 	LobbyFeed  *lobbyfeed.Service
+	Cashout    *cashout.Service
 	Nonces     signing.NonceStore
 }
 
@@ -209,6 +211,53 @@ func (a cashierConfigAdapter) GetActiveFXRate(ctx context.Context, siteCode stri
 	}, true, nil
 }
 
+type cashoutConfigAdapter struct {
+	sites *siteconfig.Service
+	fx    *fxrates.Service
+}
+
+func (a cashoutConfigAdapter) GetActiveSite(ctx context.Context, siteCode string) (cashout.SiteContext, error) {
+	boot, err := a.sites.GetPublicBootstrap(ctx, siteCode)
+	if err != nil {
+		return cashout.SiteContext{}, cashout.ErrSiteUnavailable
+	}
+	return cashout.SiteContext{
+		SiteCode:        boot.SiteCode,
+		Currency:        boot.Currency,
+		DisplaySymbol:   boot.DisplaySymbol,
+		DisplayDecimals: boot.DisplayDecimals,
+		IANATimezone:    boot.IANATimezone,
+	}, nil
+}
+
+func (a cashoutConfigAdapter) GetActiveCashoutPolicy(ctx context.Context, siteCode string, nowUTC time.Time) (siteconfig.CashoutPolicyConfig, uint64, bool, error) {
+	pol, ok, err := a.sites.GetEffectivePolicy(ctx, siteCode, siteconfig.PurposeCashout, nowUTC)
+	if err != nil || !ok {
+		return siteconfig.CashoutPolicyConfig{}, 0, false, err
+	}
+	parsed, err := siteconfig.ParseAndValidateCashoutPolicy(pol.ConfigJSON)
+	if err != nil {
+		return siteconfig.CashoutPolicyConfig{}, 0, false, nil
+	}
+	return parsed, pol.Version, true, nil
+}
+
+func (a cashoutConfigAdapter) GetActiveFXRate(ctx context.Context, siteCode string, nowUTC time.Time) (cashout.FXSnapshot, bool, error) {
+	rate, ok, err := a.fx.GetEffectiveRate(ctx, siteCode, nowUTC)
+	if err != nil || !ok {
+		return cashout.FXSnapshot{}, false, err
+	}
+	return cashout.FXSnapshot{
+		ID:                   rate.ID,
+		Version:              rate.Version,
+		BuyRateMicro:         rate.BuyRateMicro,
+		SellRateMicro:        rate.SellRateMicro,
+		FiatPayoutFeeMinor:   rate.FiatPayoutFeeMinor,
+		USDTTRC20FeeMicroUSD: rate.USDTTRC20FeeMicroUSD,
+		USDTBEP20FeeMicroUSD: rate.USDTBEP20FeeMicroUSD,
+	}, true, nil
+}
+
 type siteLookupAdapter struct {
 	svc *siteconfig.Service
 }
@@ -247,6 +296,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var drawRepo draw.Repository
 	var vaultRepo vault.Repository
 	var lobbyRepo lobbyfeed.Repository
+	var cashoutRepo cashout.Repository
 	if dbConn != nil {
 		authRepo = adminauth.NewMySQLRepository(dbConn)
 		siteRepo = siteconfig.NewMySQLRepository(dbConn)
@@ -267,6 +317,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		drawRepo = draw.NewMySQLRepository(dbConn)
 		vaultRepo = vault.NewMySQLRepository(dbConn, vaultDispSvc)
 		lobbyRepo = lobbyfeed.NewMySQLRepository(dbConn)
+		cashoutRepo = cashout.NewMySQLRepository(dbConn, vaultDispSvc)
 	} else {
 		memAuth := adminauth.NewMemoryRepository()
 		authRepo = memAuth
@@ -377,6 +428,25 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		}
 	}
 
+	var cashoutSvc *cashout.Service
+	if cashoutRepo != nil {
+		payoutHub := cashout.NewHubS2SClient(hubURL, s2sKeyID, s2sSecret, clock)
+		cashoutSvc = cashout.NewService(
+			cashoutRepo,
+			cashoutConfigAdapter{sites: siteSvc, fx: fxSvc},
+			payoutHub,
+			adminSvc,
+			catalogSvc,
+			gen,
+			cashout.ServiceConfig{
+				PIIHMACKey:         piiKey,
+				TokenEncKey:        encKey,
+				AllowDevDualCoSign: cfg.AllowDevDualCoSign,
+				Clock:              clock,
+			},
+		)
+	}
+
 	return &AppDeps{
 		IDGen:      gen,
 		AdminAuth:  adminSvc,
@@ -391,6 +461,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		Draw:       drawSvc,
 		Vault:      vaultSvc,
 		LobbyFeed:  lobbySvc,
+		Cashout:    cashoutSvc,
 		Nonces:     nonceStore,
 	}, nil
 }
@@ -450,6 +521,9 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.LobbyFeed != nil {
 		lobbyfeed.NewHTTPHandler(deps.LobbyFeed, cfg.DefaultSite).RegisterPublicRoutes(pr)
 	}
+	if deps != nil && deps.Cashout != nil {
+		cashout.NewHTTPHandler(deps.Cashout).RegisterPublicRoutes(pr)
+	}
 	return pr.Handler()
 }
 
@@ -495,6 +569,9 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.LobbyFeed != nil {
 		lobbyfeed.NewHTTPHandler(deps.LobbyFeed, cfg.DefaultSite).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Cashout != nil {
+		cashout.NewHTTPHandler(deps.Cashout).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

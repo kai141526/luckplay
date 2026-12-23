@@ -13,9 +13,13 @@ import (
 )
 
 const (
-	StreamPayinCallbacks = "LUCKPLAY_PAYIN_CALLBACKS"
-	SubjectPayinCallback = "payin.callback.v1"
-	ProviderMockPayin    = "MOCK_PAYIN"
+	StreamPayinCallbacks  = "LUCKPLAY_PAYIN_CALLBACKS"
+	SubjectPayinCallback  = "payin.callback.v1"
+	ProviderMockPayin     = "MOCK_PAYIN"
+
+	StreamPayoutCallbacks = "LUCKPLAY_PAYOUT_CALLBACKS"
+	SubjectPayoutCallback = "payout.callback.v1"
+	ProviderMockPayout    = "MOCK_PAYOUT"
 
 	HeaderServerTimeMs = "X-Server-Time-Ms"
 )
@@ -62,15 +66,35 @@ type CallbackEvent struct {
 	FailureReason   string `json:"failure_reason,omitempty"`
 }
 
-// CallbackPublisher publishes standardized payin callbacks into the Zone 3 buffer queue.
+// PayoutCallbackEvent is the standard external payout receipt published by Zone 3 to NATS JetStream (S4.3).
+type PayoutCallbackEvent struct {
+	EventID           string `json:"event_id"`
+	ProviderCode      string `json:"provider_code"`
+	ProviderRequestNo string `json:"provider_request_no"`
+	ProviderTxID      string `json:"provider_tx_id,omitempty"`
+	SiteCode          string `json:"site_code"`
+	Rail              string `json:"rail"`
+	ChannelCode       string `json:"channel_code"`
+	WireCurrency      string `json:"wire_currency"`
+	WireAmountMinor   int64  `json:"wire_amount_minor"`
+	Status            string `json:"status"` // SUCCEEDED | FAILED_CONFIRMED | UNKNOWN
+	FailureCode       string `json:"failure_code,omitempty"`
+	FailureReason     string `json:"failure_reason,omitempty"`
+	FinalizedAtUTC    string `json:"finalized_at_utc,omitempty"`
+	PublishedAtUTC    string `json:"published_at_utc"`
+}
+
+// CallbackPublisher publishes standardized payin & payout callbacks into Zone 3 NATS JetStream.
 type CallbackPublisher interface {
 	PublishPayinCallback(ctx context.Context, ev CallbackEvent) error
+	PublishPayoutCallback(ctx context.Context, ev PayoutCallbackEvent) error
 }
 
 // MemoryPublisher records published callbacks in memory for unit tests.
 type MemoryPublisher struct {
-	mu     sync.Mutex
-	events []CallbackEvent
+	mu           sync.Mutex
+	events       []CallbackEvent
+	payoutEvents []PayoutCallbackEvent
 }
 
 func NewMemoryPublisher() *MemoryPublisher {
@@ -84,11 +108,26 @@ func (p *MemoryPublisher) PublishPayinCallback(_ context.Context, ev CallbackEve
 	return nil
 }
 
+func (p *MemoryPublisher) PublishPayoutCallback(_ context.Context, ev PayoutCallbackEvent) error {
+	p.mu.Lock()
+	p.payoutEvents = append(p.payoutEvents, ev)
+	p.mu.Unlock()
+	return nil
+}
+
 func (p *MemoryPublisher) Events() []CallbackEvent {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := make([]CallbackEvent, len(p.events))
 	copy(out, p.events)
+	return out
+}
+
+func (p *MemoryPublisher) PayoutEvents() []PayoutCallbackEvent {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]PayoutCallbackEvent, len(p.payoutEvents))
+	copy(out, p.payoutEvents)
 	return out
 }
 
@@ -118,6 +157,16 @@ func NewNATSPublisher(ctx context.Context, natsURL string) (*NATSPublisher, erro
 		nc.Close()
 		return nil, fmt.Errorf("ensure stream %s: %w", StreamPayinCallbacks, err)
 	}
+	_, err = js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:      StreamPayoutCallbacks,
+		Subjects:  []string{SubjectPayoutCallback},
+		Retention: jetstream.LimitsPolicy,
+		MaxAge:    7 * 24 * time.Hour,
+	})
+	if err != nil {
+		nc.Close()
+		return nil, fmt.Errorf("ensure stream %s: %w", StreamPayoutCallbacks, err)
+	}
 	return &NATSPublisher{nc: nc, js: js}, nil
 }
 
@@ -127,6 +176,15 @@ func (p *NATSPublisher) PublishPayinCallback(ctx context.Context, ev CallbackEve
 		return err
 	}
 	_, err = p.js.Publish(ctx, SubjectPayinCallback, raw, jetstream.WithMsgID(ev.EventID))
+	return err
+}
+
+func (p *NATSPublisher) PublishPayoutCallback(ctx context.Context, ev PayoutCallbackEvent) error {
+	raw, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	_, err = p.js.Publish(ctx, SubjectPayoutCallback, raw, jetstream.WithMsgID(ev.EventID))
 	return err
 }
 
