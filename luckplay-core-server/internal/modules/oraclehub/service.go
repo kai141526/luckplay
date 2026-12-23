@@ -21,14 +21,21 @@ var (
 	ErrHubUnset     = errors.New("oraclehub: Zone 3 oracle hub client is not configured")
 )
 
+type AlertEmitFunc func(ctx context.Context, siteCode, category, severity, refType, refID string, detail map[string]any, actor string)
+
 type Service struct {
-	db          *sql.DB
-	idGen       *idgen.Generator
-	adminAuth   *adminauth.Service
-	hub         HubClient
-	packCutover PackCutoverPort
-	natsEnabled bool
-	clock       func() time.Time
+	db           *sql.DB
+	idGen        *idgen.Generator
+	adminAuth    *adminauth.Service
+	hub          HubClient
+	packCutover  PackCutoverPort
+	alertEmitter AlertEmitFunc
+	natsEnabled  bool
+	clock        func() time.Time
+}
+
+func (s *Service) SetAlertEmitter(fn AlertEmitFunc) {
+	s.alertEmitter = fn
 }
 
 func NewService(

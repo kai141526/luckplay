@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"luckplay-core-server/internal/modules/adminauth"
+	"luckplay-core-server/internal/modules/adminnotif"
 	"luckplay-core-server/internal/modules/auth"
 	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/cashout"
@@ -66,6 +67,7 @@ type ServerConfig struct {
 	NATSURL            string
 	MediaStorageDir      string
 	PublicMediaBaseURL   string
+	AdminBaseURL         string
 	EventBusWorkers      int
 	EventBusPollInterval time.Duration
 
@@ -99,6 +101,7 @@ type AppDeps struct {
 	Profile     *profile.Service
 	OracleHub   *oraclehub.Service
 	JobOps      *jobops.Service
+	AdminNotif  *adminnotif.Service
 	Nonces      signing.NonceStore
 }
 
@@ -535,6 +538,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var profileSvc *profile.Service
 	var oracleSvc *oraclehub.Service
 	var jobOpsSvc *jobops.Service
+	var adminNotifSvc *adminnotif.Service
 	if dbConn != nil {
 		// Pass raw configured secrets (no dev fallback in non-dev) so NewCryptoBox fails closed in prod (P0-5)
 		cryptoBox, cryptoErr := shipping.NewCryptoBox(cfg.Env, cfg.SessionKeyEncKey, cfg.PIIHMACKey, cfg.BlindX25519PubHex)
@@ -575,11 +579,31 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		}
 		eventAdminSvc = eventadmin.NewService(dbConn, eventBus, adminSvc, clock)
 
+		notifHubCli := adminnotif.NewHTTPHubClient(hubURL, s2sKeyID, s2sSecret, adminnotif.DefaultHubTimeout, clock)
+		adminNotifSvc = adminnotif.NewService(dbConn, gen, adminSvc, notifHubCli, eventBus, cfg.AdminBaseURL, clock)
+		if regErr := adminNotifSvc.RegisterConsumers(eventBus); regErr != nil {
+			return nil, regErr
+		}
+
 		oracleHubCli := oraclehub.NewHTTPHubClient(hubURL, s2sKeyID, s2sSecret, oraclehub.DefaultHubTimeout, clock)
 		natsEnabled := strings.TrimSpace(cfg.NATSURL) != ""
 		oracleSvc = oraclehub.NewService(dbConn, gen, adminSvc, oracleHubCli, natsEnabled, clock)
 		if mysqlPackRepo != nil {
 			oracleSvc.SetPackCutover(mysqlPackRepo)
+		}
+		if adminNotifSvc != nil {
+			oracleSvc.SetAlertEmitter(func(ctx context.Context, siteCode, category, severity, refType, refID string, detail map[string]any, actor string) {
+				adminNotifSvc.EmitAlertBestEffort(ctx, adminnotif.EmitAlertInput{
+					SiteCode:     siteCode,
+					TemplateCode: category,
+					Category:     category,
+					Severity:     severity,
+					RefType:      refType,
+					RefID:        refID,
+					Detail:       detail,
+					Actor:        actor,
+				})
+			})
 		}
 		jobOpsSvc = jobops.NewService(dbConn, gen, adminSvc, natsEnabled, clock)
 
@@ -681,6 +705,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		Profile:     profileSvc,
 		OracleHub:   oracleSvc,
 		JobOps:      jobOpsSvc,
+		AdminNotif:  adminNotifSvc,
 		Nonces:      nonceStore,
 	}, nil
 }
@@ -839,6 +864,9 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.JobOps != nil {
 		jobops.NewHandler(deps.JobOps).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.AdminNotif != nil {
+		adminnotif.NewHandler(deps.AdminNotif).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

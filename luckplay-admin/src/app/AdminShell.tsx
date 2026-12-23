@@ -1,8 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t, type AdminLocale } from '../i18n';
 import { hasPerm, type Operator, type Site } from './api';
 import { ADMIN_NAV_GROUPS, findNavItem, type AdminViewId } from './menuConfig';
 import { serverNowMs } from './serverClock';
+import { NotificationBell } from '../modules/notifications/NotificationBell';
+import type { DeepLinkJumpBanner, NotificationSummary } from '../modules/notifications/notificationsApi';
 
 const ADMIN_LOCALES: AdminLocale[] = ['zh-Hans', 'zh-Hant', 'en'];
 
@@ -16,6 +18,8 @@ interface AdminShellProps {
   onSiteChange: (siteCode: string) => void;
   activeView: AdminViewId;
   onViewChange: (view: AdminViewId) => void;
+  notifRefreshSignal: number;
+  onJumpToAlert: (banner: DeepLinkJumpBanner) => void;
   onLogout: () => void;
   children: ReactNode;
 }
@@ -30,10 +34,15 @@ export function AdminShell({
   onSiteChange,
   activeView,
   onViewChange,
+  notifRefreshSignal,
+  onJumpToAlert,
   onLogout,
   children,
 }: AdminShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const navRef = useRef<HTMLElement | null>(null);
+  const savedNavScrollRef = useRef(0);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
     for (const g of ADMIN_NAV_GROUPS) {
@@ -49,6 +58,18 @@ export function AdminShell({
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Preserve sidebar scroll position across view switches & dynamic menu/permission refreshes;
+  // only reset the right main window scroll when switching pages.
+  useLayoutEffect(() => {
+    if (navRef.current && navRef.current.scrollTop !== savedNavScrollRef.current) {
+      navRef.current.scrollTop = savedNavScrollRef.current;
+    }
+  });
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [activeView]);
 
   const currentNav = findNavItem(activeView);
   const currentSiteObj = sites.find((s) => s.site_code === activeSite) ?? null;
@@ -79,7 +100,13 @@ export function AdminShell({
           </button>
         </div>
 
-        <nav className="luka-sb-nav">
+        <nav
+          className="luka-sb-nav"
+          ref={navRef}
+          onScroll={(e) => {
+            savedNavScrollRef.current = e.currentTarget.scrollTop;
+          }}
+        >
           {ADMIN_NAV_GROUPS.map((group) => {
             const visibleItems = group.items.filter(
               (item) => item.status === 'planned' || hasPerm(operator, perms, item.requiredPerm),
@@ -114,6 +141,11 @@ export function AdminShell({
                             {item.status === 'live' && <span className="luka-live-dot" aria-hidden="true" />}
                             <span>{item.label[locale]}</span>
                           </span>
+                          {item.id === 'ops-notifications' && unreadNotifCount > 0 && (
+                            <span className="luka-amber-badge luka-num-nowrap">
+                              {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                            </span>
+                          )}
                           {item.status === 'planned' && <span className="luka-slice-tag">{item.sliceTag}</span>}
                         </button>
                       );
@@ -194,6 +226,17 @@ export function AdminShell({
             <span className="luka-solvency-pill is-neutral luka-num-nowrap" title="Server UTC Clock">
               UTC {utcDisplay}
             </span>
+
+            <NotificationBell
+              operator={operator}
+              perms={perms}
+              activeSite={activeSite}
+              locale={locale}
+              refreshSignal={notifRefreshSignal}
+              onSummaryChange={(sum: NotificationSummary) => setUnreadNotifCount(sum.unread_count)}
+              onOpenCenter={() => onViewChange('ops-notifications')}
+              onJumpToAlert={onJumpToAlert}
+            />
 
             <div className="luka-lang-group" role="group" aria-label="Admin Language">
               {ADMIN_LOCALES.map((loc) => (

@@ -22,6 +22,7 @@ export type AdminViewId =
   | 'cms-faq'
   | 'event-center'
   | 'pnl-wide'
+  | 'ops-notifications'
   | 'ops-oracle'
   | 'ops-jobs';
 
@@ -330,6 +331,17 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
     },
     defaultOpen: true,
     items: [
+      {
+        id: 'ops-notifications',
+        label: {
+          'zh-Hans': '通知与告警中心',
+          'zh-Hant': '通知與告警中心',
+          en: 'Notifications & Alerts',
+        },
+        status: 'live',
+        sliceTag: 'S8.4',
+        requiredPerm: 'ops:notif:read',
+      },
       {
         id: 'event-center',
         label: {

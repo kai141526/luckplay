@@ -141,3 +141,6 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 | `0014` | `S6.3` | `rpt_site_stats_hourly`, `rpt_pack_stats_hourly`, `rpt_applied_events` |
 | `0015` | `S7.1` | `mkt_voucher_templates`, `mkt_user_vouchers`, `mkt_reward_grants`, `mkt_campaigns`, `mkt_weekly_login_weeks`, `mkt_weekly_login_claims`, `mkt_redeem_codes`, `mkt_redeem_code_claims`, `mkt_admin_grants` |
 | `0016` | `S7.2 + S7.3` | `mkt_referral_codes`, `mkt_referral_bindings`, `mkt_referral_monthly_quotas`, `mkt_referral_accruals`, `mkt_cms_faqs`, `bd_user_profiles` |
+| `0017` | `S8.1 + S8.3` | `br_oracle_sku_mappings`, `br_oracle_source_quotes`, `br_oracle_adjudications`, `sys_job_schedules`, `sys_job_runs` |
+| `0018` | `S8.2` | `br_oracle_observations` 历史行情倒序复合索引（`idx_br_oracle_obs_sku_obs_id`） |
+| `0019` | `S8.4` | 扩展 `sys_risk_alerts` + `sys_notification_templates`, `sys_notification_reads`, `sys_notification_channels`, `sys_notification_dispatches` |

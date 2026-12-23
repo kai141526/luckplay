@@ -143,4 +143,27 @@ func TestHubThreePortIsolationAndS2SFlow(t *testing.T) {
 	if mediaRec.Code != http.StatusOK || !strings.Contains(mediaRec.Body.String(), `"exif_stripped":true`) {
 		t.Fatalf("expected 200 OK for >1 MiB /internal/v1/media/redact on :18712, got %d body=%s", mediaRec.Code, mediaRec.Body.String())
 	}
+
+	// 8. S8.4 External notify isolation (:18711 MUST return 404; :18712 requires S2S signature)
+	pubNotifyRec := httptest.NewRecorder()
+	pub.ServeHTTP(pubNotifyRec, httptest.NewRequest(http.MethodPost, "/internal/v1/notify/dispatch", bytes.NewReader([]byte(`{}`))))
+	if pubNotifyRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for /internal/v1/notify/dispatch on public :18711, got %d", pubNotifyRec.Code)
+	}
+	unauthProbeRec := httptest.NewRecorder()
+	internal.ServeHTTP(unauthProbeRec, httptest.NewRequest(http.MethodPost, "/internal/v1/notify/channels/WHATSAPP/probe", bytes.NewReader([]byte(`{"adapter_mode":"MOCK_SANDBOX"}`))))
+	if unauthProbeRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without S2S sig on /internal/v1/notify/channels/WHATSAPP/probe, got %d", unauthProbeRec.Code)
+	}
+	probeRec := httptest.NewRecorder()
+	internal.ServeHTTP(probeRec, signReq("/internal/v1/notify/channels/WHATSAPP/probe", "n-notif-probe-1", []byte(`{"adapter_mode":"MOCK_SANDBOX"}`)))
+	if probeRec.Code != http.StatusOK || !strings.Contains(probeRec.Body.String(), `"health_status":"READY"`) {
+		t.Fatalf("expected 200 READY for signed WHATSAPP MOCK_SANDBOX probe, got %d body=%s", probeRec.Code, probeRec.Body.String())
+	}
+	dispBody := []byte(`{"channel_code":"WHATSAPP","adapter_mode":"MOCK_SANDBOX","alert_id":"9001","site_code":"TH","severity":"CRITICAL","title":"Crash Halt","body":"Pack halted","ref_id":"PACK-TH-001","deep_link_url":"https://admin.luckplay.internal/?view=ops-notifications"}`)
+	dispRec := httptest.NewRecorder()
+	internal.ServeHTTP(dispRec, signReq("/internal/v1/notify/dispatch", "n-notif-disp-1", dispBody))
+	if dispRec.Code != http.StatusOK || !strings.Contains(dispRec.Body.String(), `"status":"MOCK_SENT"`) {
+		t.Fatalf("expected 200 MOCK_SENT for signed notify dispatch, got %d body=%s", dispRec.Code, dispRec.Body.String())
+	}
 }

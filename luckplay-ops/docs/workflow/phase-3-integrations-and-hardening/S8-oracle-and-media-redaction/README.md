@@ -9,3 +9,4 @@
 1. [S8.1 五源夜间采集接入](S8.1-five-source-collectors.md)（`NORMAL`）
 2. [S8.2 策略 A 自动切版与 `libvips` 内存脱敏](S8.2-strategy-a-and-libvips.md)（`HIGH`）
 3. [S8.3 后台任务与 Worker 运维调度台](S8.3-worker-scheduler-console.md)（`NORMAL`）
+4. [S8.4 Admin 固定顶栏与统一通知告警中心（含外部推送预留）](S8.4-admin-notification-center.md)（`NORMAL`）

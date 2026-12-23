@@ -25,6 +25,8 @@ import { ReferralsPage } from '../modules/marketing/ReferralsPage';
 import { FaqsPage } from '../modules/cms/FaqsPage';
 import { ExternalOraclePage } from '../modules/ops/ExternalOraclePage';
 import { JobSchedulerPage } from '../modules/ops/JobSchedulerPage';
+import { NotificationsPage } from '../modules/notifications/NotificationsPage';
+import { parseNotificationDeepLink, type DeepLinkJumpBanner } from '../modules/notifications/notificationsApi';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -45,6 +47,9 @@ export function App() {
   const [sites, setSites] = useState<Site[]>([]);
   const [activeSite, setActiveSite] = useState('');
   const [activeView, setActiveView] = useState<AdminViewId>('sites');
+  const [jumpBanner, setJumpBanner] = useState<DeepLinkJumpBanner | null>(null);
+  const [focusAlertId, setFocusAlertId] = useState<string | undefined>(undefined);
+  const [notifRefreshSignal, setNotifRefreshSignal] = useState(0);
 
   async function loadSites() {
     try {
@@ -65,7 +70,20 @@ export function App() {
     const nextPerms = res.perms ?? [];
     setOperator(res.operator);
     setPerms(nextPerms);
-    setActiveView(pickInitialView(res.operator, nextPerms));
+    const deep = parseNotificationDeepLink(window.location.search);
+    if (deep.alertId) {
+      setFocusAlertId(deep.alertId);
+    }
+    if (deep.view) {
+      const targetMeta = findNavItem(deep.view);
+      if (targetMeta && hasPerm(res.operator, nextPerms, targetMeta.item.requiredPerm)) {
+        setActiveView(deep.view);
+      } else {
+        setActiveView(pickInitialView(res.operator, nextPerms));
+      }
+    } else {
+      setActiveView(pickInitialView(res.operator, nextPerms));
+    }
     void loadSites();
   }
 
@@ -163,6 +181,22 @@ export function App() {
         return <EventCenterPage operator={operator} perms={perms} activeSite={activeSite} />;
       case 'pnl-wide':
         return <FinancialsOverviewPage sites={sites} activeSite={activeSite} />;
+      case 'ops-notifications':
+        return (
+          <NotificationsPage
+            operator={operator}
+            perms={perms}
+            activeSite={activeSite}
+            locale={locale}
+            focusAlertId={focusAlertId}
+            onJumpToAlert={(banner) => {
+              setJumpBanner(banner);
+              setActiveView(banner.targetView);
+              setNotifRefreshSignal((n) => n + 1);
+            }}
+            onNotificationsChanged={() => setNotifRefreshSignal((n) => n + 1)}
+          />
+        );
       case 'ops-oracle':
         return <ExternalOraclePage operator={operator} perms={perms} />;
       case 'ops-jobs':
@@ -200,9 +234,48 @@ export function App() {
       activeSite={activeSite}
       onSiteChange={setActiveSite}
       activeView={activeView}
-      onViewChange={setActiveView}
+      onViewChange={(nextView) => {
+        setActiveView(nextView);
+        if (nextView !== 'ops-notifications') {
+          setFocusAlertId(undefined);
+        }
+      }}
+      notifRefreshSignal={notifRefreshSignal}
+      onJumpToAlert={(banner) => {
+        setJumpBanner(banner);
+        setActiveView(banner.targetView);
+        setNotifRefreshSignal((n) => n + 1);
+      }}
       onLogout={handleLogout}
     >
+      {jumpBanner && jumpBanner.targetView === activeView && (
+        <div className={`luka-jump-banner${jumpBanner.severity === 'CRITICAL' ? ' is-critical' : ''}`} role="status">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+            <span className={`l-badge ${jumpBanner.severity === 'CRITICAL' ? 'red' : jumpBanner.severity === 'WARN' ? 'amber' : 'blue'}`}>
+              {jumpBanner.severity === 'CRITICAL' ? '严重熔断' : jumpBanner.severity === 'WARN' ? '业务警告' : '运行提示'}
+            </span>
+            <strong>已从通知定位关联对象：</strong>
+            <code className="luka-mono" style={{ background: 'rgba(0,0,0,0.06)', padding: '1px 6px', borderRadius: 5 }}>
+              {jumpBanner.refId}
+            </code>
+            <span style={{ color: '#404040' }}>{jumpBanner.title}</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <button type="button" className="luka-btn sm" onClick={() => setActiveView('ops-notifications')}>
+              返回通知中心
+            </button>
+            <button
+              type="button"
+              className="luka-icon-btn"
+              style={{ width: 26, height: 26 }}
+              onClick={() => setJumpBanner(null)}
+              aria-label="关闭提示"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
       {renderMainView()}
     </AdminShell>
   );

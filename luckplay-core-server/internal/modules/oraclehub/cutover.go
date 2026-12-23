@@ -332,6 +332,10 @@ func (s *Service) writeRiskAlert(
 	actor string,
 	now time.Time,
 ) error {
+	if s.alertEmitter != nil {
+		s.alertEmitter(ctx, siteCode, category, severity, refType, refID, detail, actor)
+		return nil
+	}
 	aid, err := s.idGen.NextID()
 	if err != nil {
 		return err

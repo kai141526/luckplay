@@ -147,6 +147,7 @@ func main() {
 		NATSURL:             strings.TrimSpace(os.Getenv("NATS_URL")),
 		MediaStorageDir:      envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
 		PublicMediaBaseURL:   strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
+		AdminBaseURL:         envOrDefault("ADMIN_BASE_URL", "https://admin.luckplay.internal"),
 		EventBusWorkers:      envIntRange("EVENTBUS_WORKERS", 2, 1, 8),
 		EventBusPollInterval: envDurationRange("EVENTBUS_POLL_INTERVAL", 2*time.Second, 1*time.Second, 5*time.Second),
 		RedisClient:          redisClient,

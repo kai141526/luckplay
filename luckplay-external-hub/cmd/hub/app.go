@@ -11,6 +11,7 @@ import (
 	"luckplay-external-hub/internal/captcha"
 	"luckplay-external-hub/internal/logistics"
 	"luckplay-external-hub/internal/media"
+	"luckplay-external-hub/internal/notify"
 	"luckplay-external-hub/internal/oracle"
 	"luckplay-external-hub/internal/otp"
 	"luckplay-external-hub/internal/payment"
@@ -45,6 +46,7 @@ type HubDeps struct {
 	Logistics *logistics.Handler
 	Oracle    *oracle.Handler
 	Media     *media.Handler
+	Notify    *notify.Handler
 	Nonces    s2s.NonceStore
 	Clock     func() time.Time
 }
@@ -66,6 +68,7 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 		panic(err)
 	}
 	oracleSvc := oracle.NewService(cfg.DevMock, cfg.OraclePublisher, clock)
+	notifySvc := notify.NewService(nil, clock)
 	return &HubDeps{
 		Captcha:   captcha.NewHandler(captcha.NewProviderFromName(cfg.CaptchaProvider, clock), clock),
 		OTP:       otp.NewHandler(mockOTP, mockOTP, cfg.DevMock, clock),
@@ -75,6 +78,7 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 		Logistics: logistics.NewHandler(logiSvc, cfg.DevMock, clock),
 		Oracle:    oracle.NewHandler(oracleSvc, clock),
 		Media:     media.NewHandler(media.NewPureGoRedactor(), clock),
+		Notify:    notify.NewHandler(notifySvc, clock),
 		Nonces:    nonces,
 		Clock:     clock,
 	}
@@ -205,6 +209,8 @@ func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 	mux.Handle("GET /internal/v1/oracle/sources", s2sMW(http.HandlerFunc(deps.Oracle.HandleInternalListSources)))
 	mux.Handle("POST /internal/v1/oracle/fetch", s2sMW(http.HandlerFunc(deps.Oracle.HandleInternalFetch)))
 	mux.Handle("POST /internal/v1/media/redact", s2sMediaMW(http.HandlerFunc(deps.Media.HandleInternalRedact)))
+	mux.Handle("POST /internal/v1/notify/channels/{channel_code}/probe", s2sMW(http.HandlerFunc(deps.Notify.HandleInternalProbe)))
+	mux.Handle("POST /internal/v1/notify/dispatch", s2sMW(http.HandlerFunc(deps.Notify.HandleInternalDispatch)))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeHubJSON(w, deps.Clock, http.StatusNotFound, "NOT_FOUND", "internal route not found", nil)
