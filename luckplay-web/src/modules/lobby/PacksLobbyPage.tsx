@@ -18,6 +18,7 @@ import { HomeCarousel } from './HomeCarousel';
 import { HowItWorks } from './HowItWorks';
 import { LivePullRail } from './LivePullRail';
 import { TopHits24h } from './TopHits24h';
+import { FaqListBlock } from '../faq/FaqPage';
 
 export function PacksLobbyPage() {
   const { bootstrap, locale } = useApp();
@@ -245,6 +246,9 @@ export function PacksLobbyPage() {
 
           {/* S3.4 3-Column How It Works Guide */}
           <HowItWorks />
+
+          {/* S7.2 Dynamic Home FAQ (auto-hides gracefully when 0 home FAQs published) */}
+          <FaqListBlock placement="home" />
         </div>
 
         {/* S3.4 Right Live Pulls Rail */}

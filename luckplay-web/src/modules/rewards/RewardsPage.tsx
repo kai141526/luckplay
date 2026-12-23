@@ -16,6 +16,7 @@ import {
   formatBpsPercent,
   resolveWeeklyDayLabel,
 } from './rewardsUtils';
+import { InviteSection } from '../invite/InviteSection';
 
 export function RewardsPage() {
   const {
@@ -354,6 +355,9 @@ export function RewardsPage() {
           </>
         )}
       </section>
+
+      {/* Single-Tier Friend Invite & Monthly Rebate Claim (S7.2) */}
+      <InviteSection />
 
       {/* Redeem Code + My Vouchers */}
       <div className="lp-grid-2" style={{ gap: 20, alignItems: 'start' }}>

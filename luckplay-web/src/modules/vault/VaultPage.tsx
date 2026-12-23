@@ -22,6 +22,7 @@ import { PayoutAccountsModal } from '../cashout/PayoutAccountsModal';
 import { isCashoutEnabledForSite } from '../cashout/cashoutUtils';
 import { AddressBookModal } from '../addresses/AddressBookModal';
 import { ShippingCheckoutModal } from '../shipping/ShippingCheckoutModal';
+import { FaqListBlock } from '../faq/FaqPage';
 import {
   computeShippingSelectionSummary,
   isVaultItemShippable,
@@ -702,6 +703,11 @@ export function VaultPage() {
           </div>
         </div>
       )}
+
+      {/* S7.2 Vault FAQ (auto-hides gracefully when 0 vault FAQs published) */}
+      <div style={{ marginTop: 20 }}>
+        <FaqListBlock placement="vault" />
+      </div>
 
       {/* Sellback Confirmation Modal */}
       {confirmTarget && (

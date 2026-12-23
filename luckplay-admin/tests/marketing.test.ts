@@ -16,9 +16,12 @@ test('S7.1 splits Admin sidebar into independent Marketing Center and Content CM
   assert.ok(cmsGroup, 'cms group must exist');
   assert.deepEqual(
     mktGroup.items.filter((i) => i.status === 'live').map((i) => i.id),
-    ['mkt-overview', 'mkt-campaigns', 'mkt-vouchers', 'mkt-redeem'],
+    ['mkt-overview', 'mkt-campaigns', 'mkt-vouchers', 'mkt-redeem', 'growth-c2c'],
   );
-  assert.ok(cmsGroup.items.some((i) => i.id === 'cms-banners'));
+  assert.deepEqual(
+    cmsGroup.items.filter((i) => i.status === 'live').map((i) => i.id),
+    ['cms-banners', 'cms-faq'],
+  );
 });
 
 test('S7.1 validates simplified 3-param top-up bonus rule and weekly subsidy warning', () => {
@@ -55,5 +58,5 @@ test('S7.1 Marketing Guide copy contains zero DB table names or unimplemented fu
   assert.equal(fullText.includes('br_treasury'), false, 'must not expose DB table names');
   assert.equal(fullText.includes('mkt_'), false, 'must not expose mkt_ table names');
   assert.equal(fullText.includes('未来可扩展'), false, 'must not list future unimplemented teasers');
-  assert.equal(MARKETING_GUIDE_ITEMS.length, 5);
+  assert.equal(MARKETING_GUIDE_ITEMS.length, 6);
 });

@@ -21,6 +21,8 @@ import { MarketingOverviewPage } from '../modules/marketing/MarketingOverviewPag
 import { CampaignsWeeklyPage } from '../modules/marketing/CampaignsWeeklyPage';
 import { VouchersGrantsPage } from '../modules/marketing/VouchersGrantsPage';
 import { RedeemCodesPage } from '../modules/marketing/RedeemCodesPage';
+import { ReferralsPage } from '../modules/marketing/ReferralsPage';
+import { FaqsPage } from '../modules/cms/FaqsPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -133,8 +135,12 @@ export function App() {
         return <VouchersGrantsPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'mkt-redeem':
         return <RedeemCodesPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'growth-c2c':
+        return <ReferralsPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cms-banners':
         return <BannersPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'cms-faq':
+        return <FaqsPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cashout-review':
         return <CashoutReviewPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'shipping-zones':

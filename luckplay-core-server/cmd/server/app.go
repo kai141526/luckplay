@@ -17,6 +17,7 @@ import (
 	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/cashout"
 	"luckplay-core-server/internal/modules/catalog"
+	"luckplay-core-server/internal/modules/cms"
 	"luckplay-core-server/internal/modules/draw"
 	"luckplay-core-server/internal/modules/eventadmin"
 	"luckplay-core-server/internal/modules/fulfillment"
@@ -24,6 +25,8 @@ import (
 	"luckplay-core-server/internal/modules/lobbyfeed"
 	"luckplay-core-server/internal/modules/marketing"
 	"luckplay-core-server/internal/modules/packstudio"
+	"luckplay-core-server/internal/modules/profile"
+	"luckplay-core-server/internal/modules/referral"
 	"luckplay-core-server/internal/modules/reporting"
 	"luckplay-core-server/internal/modules/shipping"
 	"luckplay-core-server/internal/modules/siteconfig"
@@ -88,6 +91,9 @@ type AppDeps struct {
 	EventAdmin  *eventadmin.Service
 	Reporting   *reporting.Service
 	Marketing   *marketing.Service
+	Referral    *referral.Service
+	CMS         *cms.Service
+	Profile     *profile.Service
 	Nonces      signing.NonceStore
 }
 
@@ -514,6 +520,9 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var eventAdminSvc *eventadmin.Service
 	var reportingSvc *reporting.Service
 	var marketingSvc *marketing.Service
+	var referralSvc *referral.Service
+	var cmsSvc *cms.Service
+	var profileSvc *profile.Service
 	if dbConn != nil {
 		// Pass raw configured secrets (no dev fallback in non-dev) so NewCryptoBox fails closed in prod (P0-5)
 		cryptoBox, cryptoErr := shipping.NewCryptoBox(cfg.Env, cfg.SessionKeyEncKey, cfg.PIIHMACKey, cfg.BlindX25519PubHex)
@@ -535,6 +544,9 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		cashierSvc.SetBenefitPort(marketingSvc)
 		shippingSvc.SetBenefitPort(marketingSvc)
 		fulfillmentSvc.SetBenefitPort(marketingSvc)
+		referralSvc = referral.NewService(dbConn, gen, siteRepo, fxSvc, adminSvc, marketingSvc, clock)
+		cmsSvc = cms.NewService(dbConn, gen, siteRepo, adminSvc, clock)
+		profileSvc = profile.NewService(dbConn, gen, adminSvc, hubClient, otpStore, objStore, cfg.PublicMediaBaseURL, []byte(piiKey), clock)
 
 		busCfg := eventbus.DefaultConfig()
 		if cfg.EventBusWorkers > 0 {
@@ -580,6 +592,9 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		EventAdmin:  eventAdminSvc,
 		Reporting:   reportingSvc,
 		Marketing:   marketingSvc,
+		Referral:    referralSvc,
+		CMS:         cmsSvc,
+		Profile:     profileSvc,
 		Nonces:      nonceStore,
 	}, nil
 }
@@ -651,6 +666,15 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.Marketing != nil {
 		marketing.NewHandler(deps.Marketing).RegisterPublicRoutes(pr)
 	}
+	if deps != nil && deps.Referral != nil {
+		referral.NewHandler(deps.Referral).RegisterPublicRoutes(pr)
+	}
+	if deps != nil && deps.CMS != nil {
+		cms.NewHandler(deps.CMS).RegisterPublicRoutes(pr)
+	}
+	if deps != nil && deps.Profile != nil {
+		profile.NewHandler(deps.Profile).RegisterPublicRoutes(pr)
+	}
 	return pr.Handler()
 }
 
@@ -714,6 +738,15 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.Marketing != nil {
 		marketing.NewHandler(deps.Marketing).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Referral != nil {
+		referral.NewHandler(deps.Referral).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.CMS != nil {
+		cms.NewHandler(deps.CMS).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Profile != nil {
+		profile.NewHandler(deps.Profile).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

@@ -14,10 +14,11 @@ import (
 	"luckplay-core-server/internal/platform/idgen"
 )
 
-// Compile-time assertions that *Service implements both anti-corruption ports.
+// Compile-time assertions that *Service implements all anti-corruption ports.
 var (
 	_ mktport.TopupBenefitPort    = (*Service)(nil)
 	_ mktport.ShippingBenefitPort = (*Service)(nil)
+	_ mktport.CreditDispenserPort = (*Service)(nil)
 )
 
 // ==================== TopupBenefitPort Implementation (for cashier) ====================
@@ -800,4 +801,42 @@ func (s *Service) HandleShortageVoucherTx(ctx context.Context, tx *sql.Tx, siteC
 	}
 	newID := vRes.VoucherID
 	return "REISSUE_7D", &newID, nil
+}
+
+// ==================== CreditDispenserPort Implementation (for S7.2 referral) ====================
+
+func (s *Service) LockOrInitWalletTx(ctx context.Context, tx *sql.Tx, siteCode, currency string, userID idgen.ID, actor string, nowUTC time.Time) error {
+	return s.lockOrInitWalletTx(ctx, tx, siteCode, currency, userID, actor, nowUTC)
+}
+
+func (s *Service) DispenseMarketingCreditTx(ctx context.Context, tx *sql.Tx, in mktport.DispenseCreditInput) (mktport.DispenseCreditOutput, error) {
+	res, err := s.dispenseCreditTx(ctx, tx, dispenseCreditParams{
+		SiteCode:              in.SiteCode,
+		Currency:              in.Currency,
+		UserID:                in.UserID,
+		FirstDepositCompleted: in.FirstDepositCompleted,
+		CampaignDomain:        in.CampaignDomain,
+		CampaignID:            in.CampaignID,
+		TriggerRefType:        in.TriggerRefType,
+		TriggerRefID:          in.TriggerRefID,
+		WalletEntryType:       in.WalletEntryType,
+		AmountMinor:           in.AmountMinor,
+		AmountMicroUSD:        in.AmountMicroUSD,
+		FXRateSnapshotID:      in.FXRateSnapshotID,
+		EscrowPoolCode:        in.EscrowPoolCode,
+		DetailLabel:           in.DetailLabel,
+		IdempotencyKey:        in.IdempotencyKey,
+		Actor:                 in.Actor,
+		NowUTC:                in.NowUTC,
+	})
+	if err != nil {
+		return mktport.DispenseCreditOutput{}, err
+	}
+	return mktport.DispenseCreditOutput{
+		CreditBucket:        res.CreditBucket,
+		WalletEntryID:       res.WalletEntryID,
+		EscrowReservationID: res.EscrowReservationID,
+		GrantID:             res.GrantID,
+		GrantNo:             res.GrantNo,
+	}, nil
 }

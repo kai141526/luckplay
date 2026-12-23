@@ -71,6 +71,9 @@ export function ShellLayout() {
             <NavLink to="/cashier" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
               {t(locale, 'nav.cashier')}
             </NavLink>
+            <NavLink to="/faq" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
+              {t(locale, 'nav.faq')}
+            </NavLink>
           </nav>
 
           <div className="lp-actions">
@@ -112,9 +115,14 @@ export function ShellLayout() {
                     + {t(locale, 'wallet.topUp')}
                   </button>
                 </div>
-                <span className="lp-pill mono" title={t(locale, 'auth.sessionActive')}>
+                <button
+                  type="button"
+                  className="lp-pill mono"
+                  title={t(locale, 'nav.profile')}
+                  onClick={() => navigate('/profile')}
+                >
                   {user.public_uid}
-                </span>
+                </button>
                 <button type="button" className="lp-pill" onClick={() => void logout(false)}>
                   {t(locale, 'auth.logout')}
                 </button>

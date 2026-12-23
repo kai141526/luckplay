@@ -87,3 +87,40 @@ type ShippingBenefitPort interface {
 	ReleaseLockedShippingVoucherTx(ctx context.Context, tx *sql.Tx, parcelID idgen.ID, actor string, nowUTC time.Time) error
 	HandleShortageVoucherTx(ctx context.Context, tx *sql.Tx, siteCode string, userID, voucherID, parcelID, payableID idgen.ID, actor string, nowUTC time.Time) (actualAction string, reissuedVoucherID *idgen.ID, err error)
 }
+
+// ==================== Unified Marketing Credit Dispenser Port (consumed by S7.2 referral) ====================
+
+type DispenseCreditInput struct {
+	SiteCode              string
+	Currency              string
+	UserID                idgen.ID
+	FirstDepositCompleted bool
+	CampaignDomain        string // e.g. "REFERRAL"
+	CampaignID            string
+	TriggerRefType        string
+	TriggerRefID          string
+	WalletEntryType       string
+	AmountMinor           int64
+	AmountMicroUSD        int64
+	FXRateSnapshotID      *idgen.ID
+	EscrowPoolCode        string
+	DetailLabel           string
+	IdempotencyKey        string
+	Actor                 string
+	NowUTC                time.Time
+}
+
+type DispenseCreditOutput struct {
+	CreditBucket        string
+	WalletEntryID       idgen.ID
+	EscrowReservationID idgen.ID
+	GrantID             idgen.ID
+	GrantNo             string
+}
+
+// CreditDispenserPort lets growth sub-modules (like S7.2 C2C referral) reuse S7.1's exact
+// Treasury Escrow, three-bucket FREE/FREE_LOCKED wallet credit, unified mkt_reward_grants ledger, and outbox.
+type CreditDispenserPort interface {
+	LockOrInitWalletTx(ctx context.Context, tx *sql.Tx, siteCode, currency string, userID idgen.ID, actor string, nowUTC time.Time) error
+	DispenseMarketingCreditTx(ctx context.Context, tx *sql.Tx, in DispenseCreditInput) (DispenseCreditOutput, error)
+}

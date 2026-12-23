@@ -408,10 +408,11 @@ async function computeWriteSignature(
   path: string,
   tsMs: string,
   nonce: string,
-  rawBody: string,
+  rawBody: string | Uint8Array,
 ): Promise<string> {
   const enc = new TextEncoder();
-  const bodyHashBuf = await crypto.subtle.digest('SHA-256', enc.encode(rawBody));
+  const bodyBytes = typeof rawBody === 'string' ? enc.encode(rawBody) : rawBody;
+  const bodyHashBuf = await crypto.subtle.digest('SHA-256', bodyBytes as BufferSource);
   const bodyHex = bytesToHex(bodyHashBuf);
   const canonical = `${method.toUpperCase()}\n${path}\n${tsMs}\n${nonce}\n${bodyHex}`;
 
@@ -1054,6 +1055,106 @@ export const webApi = {
     );
   },
 
+  // S7.2 C2C Referral & 4-Language FAQ
+  getPublicReferralOffer: (siteCode?: string) => {
+    const qs = siteCode ? `?site_code=${encodeURIComponent(siteCode)}` : '';
+    return apiRequest<PublicReferralOfferDTO>(`/api/v1/public/referral/offer${qs}`);
+  },
+
+  getReferralSummary: () =>
+    apiRequest<{ summary: ReferralSummaryDTO; friends: ReferralFriendDTO[] }>('/api/v1/referral/summary'),
+
+  bindReferralCode: (referralCode: string) =>
+    apiRequest<{ bound: boolean; inviter_uid: string }>('/api/v1/referral/bind', {
+      method: 'POST',
+      signed: true,
+      body: { referral_code: referralCode },
+    }),
+
+  claimReferralRebates: () =>
+    apiRequest<ReferralClaimResultDTO>('/api/v1/referral/claim', {
+      method: 'POST',
+      signed: true,
+      body: {},
+    }),
+
+  listPublicFAQs: (placement: 'all' | 'home' | 'vault' = 'all', locale?: string) => {
+    const qs = new URLSearchParams({ placement });
+    if (locale) qs.set('locale', locale);
+    return apiRequest<{ site_code: string; items: PublicFAQDTO[] }>(`/api/v1/public/cms/faqs?${qs.toString()}`);
+  },
+
+  // S7.3 Profile, 20 Pixel Avatars & Two-Step Email Change
+  getProfile: () => apiRequest<PlayerProfileDTO>('/api/v1/account/profile'),
+
+  updateProfile: (payload: { nickname?: string; avatar_kind?: 'PRESET' | 'UPLOAD'; avatar_preset_id?: string; avatar_media_key?: string }) =>
+    apiRequest<PlayerProfileDTO>('/api/v1/account/profile', {
+      method: 'PUT',
+      signed: true,
+      body: payload,
+    }),
+
+  uploadProfileAvatar: async (file: File): Promise<PlayerProfileDTO> => {
+    const signKey = getSessionSignKey();
+    if (!signKey) {
+      throw new ApiError(401, 'SIGN_KEY_MISSING', 'session signing key missing');
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const path = '/api/v1/account/profile/avatar';
+    const tsMs = String(serverNowMs());
+    const nonce = generateNonce();
+    const deviceId = getOrCreateDeviceId();
+    const sig = await computeWriteSignature(signKey, 'POST', path, tsMs, nonce, bytes);
+    const res = await fetch(path, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'X-Site-Country': getActiveSiteHeader(),
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-Timestamp-Ms': tsMs,
+        'X-Nonce': nonce,
+        'X-Device-Id': deviceId,
+        'X-Signature': sig,
+      },
+      body: bytes,
+    });
+    syncServerTimeFromResponse(res);
+    let env: ApiEnvelope<PlayerProfileDTO> | null = null;
+    try {
+      env = (await res.json()) as ApiEnvelope<PlayerProfileDTO>;
+    } catch {
+      env = null;
+    }
+    if (env?.server_time_ms) {
+      syncServerTime(env.server_time_ms);
+    }
+    if (!res.ok || !env || env.code !== 'OK') {
+      throw new ApiError(res.status, env?.code ?? 'HTTP_ERROR', env?.message ?? res.statusText);
+    }
+    return env.data;
+  },
+
+  startEmailChange: (currentEmail: string, locale?: string) =>
+    apiRequest<{ sent: boolean; expires_in_sec: number }>('/api/v1/account/change-email/start', {
+      method: 'POST',
+      signed: true,
+      body: { current_email: currentEmail, ...(locale ? { locale } : {}) },
+    }),
+
+  verifyOldEmailChange: (payload: { current_email: string; old_code: string; new_email: string; locale?: string }) =>
+    apiRequest<{ change_token: string; expires_in_sec: number }>('/api/v1/account/change-email/verify-old', {
+      method: 'POST',
+      signed: true,
+      body: payload,
+    }),
+
+  verifyNewEmailChange: (payload: { change_token: string; new_email: string; new_code: string }) =>
+    apiRequest<{ changed: boolean }>('/api/v1/account/change-email/verify-new', {
+      method: 'POST',
+      signed: true,
+      body: payload,
+    }),
+
   listShippingParcels: (cursor?: string, limit = 20) => {
     const qs = new URLSearchParams({ limit: String(limit) });
     if (cursor) qs.set('cursor', cursor);
@@ -1517,4 +1618,82 @@ export interface RedeemCodeClaimDTO {
   reward_minor: number;
   credit_bucket: string;
   claimed_at: string;
+}
+
+export interface PublicReferralOfferDTO {
+  site_code: string;
+  currency: string;
+  display_symbol: string;
+  display_decimals: number;
+  enabled: boolean;
+  rebate_bps: number;
+  monthly_friend_cap: number;
+  monthly_rebate_cap_minor: number;
+}
+
+export interface ReferralFriendDTO {
+  binding_id: string;
+  friend_public_uid: string;
+  display_name: string;
+  bound_at: string;
+  month_paid_topup_minor: number;
+  month_paid_draw_minor: number;
+  month_qualifying_base_minor: number;
+  month_accrued_base_minor: number;
+  month_claimed_rebate_minor: number;
+  month_claimable_rebate_minor: number;
+}
+
+export interface ReferralSummaryDTO {
+  site_code: string;
+  currency: string;
+  display_symbol: string;
+  display_decimals: number;
+  program_enabled: boolean;
+  rebate_bps: number;
+  my_referral_code: string;
+  bound_inviter_uid?: string;
+  can_bind_now: boolean;
+  bind_window_expires_at: string;
+  month_key: string;
+  total_friends_count: number;
+  month_qualified_friends: number;
+  monthly_friend_cap: number;
+  month_claimed_rebate_minor: number;
+  monthly_rebate_cap_minor: number;
+  month_claimable_minor: number;
+}
+
+export interface ReferralClaimResultDTO {
+  month_key: string;
+  currency: string;
+  claimed_minor: number;
+  claimed_friends_count: number;
+  credit_bucket: string;
+}
+
+export interface PublicFAQDTO {
+  id: string;
+  category: string;
+  question: string;
+  answer: string;
+  show_on_home: boolean;
+  show_in_vault: boolean;
+  sort_order: number;
+}
+
+export interface PlayerProfileDTO {
+  user_id: string;
+  public_uid: string;
+  site_code: string;
+  nickname: string;
+  display_name: string;
+  nickname_hidden: boolean;
+  nickname_hidden_reason?: string;
+  avatar_kind: 'PRESET' | 'UPLOAD';
+  avatar_preset_id: string;
+  avatar_media_key?: string;
+  avatar_media_url?: string;
+  has_inflight_cashout: boolean;
+  version: number;
 }
