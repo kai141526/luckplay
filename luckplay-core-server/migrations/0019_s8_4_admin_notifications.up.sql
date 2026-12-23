@@ -141,7 +141,7 @@ INSERT INTO sys_notification_templates (
      JSON_OBJECT(
          'zh-Hans', 'SKU {{sku_code}}（{{ref_id}}）涨幅 {{surge_pct}} 触发暴涨对称防护（供货模式：{{supply_mode}}），已冻结旧核价并拦截先挂风险，请前往行情台核查凭证。',
          'zh-Hant', 'SKU {{sku_code}}（{{ref_id}}）漲幅 {{surge_pct}} 觸發暴漲對稱防護（供貨模式：{{supply_mode}}），已凍結舊核價並攔截先掛風險，請前往行情台核查憑證。',
-         'en', 'SKU {{sku_code}} ({{ref_id}}) surged {{surge_pct}} ({{supply_mode}}). Previous FMV frozen; review oracle evidence.'
+         'en', 'SKU {{sku_code}} ({{ref_id}}) surged {{surge_pct}} ({{supply_mode}}). Previous FMV frozen, please review oracle evidence.'
      ),
      300, JSON_ARRAY('SUPER_ADMIN', 'SITE_OPS', 'RISK_APPROVER'), JSON_ARRAY(),
      JSON_ARRAY('WHATSAPP'), 0, 1, 'sys:migration_0019', 'sys:migration_0019'),
@@ -246,7 +246,7 @@ INSERT INTO sys_notification_templates (
      JSON_OBJECT(
          'zh-Hans', '包裹 {{parcel_no}} 中先挂卡 {{sku_name}} 缺货，已自动生成应付赔付单 {{comp_amount}}（关联 {{ref_id}}），请同步跟进剩余卡牌发运与出款审核。',
          'zh-Hant', '包裹 {{parcel_no}} 中先掛卡 {{sku_name}} 缺貨，已自動生成應付賠付單 {{comp_amount}}（關聯 {{ref_id}}），請同步跟進剩餘卡牌發運與出款審核。',
-         'en', 'Pre-order SKU {{sku_name}} in parcel {{parcel_no}} is short; compensation {{comp_amount}} (ref {{ref_id}}) has been queued.'
+         'en', 'Pre-order SKU {{sku_name}} in parcel {{parcel_no}} is short, compensation {{comp_amount}} (ref {{ref_id}}) has been queued.'
      ),
      600, JSON_ARRAY('SUPER_ADMIN', 'WAREHOUSE_OPS', 'FINANCE_VIEWER'), JSON_ARRAY(),
      JSON_ARRAY(), 0, 1, 'sys:migration_0019', 'sys:migration_0019');
