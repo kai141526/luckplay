@@ -21,10 +21,14 @@ const (
 	DefaultPackRebatePermille   = 24  // 2.4%
 	DefaultPackCashoutPermille  = 900 // 90.0%
 	DefaultPackSellbackPermille = 930 // 93.0%
+
+	DefaultShipDeadlineDays = 7  // D-012/D-021 default 7-day shipping request window
+	MinShipDeadlineDays     = 1  // min 1 day
+	MaxShipDeadlineDays     = 30 // max 30 days sanity ceiling
 )
 
-// PackMarginPolicyConfig holds exact integer permille (1/1000) margin parameters for a site.
-// Zero floats (T0-2): 55 = 5.5%, 24 = 2.4%, 900 = 90.0%, 930 = 93.0%.
+// PackMarginPolicyConfig holds exact integer permille (1/1000) margin parameters and vault shipping window for a site.
+// Zero floats (T0-2): 55 = 5.5%, 24 = 2.4%, 900 = 90.0%, 930 = 93.0%, ship_deadline_days = 7.
 type PackMarginPolicyConfig struct {
 	MaxDepositFeePermille   int64 `json:"max_deposit_fee_permille"`
 	MaxDepositFeeFixedMinor int64 `json:"max_deposit_fee_fixed_minor"`
@@ -33,6 +37,7 @@ type PackMarginPolicyConfig struct {
 	MinTargetMarginPermille int64 `json:"min_target_margin_permille"`
 	CashoutRatePermille     int64 `json:"cashout_rate_permille"`
 	SellbackRatePermille    int64 `json:"sellback_rate_permille"`
+	ShipDeadlineDays        int64 `json:"ship_deadline_days"`
 }
 
 // ParseAndValidatePackMarginPolicy parses and strictly validates a PACK_MARGIN site policy JSON.
@@ -55,6 +60,7 @@ func ParseAndValidatePackMarginPolicy(raw json.RawMessage) (PackMarginPolicyConf
 		"min_target_margin_permille":  true,
 		"cashout_rate_permille":       true,
 		"sellback_rate_permille":      true,
+		"ship_deadline_days":          true,
 	}
 	for k := range obj {
 		if !allowedKeys[k] {
@@ -137,6 +143,14 @@ func ParseAndValidatePackMarginPolicy(raw json.RawMessage) (PackMarginPolicyConf
 		return PackMarginPolicyConfig{}, fmt.Errorf("%w: sellback_rate_permille must be within %d..%d (50%%..100%%), got %d", ErrInvalidSiteInput, PackMarginMinExitPermille, PackMarginMaxExitPermille, sellback)
 	}
 
+	shipDays, _, err := parseIntField("ship_deadline_days", false, DefaultShipDeadlineDays)
+	if err != nil {
+		return PackMarginPolicyConfig{}, err
+	}
+	if shipDays < MinShipDeadlineDays || shipDays > MaxShipDeadlineDays {
+		return PackMarginPolicyConfig{}, fmt.Errorf("%w: ship_deadline_days must be within %d..%d days, got %d", ErrInvalidSiteInput, MinShipDeadlineDays, MaxShipDeadlineDays, shipDays)
+	}
+
 	return PackMarginPolicyConfig{
 		MaxDepositFeePermille:   maxFee,
 		MaxDepositFeeFixedMinor: fixedFee,
@@ -145,5 +159,6 @@ func ParseAndValidatePackMarginPolicy(raw json.RawMessage) (PackMarginPolicyConf
 		MinTargetMarginPermille: minMargin,
 		CashoutRatePermille:     cashout,
 		SellbackRatePermille:    sellback,
+		ShipDeadlineDays:        shipDays,
 	}, nil
 }

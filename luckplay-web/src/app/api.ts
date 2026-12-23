@@ -99,6 +99,225 @@ export interface PaymentAttempt {
   created_at: string;
 }
 
+export interface TierSummary {
+  tier_code: string;
+  label: string;
+  color?: string;
+  sort_order: number;
+  weight: number;
+  item_count: number;
+}
+
+export interface PublicPackSummary {
+  id: string;
+  pack_code: string;
+  ip_code: string;
+  pack_mode: 'VENDING' | 'ORIPA';
+  display_name: string;
+  display_name_i18n: Record<string, string>;
+  tag_label: string;
+  unbox_container_type: 'FOIL_POUCH' | 'MYSTERY_BOX' | 'TREASURE_CRATE' | 'ENVELOPE';
+  template_code: string;
+  cover_image_url: string;
+  cover_config_json: {
+    showTitleOnCover?: boolean;
+    lightInk?: boolean;
+    layers?: Array<{
+      skuId?: string;
+      img: string;
+      x: number;
+      y: number;
+      scale?: number;
+      rot?: number;
+      z?: number;
+    }>;
+  };
+  site_code: string;
+  currency: string;
+  local_price_minor: number;
+  sort_order: number;
+  active_version_no: number;
+  pool_hash: string;
+  tiers: TierSummary[];
+  published_at?: string;
+}
+
+export interface PublicSKU {
+  id: string;
+  public_id: string;
+  sku_code: string;
+  ip_code: string;
+  sku_type: 'RAW_CARD' | 'GRADED_CARD' | 'STANDARD_CARD' | 'SEALED_PACK' | 'SEALED_BOX' | 'SEALED_CASE';
+  delivery_mode: 'FIXED' | 'RANDOM';
+  print_lang: string;
+  display_name: string;
+  display_name_i18n: Record<string, string>;
+  front_image_url: string;
+  back_image_url: string;
+  card_render_mode: 'AUTO_SLAB' | 'DIRECT_PHOTO';
+  set_code?: string;
+  card_no?: string;
+  grade_entity?: string;
+  grade_score?: number;
+  grade_label?: string;
+  attributes_json?: Record<string, unknown>;
+}
+
+export interface PublicPoolItem {
+  tier_code: string;
+  weight: number;
+  ticket_start: number;
+  ticket_end: number;
+  fmv_minor: number;
+  fmv_currency: string;
+  sku: PublicSKU;
+}
+
+export interface PublicPackDetail {
+  pack: PublicPackSummary;
+  total_weight: number;
+  items: PublicPoolItem[];
+}
+
+export interface VaultItemSnapshot {
+  delivery_mode: 'FIXED' | 'RANDOM';
+  card_render_mode: 'AUTO_SLAB' | 'DIRECT_PHOTO';
+  front_image_url: string;
+  back_image_url: string;
+  shipping_billing_mode: 'SLOT_BOX' | 'PER_PIECE';
+  slot_units: number;
+  print_lang?: string;
+  set_code?: string;
+  card_no?: string;
+  grade_entity?: string;
+  grade_score?: number;
+  grade_label?: string;
+  attributes?: Record<string, unknown>;
+}
+
+export interface VaultItemDTO {
+  id: string;
+  item_no: string;
+  site_code: string;
+  sku_id: string;
+  sku_code: string;
+  sku_name: string;
+  ip_code: string;
+  sku_type: PublicSKU['sku_type'];
+  source_draw_id: string;
+  source_pool_version_id: string;
+  tier_code: string;
+  ticket_no: number;
+  draw_nonce: number;
+  supply_source: 'IN_VAULT' | 'PREORDER_QUOTA';
+  status: string;
+  origin_lineage: 'PAID' | 'FREE_POST_TOPUP' | 'FREE_LOCKED';
+  release_unlocked: boolean;
+  ship_deadline_at: string;
+  ship_expired: boolean;
+  currency: string;
+  frozen_fmv_minor: number;
+  compiled_max_cash_minor: number;
+  compiled_max_credit_minor: number;
+  snapshot: VaultItemSnapshot;
+  created_at: string;
+}
+
+export interface DrawOrderDTO {
+  id: string;
+  order_no: string;
+  site_code: string;
+  pack_id: string;
+  pack_code: string;
+  pack_display_name: string;
+  pool_version_id: string;
+  pool_version_no: number;
+  pool_hash: string;
+  fairness_seed_id: string;
+  quantity: number;
+  currency: string;
+  unit_price_minor: number;
+  total_price_minor: number;
+  server_seed_hash: string;
+  client_seed: string;
+  nonce_start: number;
+  algo_id: string;
+  created_at: string;
+}
+
+export interface DrawReceipt {
+  order: DrawOrderDTO;
+  items: VaultItemDTO[];
+  wallet_playable_balance_minor: number;
+  currency: string;
+  display_symbol: string;
+  display_decimals: number;
+  replayed: boolean;
+}
+
+export interface SeedSummaryDTO {
+  id: string;
+  server_seed_hash: string;
+  server_seed_plain?: string;
+  client_seed: string;
+  next_nonce: number;
+  status: 'ACTIVE' | 'REVEALED';
+  revealed_at?: string;
+  created_at: string;
+}
+
+export interface SeedsResponse {
+  algo_id: string;
+  active: SeedSummaryDTO;
+  history: SeedSummaryDTO[];
+}
+
+export interface RotateSeedResponse {
+  algo_id: string;
+  revealed: SeedSummaryDTO;
+  active: SeedSummaryDTO;
+}
+
+export interface DrawFairnessDTO {
+  draw_id: string;
+  order_no: string;
+  pack_id: string;
+  pack_code: string;
+  pack_display_name: string;
+  algo_id: string;
+  fairness_seed_id: string;
+  seed_status: 'ACTIVE' | 'REVEALED';
+  server_seed_hash: string;
+  server_seed_plain?: string;
+  client_seed: string;
+  nonce_start: number;
+  quantity: number;
+  pool_version_id: string;
+  pool_version_no: number;
+  pool_hash: string;
+  total_weight: number;
+  pool_items: Array<{
+    sku_id: string;
+    sku_code: string;
+    sku_name: string;
+    tier_code: string;
+    weight: number;
+    ticket_start: number;
+    ticket_end: number;
+  }>;
+  hits: Array<{
+    vault_item_id: string;
+    item_no: string;
+    draw_nonce: number;
+    ticket_no: number;
+    tier_code: string;
+    sku_id: string;
+    sku_code: string;
+    sku_name: string;
+  }>;
+  created_at: string;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -302,6 +521,198 @@ export function parseMajorToMinor(input: string, decimals: number): number | nul
   return value;
 }
 
+export interface VaultListItemDTO {
+  id: string;
+  item_no: string;
+  site_code: string;
+  sku_id: string;
+  sku_code: string;
+  sku_name: string;
+  ip_code: string;
+  sku_type: PublicSKU['sku_type'];
+  source_draw_id: string;
+  tier_code: string;
+  ticket_no: number;
+  draw_nonce: number;
+  status:
+    | 'KEPT'
+    | 'SOLD_BACK'
+    | 'CASHOUT_LOCKED'
+    | 'CASHOUT_COMPLETED'
+    | 'SHIP_PAYMENT_PENDING'
+    | 'SHIP_LOCKED'
+    | 'SHIPPED_OUT'
+    | 'SHORTAGE_COMPENSATED';
+  origin_lineage: 'PAID' | 'FREE_POST_TOPUP' | 'FREE_LOCKED';
+  release_unlocked: boolean;
+  ship_deadline_at: string;
+  ship_expired: boolean;
+  can_sellback: boolean;
+  can_cashout: boolean;
+  can_ship: boolean;
+  currency: string;
+  frozen_fmv_minor: number;
+  compiled_max_cash_minor: number;
+  compiled_max_credit_minor: number;
+  item_snapshot: VaultItemSnapshot;
+  disposed_ref?: string;
+  disposed_at?: string;
+  created_at: string;
+}
+
+export interface VaultSummaryDTO {
+  kept_count: number;
+  kept_total_fmv_minor: number;
+  kept_total_credit_minor: number;
+  currency: string;
+  display_decimals: number;
+  display_symbol: string;
+}
+
+export interface VaultListResponse {
+  items: VaultListItemDTO[];
+  summary: VaultSummaryDTO;
+  next_cursor?: string;
+  has_more: boolean;
+}
+
+export interface SellbackOrderDTO {
+  id: string;
+  order_no: string;
+  site_code: string;
+  item_count: number;
+  currency: string;
+  total_fmv_minor: number;
+  total_credit_minor: number;
+  cover_sku_name: string;
+  cover_front_image_url: string;
+  created_at: string;
+}
+
+export interface SellbackOrderItemDTO {
+  id: string;
+  vault_item_id: string;
+  item_no: string;
+  sku_id: string;
+  sku_name: string;
+  ip_code: string;
+  sku_type: VaultItemDTO['sku_type'];
+  tier_code: string;
+  origin_lineage: VaultItemDTO['origin_lineage'];
+  currency: string;
+  frozen_fmv_minor: number;
+  credit_minor: number;
+  item_snapshot: VaultItemSnapshot;
+  created_at: string;
+}
+
+export interface SellbackReceiptDTO {
+  order: SellbackOrderDTO;
+  playable_balance_minor: number;
+  sold_vault_item_ids: string[];
+  released_physical_count: number;
+  released_preorder_count: number;
+  expired_no_release_count: number;
+}
+
+export interface SellbackItemsPageDTO {
+  order: SellbackOrderDTO;
+  items: SellbackOrderItemDTO[];
+  next_cursor?: string;
+  has_more: boolean;
+}
+
+export interface TopupOrderRowDTO {
+  id: string;
+  attempt_no: string;
+  site_code: string;
+  rail: string;
+  channel_code: string;
+  wire_currency: string;
+  wire_amount_minor: number;
+  credit_currency: string;
+  credit_amount_minor: number;
+  fee_minor: number;
+  status: string;
+  pay_expires_at: string;
+  settled_at?: string;
+  created_at: string;
+}
+
+export interface PullOrderRowDTO {
+  id: string;
+  order_no: string;
+  site_code: string;
+  pack_id: string;
+  pack_code: string;
+  pack_display_name: string;
+  pool_version_no: number;
+  pool_hash: string;
+  quantity: number;
+  currency: string;
+  unit_price_minor: number;
+  total_price_minor: number;
+  granted_lineage: string;
+  server_seed_hash: string;
+  client_seed: string;
+  nonce_start: number;
+  created_at: string;
+}
+
+export interface OrdersListResponse<T = unknown> {
+  tab: string;
+  slot_status?: string;
+  items: T[];
+  next_cursor?: string;
+  has_more: boolean;
+}
+
+export interface PublicBannerDTO {
+  id: string;
+  site_code: string;
+  title: string;
+  title_i18n: Record<string, string>;
+  subtitle_i18n: Record<string, string>;
+  image_url: string;
+  link_type: 'NONE' | 'PACK' | 'CASHIER' | 'ROUTE' | 'EXTERNAL';
+  link_target: string;
+  sort_order: number;
+}
+
+export interface PublicPullFeedDTO {
+  id: string;
+  site_code: string;
+  masked_player_uid: string;
+  pack_id: string;
+  pack_name: string;
+  sku_id: string;
+  sku_name: string;
+  ip_code: string;
+  sku_type: VaultItemDTO['sku_type'];
+  card_render_mode: 'AUTO_SLAB' | 'DIRECT_PHOTO' | 'PLAIN_RAW';
+  front_image_url: string;
+  display_meta: {
+    delivery_mode?: 'FIXED' | 'RANDOM';
+    card_render_mode?: 'AUTO_SLAB' | 'DIRECT_PHOTO';
+    grade_entity?: string;
+    grade_score?: number;
+    grade_label?: string;
+    attributes?: Record<string, unknown>;
+  };
+  tier_code: string;
+  currency: string;
+  fmv_minor: number;
+  pulled_at: string;
+}
+
+export interface LobbyHighlightsDTO {
+  site_code: string;
+  top_hits_24h: PublicPullFeedDTO[];
+  live_pulls: PublicPullFeedDTO[];
+  latest_id?: string;
+  server_time_utc: string;
+}
+
 export const webApi = {
   getSiteBootstrap: () => apiRequest<SiteBootstrap>('/api/v1/public/site-bootstrap'),
 
@@ -342,4 +753,95 @@ export const webApi = {
       headers: { 'Idempotency-Key': idempotencyKey },
       body: { channel_code: channelCode, credit_amount_minor: creditAmountMinor },
     }),
+
+  listPublicPacks: (ipCode?: string) => {
+    const qs = ipCode ? `?ip_code=${encodeURIComponent(ipCode)}` : '';
+    return apiRequest<{ items: PublicPackSummary[] }>(`/api/v1/packs${qs}`);
+  },
+
+  getPublicPack: (packId: string) => apiRequest<PublicPackDetail>(`/api/v1/packs/${encodeURIComponent(packId)}`),
+
+  drawPack: (
+    packId: string,
+    payload: { expected_pool_version: number; expected_unit_price_minor: number; quantity: number },
+    idempotencyKey: string,
+  ) =>
+    apiRequest<DrawReceipt>(`/api/v1/packs/${encodeURIComponent(packId)}/draw`, {
+      method: 'POST',
+      signed: true,
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: payload,
+    }),
+
+  getDrawFairness: (drawId: string) =>
+    apiRequest<DrawFairnessDTO>(`/api/v1/draws/${encodeURIComponent(drawId)}/fairness`),
+
+  getFairnessSeeds: () => apiRequest<SeedsResponse>('/api/v1/fairness/seeds'),
+
+  updateClientSeed: (clientSeed: string) =>
+    apiRequest<SeedSummaryDTO>('/api/v1/fairness/client-seed', {
+      method: 'PUT',
+      signed: true,
+      body: { client_seed: clientSeed },
+    }),
+
+  rotateFairnessSeed: () =>
+    apiRequest<RotateSeedResponse>('/api/v1/fairness/rotate-seed', {
+      method: 'POST',
+      signed: true,
+      body: {},
+    }),
+
+  listVaultItems: (params?: {
+    status?: string;
+    ip_code?: string;
+    sku_type?: string;
+    tier_code?: string;
+    q?: string;
+    sort?: 'newest' | 'fmv_desc' | 'fmv_asc';
+    cursor?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.ip_code) qs.set('ip_code', params.ip_code);
+    if (params?.sku_type) qs.set('sku_type', params.sku_type);
+    if (params?.tier_code) qs.set('tier_code', params.tier_code);
+    if (params?.q) qs.set('q', params.q);
+    if (params?.sort) qs.set('sort', params.sort);
+    if (params?.cursor) qs.set('cursor', params.cursor);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<VaultListResponse>(`/api/v1/vault/items${suffix}`);
+  },
+
+  sellBackItems: (vaultItemIds: string[], expectedTotalCreditMinor: number, idempotencyKey: string) =>
+    apiRequest<SellbackReceiptDTO>('/api/v1/vault/sell-back', {
+      method: 'POST',
+      signed: true,
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: {
+        vault_item_ids: vaultItemIds,
+        expected_total_credit_minor: expectedTotalCreditMinor,
+      },
+    }),
+
+  listOrdersByTab: <T = unknown>(tab: 'buyback' | 'cashout' | 'top-up' | 'shipping' | 'pulls', cursor?: string, limit = 20) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (cursor) qs.set('cursor', cursor);
+    return apiRequest<OrdersListResponse<T>>(`/api/v1/orders/${tab}?${qs.toString()}`);
+  },
+
+  listSellbackOrderItems: (orderId: string, cursor?: string, limit = 24) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (cursor) qs.set('cursor', cursor);
+    return apiRequest<SellbackItemsPageDTO>(`/api/v1/orders/buyback/${encodeURIComponent(orderId)}/items?${qs.toString()}`);
+  },
+
+  listPublicBanners: () => apiRequest<{ site_code: string; items: PublicBannerDTO[] }>('/api/v1/public/cms/banners'),
+
+  getLobbyHighlights: (afterId?: string) => {
+    const qs = afterId ? `?after_id=${encodeURIComponent(afterId)}` : '';
+    return apiRequest<LobbyHighlightsDTO>(`/api/v1/public/lobby/highlights${qs}`);
+  },
 };

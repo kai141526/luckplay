@@ -46,6 +46,9 @@ export function ShellLayout() {
             <NavLink to="/vault" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
               {t(locale, 'nav.vault')}
             </NavLink>
+            <NavLink to="/orders" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
+              {t(locale, 'nav.orders')}
+            </NavLink>
             <NavLink to="/rewards" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
               {t(locale, 'nav.rewards')}
             </NavLink>

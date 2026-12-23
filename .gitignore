@@ -26,3 +26,7 @@ coverage/
 *.key
 *.pfx
 *.p12
+
+# Local runtime media storage
+luckplay-core-server/data/
+luckplay-core-server/cmd/server/data/

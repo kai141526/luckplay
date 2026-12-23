@@ -15,7 +15,7 @@
 | **`bd_`** | 基础主数据（玩家、认证、公平种子、收款/地址、仓库/库位、媒体、统一商品 SKU、卡包与概率池定义） | `bd_users`, `bd_user_identities`, `bd_user_verification_claims`, `bd_user_fairness_seeds`, `bd_user_payout_accounts`, `bd_user_addresses`, `bd_warehouses`, `bd_warehouse_bins`, `bd_public_media`, `bd_skus`, `bd_sku_site_prices`, `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions`, `bd_pool_version_items` |
 | **`br_`** | 所有业务流水、库存实物账（`br_inv_*`）、资金账本、订单与异步事件 | `br_inv_*`, `br_wallet_*`, `br_user_rail_net_deposits*`, `br_treasury_*`, `br_rail_cover_buckets`, `br_payment_attempts`, `br_pack_draw_orders`, `br_vault_items`, `br_buyback_orders*`, `br_payout_*`, `br_shipment_*`, `br_procurement_tasks`, `br_compensation_payables`, `br_outbox_events`, `br_event_deliveries` |
 | **`mkt_`** *(Phase 2)* | 运营活动、周签、卡券、兑换码、C2C 邀请与 FAQ | `mkt_weekly_login_*`, `mkt_user_vouchers`, `mkt_topup_bonus_*`, `mkt_redeem_codes*`, `mkt_referral_*`, `mkt_cms_*` |
-| **`rpt_`** *(Phase 2)* | 异步事件消费写入的统计宽表（零大表 JOIN） | `rpt_site_daily_stats`, `rpt_pack_pnl_daily`, `rpt_order_wide` |
+| **`rpt_`** *(Phase 2)* | 异步事件消费写入的 UTC 小时桶统计宽表（零大表 JOIN、动态切时区） | `rpt_site_stats_hourly`, `rpt_pack_stats_hourly`, `rpt_applied_events` |
 
 ---
 
@@ -129,6 +129,8 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 | `0005` | `S2.2` | `bd_warehouses`, `bd_warehouse_bins`, `cnf_site_warehouses`, `br_inv_supply_ledger`, `br_inv_sku_supply_state`, `br_inv_futures_quota_ledger`, `br_inv_stock_lots` |
 | `0006` | `S2.3` | `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions`, `bd_pool_version_items` |
 | `0007` | `S3.1` | `bd_user_fairness_seeds`, `br_pack_draw_orders`, `br_vault_items` |
+| `0007a` | `S3.3` | `br_sellback_orders`, `br_sellback_order_items` |
+| `0007b` | `S3.4` | `br_public_pull_feed`, `mkt_cms_banners` |
 | `0007b` | `S3.4` | `br_public_pull_feed`, `mkt_cms_banners` |
 | `0008` | `S4.1` | `bd_user_payout_accounts` |
 | `0009` | `S4.2` | `br_buyback_orders`, `br_buyback_order_items`, `br_payout_legs`, `br_payout_attempts`, `br_payout_velocity_locks`, `br_payout_velocity_events` |
@@ -136,5 +138,5 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 | `0011` | `S5.3` | `br_shipment_parcels`, `br_shipment_parcel_items` |
 | `0012` | `S5.4` | `br_procurement_tasks`, `br_compensation_payables` |
 | `0013` | `S6.1` | `br_event_deliveries` |
-| `0014` | `S6.3` | `rpt_site_daily_stats`, `rpt_pack_pnl_daily`, `rpt_order_wide` |
+| `0014` | `S6.3` | `rpt_site_stats_hourly`, `rpt_pack_stats_hourly`, `rpt_applied_events` |
 | `0015+` | `S7.1+` | `mkt_*` 系列表（活动、周签、卡券、兑换码、邀请、FAQ） |

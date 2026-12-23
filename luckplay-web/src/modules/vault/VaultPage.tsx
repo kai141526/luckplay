@@ -1,0 +1,634 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import {
+  ApiError,
+  formatMinorAmount,
+  webApi,
+  type VaultListItemDTO,
+  type VaultSummaryDTO,
+} from '../../app/api';
+import { serverNowMs } from '../../app/serverClock';
+import { useApp } from '../../app/store';
+import { t } from '../../i18n';
+import { SlabCardView } from '../../shared/renderKit';
+import { resolveTierRank } from '../fairness/verify';
+import {
+  computeShipCountdown,
+  MAX_SELLBACK_BATCH,
+  summarizeSelectedForSellback,
+} from './vaultUtils';
+
+function newSellbackIdemKey(): string {
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `sbk-${Date.now()}-${hex}`;
+}
+
+export function VaultPage() {
+  const { bootstrap, locale, user, openAuthModal, refreshWalletAndTopups } = useApp();
+
+  const [items, setItems] = useState<VaultListItemDTO[]>([]);
+  const [summary, setSummary] = useState<VaultSummaryDTO | null>(null);
+  const [nextCursor, setNextCursor] = useState<string>('');
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Filters
+  const [statusFilter, setStatusFilter] = useState<'KEPT' | 'ALL'>('KEPT');
+  const [ipFilter, setIpFilter] = useState('');
+  const [skuTypeFilter, setSkuTypeFilter] = useState('');
+  const [tierFilter, setTierFilter] = useState('');
+  const [sortMode, setSortMode] = useState<'newest' | 'fmv_desc' | 'fmv_asc'>('newest');
+  const [searchText, setSearchText] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
+
+  // Selection & modals
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [inspectItem, setInspectItem] = useState<VaultListItemDTO | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<{
+    items: VaultListItemDTO[];
+    totalCreditMinor: number;
+    totalFmvMinor: number;
+    hasFreeLockedUnunlocked: boolean;
+  } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const decimals = summary?.display_decimals ?? bootstrap?.display_decimals ?? 2;
+  const symbol = summary?.display_symbol ?? bootstrap?.display_symbol ?? '';
+  const currency = summary?.currency ?? bootstrap?.currency ?? '';
+
+  const loadVault = useCallback(
+    async (append: boolean, cursor?: string) => {
+      if (!user) return;
+      if (append) setLoadingMore(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const res = await webApi.listVaultItems({
+          status: statusFilter,
+          ip_code: ipFilter || undefined,
+          sku_type: skuTypeFilter || undefined,
+          tier_code: tierFilter || undefined,
+          q: appliedQuery || undefined,
+          sort: sortMode,
+          cursor: append ? cursor : undefined,
+          limit: 24,
+        });
+        setSummary(res.summary);
+        setNextCursor(res.next_cursor ?? '');
+        setHasMore(Boolean(res.has_more));
+        setItems((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+        if (!append) {
+          setSelectedIds(new Set());
+        }
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : String(err));
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [user, statusFilter, ipFilter, skuTypeFilter, tierFilter, appliedQuery, sortMode],
+  );
+
+  useEffect(() => {
+    if (user) {
+      void loadVault(false);
+    } else {
+      setItems([]);
+      setSummary(null);
+      setSelectedIds(new Set());
+    }
+  }, [user, loadVault]);
+
+  const keptItems = useMemo(() => items.filter((it) => it.can_sellback), [items]);
+  const selectionSummary = useMemo(
+    () => summarizeSelectedForSellback(items, selectedIds),
+    [items, selectedIds],
+  );
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else if (next.size < MAX_SELLBACK_BATCH) {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (selectionSummary.count === keptItems.length && keptItems.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(keptItems.slice(0, MAX_SELLBACK_BATCH).map((it) => it.id)));
+    }
+  };
+
+  const openSingleSellbackConfirm = (it: VaultListItemDTO) => {
+    setConfirmTarget({
+      items: [it],
+      totalCreditMinor: it.compiled_max_credit_minor,
+      totalFmvMinor: it.frozen_fmv_minor,
+      hasFreeLockedUnunlocked: it.origin_lineage === 'FREE_LOCKED' && !it.release_unlocked,
+    });
+  };
+
+  const openBatchSellbackConfirm = () => {
+    const chosen = items.filter((it) => selectedIds.has(it.id) && it.can_sellback);
+    if (chosen.length === 0) return;
+    setConfirmTarget({
+      items: chosen,
+      totalCreditMinor: selectionSummary.totalCreditMinor,
+      totalFmvMinor: selectionSummary.totalFmvMinor,
+      hasFreeLockedUnunlocked: selectionSummary.hasFreeLockedUnunlocked,
+    });
+  };
+
+  const executeSellback = async () => {
+    if (!confirmTarget || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const ids = confirmTarget.items.map((it) => it.id);
+      const receipt = await webApi.sellBackItems(
+        ids,
+        confirmTarget.totalCreditMinor,
+        newSellbackIdemKey(),
+      );
+      setConfirmTarget(null);
+      setSelectedIds(new Set());
+      setNotice(
+        t(locale, 'vault.sellbackSuccess', {
+          count: String(receipt.order.item_count),
+          amount: formatMinorAmount(receipt.order.total_credit_minor, decimals, symbol, currency),
+          orderNo: receipt.order.order_no,
+        }),
+      );
+      await Promise.all([loadVault(false), refreshWalletAndTopups()]);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!user) {
+    return (
+      <section className="lp-card lp-empty-box" style={{ maxWidth: 620, margin: '24px auto' }}>
+        <h2>{t(locale, 'vault.title')}</h2>
+        <p className="lp-muted">{t(locale, 'vault.loginPrompt')}</p>
+        <div style={{ marginTop: 14 }}>
+          <button type="button" className="lp-btn lp-btn-primary" onClick={openAuthModal}>
+            {t(locale, 'auth.signIn')}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const nowMs = serverNowMs();
+
+  return (
+    <div className="lp-vault-page">
+      <div className="lp-vault-head">
+        <div>
+          <span className="lp-kicker">{t(locale, 'vault.kicker')}</span>
+          <h1>{t(locale, 'vault.title')}</h1>
+          <p className="lp-muted">{t(locale, 'vault.subtitle')}</p>
+        </div>
+        <div className="lp-vault-head-actions">
+          <Link to="/orders" className="lp-btn lp-btn-secondary">
+            {t(locale, 'vault.viewOrders')}
+          </Link>
+          <Link to="/packs" className="lp-btn lp-btn-primary">
+            {t(locale, 'vault.openMorePacks')}
+          </Link>
+        </div>
+      </div>
+
+      {/* Summary KPI Strip */}
+      <div className="lp-vault-kpis">
+        <div className="lp-kpi-card">
+          <span className="lp-muted">{t(locale, 'vault.kpiKeptCount')}</span>
+          <strong className="num">{summary?.kept_count ?? 0}</strong>
+        </div>
+        <div className="lp-kpi-card">
+          <span className="lp-muted">{t(locale, 'vault.kpiTotalFmv')}</span>
+          <strong className="num">
+            {formatMinorAmount(summary?.kept_total_fmv_minor ?? 0, decimals, symbol, currency)}
+          </strong>
+        </div>
+        <div className="lp-kpi-card">
+          <span className="lp-muted">{t(locale, 'vault.kpiSellbackValue')}</span>
+          <strong className="num is-accent">
+            {formatMinorAmount(summary?.kept_total_credit_minor ?? 0, decimals, symbol, currency)}
+          </strong>
+        </div>
+      </div>
+
+      {/* Filters & Toolbar */}
+      <div className="lp-vault-toolbar">
+        <div className="lp-filter-chips">
+          <button
+            type="button"
+            className={`lp-filter-chip${statusFilter === 'KEPT' ? ' is-active' : ''}`}
+            onClick={() => setStatusFilter('KEPT')}
+          >
+            {t(locale, 'vault.filterKept')}
+          </button>
+          <button
+            type="button"
+            className={`lp-filter-chip${statusFilter === 'ALL' ? ' is-active' : ''}`}
+            onClick={() => setStatusFilter('ALL')}
+          >
+            {t(locale, 'vault.filterAll')}
+          </button>
+        </div>
+
+        <div className="lp-vault-controls">
+          <select
+            className="lp-select"
+            aria-label="IP Filter"
+            value={ipFilter}
+            onChange={(e) => setIpFilter(e.target.value)}
+          >
+            <option value="">{t(locale, 'lobby.allIps')}</option>
+            <option value="PKM">PKM</option>
+            <option value="OP">OP</option>
+            <option value="YGO">YGO</option>
+          </select>
+
+          <select
+            className="lp-select"
+            aria-label="SKU Type Filter"
+            value={skuTypeFilter}
+            onChange={(e) => setSkuTypeFilter(e.target.value)}
+          >
+            <option value="">{t(locale, 'vault.allTypes')}</option>
+            <option value="GRADED_CARD">{t(locale, 'skuType.GRADED_CARD')}</option>
+            <option value="RAW_CARD">{t(locale, 'skuType.RAW_CARD')}</option>
+            <option value="SEALED_PACK">{t(locale, 'skuType.SEALED_PACK')}</option>
+            <option value="SEALED_BOX">{t(locale, 'skuType.SEALED_BOX')}</option>
+          </select>
+
+          <select
+            className="lp-select"
+            aria-label="Tier Filter"
+            value={tierFilter}
+            onChange={(e) => setTierFilter(e.target.value)}
+          >
+            <option value="">{t(locale, 'vault.allTiers')}</option>
+            <option value="GRAIL">GRAIL</option>
+            <option value="CHASE">CHASE</option>
+            <option value="EPIC">EPIC</option>
+            <option value="RARE">RARE</option>
+            <option value="BASE">BASE</option>
+          </select>
+
+          <select
+            className="lp-select"
+            aria-label="Sort"
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as 'newest' | 'fmv_desc' | 'fmv_asc')}
+          >
+            <option value="newest">{t(locale, 'vault.sortNewest')}</option>
+            <option value="fmv_desc">{t(locale, 'vault.sortFmvDesc')}</option>
+            <option value="fmv_asc">{t(locale, 'vault.sortFmvAsc')}</option>
+          </select>
+
+          <form
+            className="lp-vault-search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAppliedQuery(searchText.trim());
+            }}
+          >
+            <input
+              type="search"
+              className="lp-input"
+              placeholder={t(locale, 'vault.searchPlaceholder')}
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+            />
+            <button type="submit" className="lp-btn lp-btn-secondary">
+              {t(locale, 'vault.searchBtn')}
+            </button>
+          </form>
+
+          {keptItems.length > 0 && (
+            <button type="button" className="lp-btn lp-btn-secondary" onClick={toggleSelectAllVisible}>
+              {selectionSummary.count === keptItems.length
+                ? t(locale, 'vault.clearSelect')
+                : t(locale, 'vault.selectAllVisible')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {notice && <div className="lp-banner is-ok">{notice}</div>}
+      {error && <div className="lp-banner is-err">{error}</div>}
+
+      {loading ? (
+        <div className="lp-vault-grid">
+          {[1, 2, 3, 4].map((k) => (
+            <div key={k} className="lp-vault-card lp-skeleton-card" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <div className="lp-empty-box">
+          <h3>{t(locale, 'vault.emptyTitle')}</h3>
+          <p className="lp-muted">{t(locale, 'vault.emptyDesc')}</p>
+          <div style={{ marginTop: 12 }}>
+            <Link to="/packs" className="lp-btn lp-btn-primary">
+              {t(locale, 'vault.openMorePacks')}
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="lp-vault-grid">
+            {items.map((it) => {
+              const rank = resolveTierRank(it.tier_code);
+              const isSelected = selectedIds.has(it.id);
+              const countdown = computeShipCountdown(it.ship_deadline_at, nowMs);
+              return (
+                <article
+                  key={it.id}
+                  className={`lp-vault-card${isSelected ? ' is-selected' : ''}${it.status !== 'KEPT' ? ' is-disposed' : ''}`}
+                >
+                  <div className="lp-vault-card-top">
+                    <div className="lp-vault-card-badges">
+                      <span className={`lp-tier-pill is-tier-${rank}`}>{it.tier_code}</span>
+                      <span className="lp-micro-tag">{it.ip_code}</span>
+                      <span className="lp-micro-tag">{t(locale, `skuType.${it.sku_type}`)}</span>
+                    </div>
+                    {it.can_sellback ? (
+                      <label className="lp-vault-check" title={t(locale, 'vault.selectForBatch')}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(it.id)}
+                        />
+                      </label>
+                    ) : (
+                      <span className="lp-pill-muted">{t(locale, `vault.status_${it.status}`)}</span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="lp-vault-card-art"
+                    onClick={() => setInspectItem(it)}
+                    aria-label={it.sku_name}
+                  >
+                    <SlabCardView
+                      frontImageUrl={it.item_snapshot.front_image_url}
+                      backImageUrl={it.item_snapshot.back_image_url || undefined}
+                      renderMode={it.item_snapshot.card_render_mode}
+                      gradeEntity={it.item_snapshot.grade_entity}
+                      gradeScore={it.item_snapshot.grade_score}
+                      gradeLabel={it.item_snapshot.grade_label}
+                      title={it.sku_name}
+                      size="grid"
+                      allowFlip={false}
+                    />
+                  </button>
+
+                  <div className="lp-vault-card-body">
+                    <div className="lp-vault-card-name" title={it.sku_name}>
+                      {it.sku_name}
+                    </div>
+                    <div className="lp-vault-card-prices">
+                      <div>
+                        <span className="lp-muted">{t(locale, 'vault.fmvLabel')}</span>
+                        <strong className="num">
+                          {formatMinorAmount(it.frozen_fmv_minor, decimals, symbol, currency)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="lp-muted">{t(locale, 'vault.sellback93Label')}</span>
+                        <strong className="num is-accent">
+                          {formatMinorAmount(it.compiled_max_credit_minor, decimals, symbol, currency)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="lp-vault-card-meta">
+                      {it.status === 'KEPT' && (
+                        <span className={`lp-micro-tag ${countdown.expired ? 'is-warn' : ''}`}>
+                          {countdown.expired
+                            ? t(locale, 'vault.shipExpiredTag')
+                            : t(locale, 'vault.shipCountdown', {
+                                d: String(countdown.days),
+                                h: String(countdown.hours),
+                              })}
+                        </span>
+                      )}
+                      {it.origin_lineage === 'FREE_LOCKED' && !it.release_unlocked && (
+                        <span className="lp-pill-warn">{t(locale, 'vault.freeLockedTag')}</span>
+                      )}
+                      {it.sku_type === 'RAW_CARD' && (
+                        <span className="lp-micro-tag">{t(locale, 'pack.rawConditionNote')}</span>
+                      )}
+                    </div>
+
+                    {it.can_sellback && (
+                      <div className="lp-vault-card-actions">
+                        <button
+                          type="button"
+                          className="lp-btn lp-btn-primary lp-btn-sm"
+                          onClick={() => openSingleSellbackConfirm(it)}
+                        >
+                          {t(locale, 'vault.sellbackOneBtn', {
+                            amount: formatMinorAmount(it.compiled_max_credit_minor, decimals, symbol, currency),
+                          })}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {hasMore && (
+            <div style={{ textAlign: 'center', marginTop: 18 }}>
+              <button
+                type="button"
+                className="lp-btn lp-btn-secondary"
+                disabled={loadingMore}
+                onClick={() => void loadVault(true, nextCursor)}
+              >
+                {loadingMore ? '...' : t(locale, 'vault.loadMore')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Sticky Batch Sellback Action Bar */}
+      {selectionSummary.count > 0 && (
+        <div className="lp-batch-bar">
+          <div className="lp-batch-bar-info">
+            <strong>{t(locale, 'vault.selectedCount', { count: String(selectionSummary.count) })}</strong>
+            <span className="num">
+              {t(locale, 'vault.batchCreditTotal', {
+                amount: formatMinorAmount(selectionSummary.totalCreditMinor, decimals, symbol, currency),
+              })}
+            </span>
+          </div>
+          <div className="lp-batch-bar-actions">
+            <button
+              type="button"
+              className="lp-btn lp-btn-secondary"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              {t(locale, 'vault.clearSelect')}
+            </button>
+            <button
+              type="button"
+              className="lp-btn lp-btn-primary"
+              onClick={openBatchSellbackConfirm}
+            >
+              {t(locale, 'vault.batchSellbackBtn')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3D Readonly Card Inspector Modal */}
+      {inspectItem && (
+        <div className="lp-modal-backdrop" onClick={() => setInspectItem(null)}>
+          <div className="lp-inspect-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="lp-modal-head">
+              <div>
+                <h3>{inspectItem.sku_name}</h3>
+                <span className="lp-muted mono">{inspectItem.item_no} · {inspectItem.sku_code}</span>
+              </div>
+              <button
+                type="button"
+                className="lp-icon-btn"
+                aria-label="Close"
+                onClick={() => setInspectItem(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className={`lp-inspect-stage${inspectItem.item_snapshot.card_render_mode === 'DIRECT_PHOTO' ? ' is-raw-natural' : ''}`}>
+              <SlabCardView
+                frontImageUrl={inspectItem.item_snapshot.front_image_url}
+                backImageUrl={inspectItem.item_snapshot.back_image_url || undefined}
+                renderMode={inspectItem.item_snapshot.card_render_mode}
+                gradeEntity={inspectItem.item_snapshot.grade_entity}
+                gradeScore={inspectItem.item_snapshot.grade_score}
+                gradeLabel={inspectItem.item_snapshot.grade_label}
+                title={inspectItem.sku_name}
+                printing={inspectItem.item_snapshot.print_lang}
+                size="inspector"
+                allowFlip={Boolean(inspectItem.item_snapshot.back_image_url)}
+              />
+            </div>
+            <div className="lp-inspect-meta">
+              <div className="lp-vault-card-badges">
+                <span className={`lp-tier-pill is-tier-${resolveTierRank(inspectItem.tier_code)}`}>
+                  {inspectItem.tier_code}
+                </span>
+                <span className="lp-chip">{inspectItem.ip_code}</span>
+                <span className="lp-chip">{t(locale, `skuType.${inspectItem.sku_type}`)}</span>
+                <span className="lp-chip mono">
+                  FMV {formatMinorAmount(inspectItem.frozen_fmv_minor, decimals, symbol, currency)}
+                </span>
+              </div>
+              {inspectItem.can_sellback && (
+                <button
+                  type="button"
+                  className="lp-btn lp-btn-primary"
+                  onClick={() => {
+                    const target = inspectItem;
+                    setInspectItem(null);
+                    openSingleSellbackConfirm(target);
+                  }}
+                >
+                  {t(locale, 'vault.sellbackOneBtn', {
+                    amount: formatMinorAmount(inspectItem.compiled_max_credit_minor, decimals, symbol, currency),
+                  })}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sellback Confirmation Modal */}
+      {confirmTarget && (
+        <div className="lp-modal-backdrop" onClick={() => !submitting && setConfirmTarget(null)}>
+          <div className="lp-fairness-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="lp-modal-head">
+              <div>
+                <h3>{t(locale, 'vault.confirmTitle')}</h3>
+                <p className="lp-muted">{t(locale, 'vault.confirmSubtitle')}</p>
+              </div>
+              <button
+                type="button"
+                className="lp-icon-btn"
+                disabled={submitting}
+                onClick={() => setConfirmTarget(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="lp-field-card">
+              <div className="lp-field-meta">
+                <span>{t(locale, 'vault.confirmCountLabel')}</span>
+                <strong className="num">{confirmTarget.items.length}</strong>
+              </div>
+              <div className="lp-field-meta">
+                <span>{t(locale, 'vault.kpiTotalFmv')}</span>
+                <span className="num">
+                  {formatMinorAmount(confirmTarget.totalFmvMinor, decimals, symbol, currency)}
+                </span>
+              </div>
+              <div className="lp-field-meta">
+                <span>{t(locale, 'vault.confirmCreditLabel')}</span>
+                <strong className="num is-accent" style={{ fontSize: '1.15rem' }}>
+                  {formatMinorAmount(confirmTarget.totalCreditMinor, decimals, symbol, currency)}
+                </strong>
+              </div>
+            </div>
+            {confirmTarget.hasFreeLockedUnunlocked && (
+              <div className="lp-banner is-warn" style={{ marginTop: 10 }}>
+                {t(locale, 'vault.freeLockedBucketNotice')}
+              </div>
+            )}
+            <div className="lp-summary-actions" style={{ marginTop: 16 }}>
+              <button
+                type="button"
+                className="lp-btn lp-btn-secondary"
+                disabled={submitting}
+                onClick={() => setConfirmTarget(null)}
+              >
+                {t(locale, 'vault.cancelBtn')}
+              </button>
+              <button
+                type="button"
+                className="lp-btn lp-btn-primary"
+                disabled={submitting}
+                onClick={() => void executeSellback()}
+              >
+                {submitting ? '...' : t(locale, 'vault.confirmBtn')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

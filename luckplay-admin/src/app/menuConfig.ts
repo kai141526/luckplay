@@ -232,13 +232,9 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
           'zh-Hant': '首頁輪播圖配置',
           en: 'Home Hero Banners',
         },
-        status: 'planned',
+        status: 'live',
         sliceTag: 'S3.4',
-        plannedSummary: {
-          'zh-Hans': '多站点四语首页 Hero 轮播图、跳转路由、排序与上下线排期，待 S3.4 切片接入。',
-          'zh-Hant': '多站點四語首頁 Hero 輪播圖、跳轉路由、排序與上下線排期，待 S3.4 切片接入。',
-          en: 'Multi-site 4-language hero carousel banners, deep links, ordering, and scheduling. Unlocked in S3.4.',
-        },
+        requiredPerm: 'cms:banner:read',
       },
       {
         id: 'promo-codes',

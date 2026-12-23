@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -14,9 +16,13 @@ import (
 	"luckplay-core-server/internal/modules/auth"
 	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/catalog"
+	"luckplay-core-server/internal/modules/draw"
 	"luckplay-core-server/internal/modules/fxrates"
+	"luckplay-core-server/internal/modules/lobbyfeed"
 	"luckplay-core-server/internal/modules/packstudio"
 	"luckplay-core-server/internal/modules/siteconfig"
+	"luckplay-core-server/internal/modules/vault"
+	"luckplay-core-server/internal/modules/vaultdisp"
 	"luckplay-core-server/internal/modules/warehouse"
 	"luckplay-core-server/internal/platform/httpx"
 	"luckplay-core-server/internal/platform/idgen"
@@ -60,6 +66,10 @@ type AppDeps struct {
 	Catalog    *catalog.Service
 	Warehouse  *warehouse.Service
 	PackStudio *packstudio.Service
+	VaultDisp  *vaultdisp.Service
+	Draw       *draw.Service
+	Vault      *vault.Service
+	LobbyFeed  *lobbyfeed.Service
 	Nonces     signing.NonceStore
 }
 
@@ -233,15 +243,30 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var catalogRepo catalog.Repository
 	var warehouseRepo warehouse.Repository
 	var packRepo packstudio.Repository
+	vaultDispSvc := vaultdisp.NewService()
+	var drawRepo draw.Repository
+	var vaultRepo vault.Repository
+	var lobbyRepo lobbyfeed.Repository
 	if dbConn != nil {
 		authRepo = adminauth.NewMySQLRepository(dbConn)
 		siteRepo = siteconfig.NewMySQLRepository(dbConn)
 		fxRepo = fxrates.NewMySQLRepository(dbConn, cfg.AllowDevDualCoSign)
 		playerRepo = auth.NewMySQLRepository(dbConn)
-		cashierRepo = cashier.NewMySQLRepository(dbConn)
+		mysqlCashier := cashier.NewMySQLRepository(dbConn)
+		mysqlCashier.SetVaultUnlockHook(func(ctx context.Context, tx *sql.Tx, userID idgen.ID, actor string, nowUTC time.Time) (int64, error) {
+			res, err := vaultDispSvc.UnlockUserFreeLockedItems(ctx, tx, userID, actor, nowUTC)
+			if err != nil {
+				return 0, err
+			}
+			return res.ShiftedCeilingMicroUSD, nil
+		})
+		cashierRepo = mysqlCashier
 		catalogRepo = catalog.NewMySQLRepository(dbConn)
 		warehouseRepo = warehouse.NewMySQLRepository(dbConn)
 		packRepo = packstudio.NewMySQLRepository(dbConn)
+		drawRepo = draw.NewMySQLRepository(dbConn)
+		vaultRepo = vault.NewMySQLRepository(dbConn, vaultDispSvc)
+		lobbyRepo = lobbyfeed.NewMySQLRepository(dbConn)
 	} else {
 		memAuth := adminauth.NewMemoryRepository()
 		authRepo = memAuth
@@ -322,6 +347,36 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	warehouseSvc := warehouse.NewService(warehouseRepo, siteRepo, gen, adminSvc, packRepo, clock)
 	packSvc := packstudio.NewService(packRepo, catalogRepo, catalogSvc, warehouseRepo, siteRepo, gen, adminSvc, clock)
 
+	var drawSvc *draw.Service
+	if drawRepo != nil {
+		mac := hmac.New(sha256.New, []byte(encKey))
+		_, _ = mac.Write([]byte("luckplay:fairness-seed-aes256-v1"))
+		fairnessEncKey := mac.Sum(nil)
+		drawSvc, err = draw.NewService(drawRepo, gen, fairnessEncKey, catalogSvc, clock)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var vaultSvc *vault.Service
+	if vaultRepo != nil {
+		vaultSvc = vault.NewService(vaultRepo, gen, catalogSvc, clock)
+	}
+
+	var lobbySvc *lobbyfeed.Service
+	if lobbyRepo != nil {
+		var lobbyCache lobbyfeed.Cache
+		if cfg.RedisClient != nil {
+			lobbyCache = lobbyfeed.NewRedisCache(cfg.RedisClient, "lp:lobby:")
+		} else {
+			lobbyCache = lobbyfeed.NewMemoryCache(clock)
+		}
+		lobbySvc = lobbyfeed.NewService(lobbyRepo, catalogSvc, adminSvc, lobbyCache, gen, clock)
+		if drawSvc != nil {
+			drawSvc.SetOnDrawCommitted(lobbySvc.InvalidateSiteFeedCache)
+		}
+	}
+
 	return &AppDeps{
 		IDGen:      gen,
 		AdminAuth:  adminSvc,
@@ -332,6 +387,10 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		Catalog:    catalogSvc,
 		Warehouse:  warehouseSvc,
 		PackStudio: packSvc,
+		VaultDisp:  vaultDispSvc,
+		Draw:       drawSvc,
+		Vault:      vaultSvc,
+		LobbyFeed:  lobbySvc,
 		Nonces:     nonceStore,
 	}, nil
 }
@@ -382,6 +441,15 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.PackStudio != nil {
 		packstudio.NewHTTPHandler(deps.PackStudio, cfg.DefaultSite).RegisterPublicRoutes(pr)
 	}
+	if deps != nil && deps.Draw != nil {
+		draw.NewHTTPHandler(deps.Draw).RegisterPublicRoutes(pr)
+	}
+	if deps != nil && deps.Vault != nil {
+		vault.NewHTTPHandler(deps.Vault).RegisterPublicRoutes(pr)
+	}
+	if deps != nil && deps.LobbyFeed != nil {
+		lobbyfeed.NewHTTPHandler(deps.LobbyFeed, cfg.DefaultSite).RegisterPublicRoutes(pr)
+	}
 	return pr.Handler()
 }
 
@@ -424,6 +492,9 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.PackStudio != nil {
 		packstudio.NewHTTPHandler(deps.PackStudio, cfg.DefaultSite).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.LobbyFeed != nil {
+		lobbyfeed.NewHTTPHandler(deps.LobbyFeed, cfg.DefaultSite).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

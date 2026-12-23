@@ -10,6 +10,7 @@ const PACK_MARGIN_RECOMMENDED_TEMPLATE = {
   min_target_margin_permille: 55,
   cashout_rate_permille: 900,
   sellback_rate_permille: 930,
+  ship_deadline_days: 7,
 };
 
 interface PolicyStateResponse {

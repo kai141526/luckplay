@@ -16,12 +16,21 @@ import (
 	"luckplay-core-server/internal/platform/idgen"
 )
 
+// VaultUnlockHook unlocks a player's un-unlocked FREE_LOCKED vault items inside the top-up tx
+// strictly at T0-1 Layer 3 (after br_payment_attempts and before br_treasury_solvency).
+type VaultUnlockHook func(ctx context.Context, tx *sql.Tx, userID idgen.ID, actor string, nowUTC time.Time) (shiftedCeilingMicroUSD int64, err error)
+
 type MySQLRepository struct {
-	db *sql.DB
+	db            *sql.DB
+	vaultUnlocker VaultUnlockHook
 }
 
 func NewMySQLRepository(db *sql.DB) *MySQLRepository {
 	return &MySQLRepository{db: db}
+}
+
+func (r *MySQLRepository) SetVaultUnlockHook(hook VaultUnlockHook) {
+	r.vaultUnlocker = hook
 }
 
 func isMySQLDup(err error) bool {
@@ -646,22 +655,7 @@ WHERE id = ?`
 		return SettlementOutcome{AttemptID: att.ID, AttemptNo: att.AttemptNo, FinalStatus: StatusLatePaidRefundPending}, nil
 	}
 
-	// [T0-1 #5] Lock br_treasury_solvency(site_code)
-	siteSolv, err := lockOrInitSolvencyTx(ctx, tx, att.SiteCode, p.Actor, p.NowUTC)
-	if err != nil {
-		return SettlementOutcome{}, err
-	}
-	if siteSolv.ReconcileOnly {
-		return SettlementOutcome{}, ErrReconcileOnlyFreeze
-	}
-
-	// [T0-1 #6] Lock br_rail_cover_buckets(site_code, rail)
-	railCover, err := lockOrInitRailCoverTx(ctx, tx, att.SiteCode, rail, p.Actor, p.NowUTC)
-	if err != nil {
-		return SettlementOutcome{}, err
-	}
-
-	// Compute pure kernel transitions
+	// Compute pure kernel transitions BEFORE Layer 3/5 locks so we know whether first-deposit unlock applies
 	maturedNow := p.CooldownSeconds <= 0
 	qualifiesNow := p.QualifiesFirstDeposit && maturedNow && att.Purpose == PurposeTopup
 
@@ -678,6 +672,30 @@ WHERE id = ?`
 		if err != nil {
 			return SettlementOutcome{}, err
 		}
+	}
+
+	// [T0-1 Layer 3] Unlock user's FREE_LOCKED vault items BEFORE locking Layer 5 solvency
+	var shiftedPromoCeiling int64
+	if unlockDelta.UnlockVaultFreeLocked && r.vaultUnlocker != nil {
+		shiftedPromoCeiling, err = r.vaultUnlocker(ctx, tx, userID, p.Actor, effectiveNow)
+		if err != nil {
+			return SettlementOutcome{}, err
+		}
+	}
+
+	// [T0-1 #5] Lock br_treasury_solvency(site_code)
+	siteSolv, err := lockOrInitSolvencyTx(ctx, tx, att.SiteCode, p.Actor, p.NowUTC)
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+	if siteSolv.ReconcileOnly {
+		return SettlementOutcome{}, ErrReconcileOnlyFreeze
+	}
+
+	// [T0-1 #6] Lock br_rail_cover_buckets(site_code, rail)
+	railCover, err := lockOrInitRailCoverTx(ctx, tx, att.SiteCode, rail, p.Actor, p.NowUTC)
+	if err != nil {
+		return SettlementOutcome{}, err
 	}
 
 	nextSiteReserve, err := checkedAddInt64(siteSolv.UnencumberedReserveMicroUSD, att.FrozenMicroUSD)
@@ -821,20 +839,45 @@ WHERE id = ?`
 		}
 	}
 
-	// Persist 5: br_treasury_solvency & br_rail_cover_buckets
-	const updSolv = `
+	// Persist 5: br_treasury_solvency & br_rail_cover_buckets (including locked_promo -> eligible_kept shift on first-deposit unlock)
+	if shiftedPromoCeiling > 0 {
+		if shiftedPromoCeiling > siteSolv.LockedPromoCeilingMicroUSD {
+			return SettlementOutcome{}, fmt.Errorf("solvency invariant mismatch: unlocked vault ceiling %d exceeds site locked_promo_ceiling %d", shiftedPromoCeiling, siteSolv.LockedPromoCeilingMicroUSD)
+		}
+		const updSolvShift = `
+UPDATE br_treasury_solvency
+SET unencumbered_reserve_micro_usd = ?,
+    locked_promo_ceiling_micro_usd = locked_promo_ceiling_micro_usd - ?,
+    eligible_kept_ceiling_micro_usd = eligible_kept_ceiling_micro_usd + ?,
+    version = version + 1, update_by = ?, updated_at = ?
+WHERE site_code = ?`
+		if _, err := tx.ExecContext(ctx, updSolvShift, nextSiteReserve, shiftedPromoCeiling, shiftedPromoCeiling, p.Actor, p.NowUTC.UTC(), att.SiteCode); err != nil {
+			return SettlementOutcome{}, err
+		}
+		const updRailCovShift = `
+UPDATE br_rail_cover_buckets
+SET unencumbered_reserve_micro_usd = ?,
+    committed_liability_micro_usd = committed_liability_micro_usd + ?,
+    version = version + 1, update_by = ?, updated_at = ?
+WHERE site_code = ? AND rail = ?`
+		if _, err := tx.ExecContext(ctx, updRailCovShift, nextRailReserve, shiftedPromoCeiling, p.Actor, p.NowUTC.UTC(), att.SiteCode, string(rail)); err != nil {
+			return SettlementOutcome{}, err
+		}
+	} else {
+		const updSolv = `
 UPDATE br_treasury_solvency
 SET unencumbered_reserve_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ?
 WHERE site_code = ?`
-	if _, err := tx.ExecContext(ctx, updSolv, nextSiteReserve, p.Actor, p.NowUTC.UTC(), att.SiteCode); err != nil {
-		return SettlementOutcome{}, err
-	}
-	const updRailCov = `
+		if _, err := tx.ExecContext(ctx, updSolv, nextSiteReserve, p.Actor, p.NowUTC.UTC(), att.SiteCode); err != nil {
+			return SettlementOutcome{}, err
+		}
+		const updRailCov = `
 UPDATE br_rail_cover_buckets
 SET unencumbered_reserve_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ?
 WHERE site_code = ? AND rail = ?`
-	if _, err := tx.ExecContext(ctx, updRailCov, nextRailReserve, p.Actor, p.NowUTC.UTC(), att.SiteCode, string(rail)); err != nil {
-		return SettlementOutcome{}, err
+		if _, err := tx.ExecContext(ctx, updRailCov, nextRailReserve, p.Actor, p.NowUTC.UTC(), att.SiteCode, string(rail)); err != nil {
+			return SettlementOutcome{}, err
+		}
 	}
 
 	// Persist 6: transactional br_outbox_events (TOPUP_SETTLED, zero PII)

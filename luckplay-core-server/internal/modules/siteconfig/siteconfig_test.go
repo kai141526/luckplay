@@ -174,6 +174,9 @@ func TestPackMarginPolicySanityValidation(t *testing.T) {
 		{"combined_overhead_absurd", `{"max_deposit_fee_permille":200,"rebate_envelope_permille":200,"min_target_margin_permille":400}`},
 		{"cashout_too_low", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"cashout_rate_permille":499}`},
 		{"sellback_over_1000", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"sellback_rate_permille":1001}`},
+		{"ship_deadline_zero", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"ship_deadline_days":0}`},
+		{"ship_deadline_too_high", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"ship_deadline_days":31}`},
+		{"ship_deadline_float", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"ship_deadline_days":7.5}`},
 		{"unknown_typo_field", `{"max_deposit_fee_permille":30,"min_target_margin_permille":55,"cashout_rate_permile":800}`},
 	}
 	for _, tc := range invalidCases {
@@ -196,7 +199,8 @@ func TestPackMarginPolicySanityValidation(t *testing.T) {
 			"rebate_envelope_permille": 24,
 			"min_target_margin_permille": 55,
 			"cashout_rate_permille": 900,
-			"sellback_rate_permille": 930
+			"sellback_rate_permille": 930,
+			"ship_deadline_days": 7
 		}`),
 	}, "req-ok")
 	if err != nil || pol.Version != 1 {
@@ -209,7 +213,7 @@ func TestPackMarginPolicySanityValidation(t *testing.T) {
 		"rebate_envelope_permille": 0,
 		"min_target_margin_permille": 80
 	}`))
-	if err != nil || !parsedZero.ZeroRebateExplicit || parsedZero.RebateEnvelopePermille != 0 || parsedZero.CashoutRatePermille != 900 || parsedZero.SellbackRatePermille != 930 {
+	if err != nil || !parsedZero.ZeroRebateExplicit || parsedZero.RebateEnvelopePermille != 0 || parsedZero.CashoutRatePermille != 900 || parsedZero.SellbackRatePermille != 930 || parsedZero.ShipDeadlineDays != 7 {
 		t.Fatalf("unexpected parsed zero-rebate config: %+v err=%v", parsedZero, err)
 	}
 }

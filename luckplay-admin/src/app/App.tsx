@@ -10,6 +10,7 @@ import { TreasurySeedPage } from '../modules/treasury/TreasurySeedPage';
 import { CatalogPage } from '../modules/catalog/CatalogPage';
 import { WarehousePage } from '../modules/warehouse/WarehousePage';
 import { PackStudioPage } from '../modules/pack-studio/PackStudioPage';
+import { BannersPage } from '../modules/cms/BannersPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -114,6 +115,8 @@ export function App() {
         return <WarehousePage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'pack-studio':
         return <PackStudioPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'cms-banners':
+        return <BannersPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       default:
         return (
           <div>

@@ -140,9 +140,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshWalletAndTopups = useCallback(async () => {
     const [w, list] = await Promise.all([webApi.getWalletSummary(), webApi.listTopups(undefined, 20)]);
+    const items = list.items ?? [];
     setWallet(w);
-    setTopups(list.items ?? []);
+    setTopups(items);
     setTopupNextCursor(list.next_cursor ?? '');
+    setActiveCashierAttempt((prev) => {
+      if (!prev) return null;
+      const matched = items.find((it) => it.id === prev.id || it.attempt_no === prev.attempt_no);
+      return matched ?? prev;
+    });
   }, []);
 
   // Bootstrap site config + probe existing authenticated Cookie session on initial load

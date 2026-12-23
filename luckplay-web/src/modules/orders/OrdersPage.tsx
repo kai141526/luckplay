@@ -1,0 +1,377 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ApiError,
+  formatMinorAmount,
+  webApi,
+  type PullOrderRowDTO,
+  type SellbackOrderDTO,
+  type SellbackOrderItemDTO,
+  type TopupOrderRowDTO,
+} from '../../app/api';
+import { useApp } from '../../app/store';
+import { t } from '../../i18n';
+import { SlabCardView } from '../../shared/renderKit';
+import { FairnessModal } from '../fairness/FairnessModal';
+import { resolveTierRank } from '../fairness/verify';
+
+type OrderTab = 'buyback' | 'cashout' | 'top-up' | 'shipping' | 'pulls';
+
+const ORDER_TABS: OrderTab[] = ['buyback', 'cashout', 'top-up', 'shipping', 'pulls'];
+
+export function OrdersPage() {
+  const { bootstrap, locale, user, openAuthModal } = useApp();
+  const [activeTab, setActiveTab] = useState<OrderTab>('buyback');
+  const [rows, setRows] = useState<unknown[]>([]);
+  const [slotStatus, setSlotStatus] = useState<string>('');
+  const [nextCursor, setNextCursor] = useState('');
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Expanded Sellback Detail Drawer / Modal
+  const [detailOrder, setDetailOrder] = useState<SellbackOrderDTO | null>(null);
+  const [detailItems, setDetailItems] = useState<SellbackOrderItemDTO[]>([]);
+  const [detailCursor, setDetailCursor] = useState('');
+  const [detailHasMore, setDetailHasMore] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  // Readonly 3D inspection from history (ZERO sellback/ship actions!)
+  const [inspectHistItem, setInspectHistItem] = useState<SellbackOrderItemDTO | null>(null);
+  const [verifyDrawId, setVerifyDrawId] = useState<string | null>(null);
+
+  const decimals = bootstrap?.display_decimals ?? 2;
+  const symbol = bootstrap?.display_symbol ?? '';
+  const currency = bootstrap?.currency ?? '';
+
+  const loadTab = useCallback(
+    async (tab: OrderTab, append: boolean, cursor?: string) => {
+      if (!user) return;
+      if (append) setLoadingMore(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const res = await webApi.listOrdersByTab(tab, append ? cursor : undefined, 20);
+        setSlotStatus(res.slot_status ?? '');
+        setNextCursor(res.next_cursor ?? '');
+        setHasMore(Boolean(res.has_more));
+        setRows((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : String(err));
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [user],
+  );
+
+  useEffect(() => {
+    if (user) {
+      void loadTab(activeTab, false);
+    } else {
+      setRows([]);
+    }
+  }, [user, activeTab, loadTab]);
+
+  const openSellbackDetail = async (order: SellbackOrderDTO, append = false, cursor?: string) => {
+    setDetailOrder(order);
+    setDetailLoading(true);
+    try {
+      const res = await webApi.listSellbackOrderItems(order.id, append ? cursor : undefined, 24);
+      setDetailCursor(res.next_cursor ?? '');
+      setDetailHasMore(Boolean(res.has_more));
+      setDetailItems((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  if (!user) {
+    return (
+      <section className="lp-card lp-empty-box" style={{ maxWidth: 620, margin: '24px auto' }}>
+        <h2>{t(locale, 'orders.title')}</h2>
+        <p className="lp-muted">{t(locale, 'orders.loginPrompt')}</p>
+        <div style={{ marginTop: 14 }}>
+          <button type="button" className="lp-btn lp-btn-primary" onClick={openAuthModal}>
+            {t(locale, 'auth.signIn')}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div className="lp-orders-page">
+      <div className="lp-vault-head">
+        <div>
+          <span className="lp-kicker">{t(locale, 'orders.kicker')}</span>
+          <h1>{t(locale, 'orders.title')}</h1>
+          <p className="lp-muted">{t(locale, 'orders.subtitle')}</p>
+        </div>
+      </div>
+
+      {/* 5-Tab Shell */}
+      <div className="lp-tabs-bar" role="tablist" aria-label="Order Categories">
+        {ORDER_TABS.map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            className={`lp-tab-btn${activeTab === tab ? ' is-active' : ''}`}
+            onClick={() => setActiveTab(tab)}
+          >
+            {t(locale, `orders.tab_${tab}`)}
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="lp-banner is-err">{error}</div>}
+
+      {loading ? (
+        <div className="lp-empty-box">Loading...</div>
+      ) : slotStatus ? (
+        <div className="lp-empty-box">
+          <span className="lp-pill-muted">{slotStatus}</span>
+          <h3 style={{ marginTop: 10 }}>{t(locale, `orders.plannedTitle_${activeTab}`)}</h3>
+          <p className="lp-muted">{t(locale, `orders.plannedDesc_${activeTab}`)}</p>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="lp-empty-box">
+          <h3>{t(locale, 'orders.emptyTitle')}</h3>
+          <p className="lp-muted">{t(locale, 'orders.emptyDesc')}</p>
+        </div>
+      ) : (
+        <div className="lp-orders-list">
+          {activeTab === 'buyback' &&
+            (rows as SellbackOrderDTO[]).map((o) => (
+              <div key={o.id} className="lp-order-row">
+                <div className="lp-order-thumb">
+                  {o.cover_front_image_url ? (
+                    <img src={o.cover_front_image_url} alt={o.cover_sku_name} />
+                  ) : (
+                    <div className="lp-order-thumb-fallback">93%</div>
+                  )}
+                </div>
+                <div className="lp-order-main">
+                  <div className="lp-order-title">
+                    <strong>{o.cover_sku_name}</strong>
+                    {o.item_count > 1 && (
+                      <span className="lp-micro-tag">
+                        {t(locale, 'orders.batchCount', { count: String(o.item_count) })}
+                      </span>
+                    )}
+                  </div>
+                  <div className="lp-order-sub mono">
+                    <span>{o.order_no}</span>
+                    <span>·</span>
+                    <span>{new Date(o.created_at).toLocaleString()}</span>
+                  </div>
+                </div>
+                <div className="lp-order-amount">
+                  <strong className="num is-accent">
+                    +{formatMinorAmount(o.total_credit_minor, decimals, symbol, o.currency || currency)}
+                  </strong>
+                  <span className="lp-muted num">
+                    FMV {formatMinorAmount(o.total_fmv_minor, decimals, symbol, o.currency || currency)}
+                  </span>
+                </div>
+                <div className="lp-order-actions">
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-secondary lp-btn-sm"
+                    onClick={() => void openSellbackDetail(o, false)}
+                  >
+                    {t(locale, 'orders.viewItemsBtn')}
+                  </button>
+                </div>
+              </div>
+            ))}
+
+          {activeTab === 'top-up' &&
+            (rows as TopupOrderRowDTO[]).map((o) => (
+              <div key={o.id} className="lp-order-row">
+                <div className="lp-order-main">
+                  <div className="lp-order-title">
+                    <strong className="mono">{o.attempt_no}</strong>
+                    <span className="lp-micro-tag">{o.channel_code}</span>
+                    <span className={o.status === 'SETTLED' ? 'lp-pill-ok' : 'lp-pill-muted'}>
+                      {o.status}
+                    </span>
+                  </div>
+                  <div className="lp-order-sub mono">
+                    <span>{o.rail}</span>
+                    <span>·</span>
+                    <span>{new Date(o.created_at).toLocaleString()}</span>
+                  </div>
+                </div>
+                <div className="lp-order-amount">
+                  <strong className="num">
+                    +{formatMinorAmount(o.credit_amount_minor, decimals, symbol, o.credit_currency || currency)}
+                  </strong>
+                  <span className="lp-muted num">
+                    {o.wire_currency} {o.wire_amount_minor}
+                  </span>
+                </div>
+              </div>
+            ))}
+
+          {activeTab === 'pulls' &&
+            (rows as PullOrderRowDTO[]).map((o) => (
+              <div key={o.id} className="lp-order-row">
+                <div className="lp-order-main">
+                  <div className="lp-order-title">
+                    <strong>{o.pack_display_name}</strong>
+                    <span className="lp-micro-tag">{o.quantity}x</span>
+                    <span className="lp-micro-tag mono">v{o.pool_version_no}</span>
+                  </div>
+                  <div className="lp-order-sub mono">
+                    <span>{o.order_no}</span>
+                    <span>·</span>
+                    <span>nonce={o.nonce_start}</span>
+                    <span>·</span>
+                    <span>{new Date(o.created_at).toLocaleString()}</span>
+                  </div>
+                </div>
+                <div className="lp-order-amount">
+                  <strong className="num">
+                    -{formatMinorAmount(o.total_price_minor, decimals, symbol, o.currency || currency)}
+                  </strong>
+                  <span className="lp-muted">{o.granted_lineage}</span>
+                </div>
+                <div className="lp-order-actions">
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-secondary lp-btn-sm"
+                    onClick={() => setVerifyDrawId(o.id)}
+                  >
+                    {t(locale, 'reveal.verifyFairness')}
+                  </button>
+                </div>
+              </div>
+            ))}
+
+          {hasMore && (
+            <div style={{ textAlign: 'center', marginTop: 12 }}>
+              <button
+                type="button"
+                className="lp-btn lp-btn-secondary"
+                disabled={loadingMore}
+                onClick={() => void loadTab(activeTab, true, nextCursor)}
+              >
+                {loadingMore ? '...' : t(locale, 'vault.loadMore')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sellback Order Items Modal (Paginated for 100+ items, strictly readonly) */}
+      {detailOrder && (
+        <div className="lp-modal-backdrop" onClick={() => setDetailOrder(null)}>
+          <div className="lp-fairness-modal" style={{ maxWidth: 820 }} onClick={(e) => e.stopPropagation()}>
+            <div className="lp-modal-head">
+              <div>
+                <h3>{t(locale, 'orders.sellbackDetailTitle')}</h3>
+                <span className="lp-muted mono">
+                  {detailOrder.order_no} · {detailOrder.item_count} {t(locale, 'orders.itemsUnit')} ·{' '}
+                  +{formatMinorAmount(detailOrder.total_credit_minor, decimals, symbol, detailOrder.currency || currency)}
+                </span>
+              </div>
+              <button type="button" className="lp-icon-btn" onClick={() => setDetailOrder(null)}>
+                ✕
+              </button>
+            </div>
+            <p className="lp-muted" style={{ marginTop: 0, fontSize: '0.84rem' }}>
+              {t(locale, 'orders.readonlyHistoryHint')}
+            </p>
+            <div className="lp-hist-items-grid">
+              {detailItems.map((it) => (
+                <button
+                  key={it.id}
+                  type="button"
+                  className="lp-hist-item-card"
+                  onClick={() => setInspectHistItem(it)}
+                >
+                  <div className="lp-vault-card-badges">
+                    <span className={`lp-tier-pill is-tier-${resolveTierRank(it.tier_code)}`}>
+                      {it.tier_code}
+                    </span>
+                    <span className="lp-micro-tag">{it.ip_code}</span>
+                  </div>
+                  <div className="lp-hist-item-art">
+                    <SlabCardView
+                      frontImageUrl={it.item_snapshot.front_image_url}
+                      renderMode={it.item_snapshot.card_render_mode}
+                      gradeEntity={it.item_snapshot.grade_entity}
+                      gradeScore={it.item_snapshot.grade_score}
+                      gradeLabel={it.item_snapshot.grade_label}
+                      title={it.sku_name}
+                      size="grid"
+                      allowFlip={false}
+                    />
+                  </div>
+                  <div className="lp-hist-item-name">{it.sku_name}</div>
+                  <div className="lp-hist-item-credit num is-accent">
+                    +{formatMinorAmount(it.credit_minor, decimals, symbol, it.currency || currency)}
+                  </div>
+                </button>
+              ))}
+            </div>
+            {detailHasMore && (
+              <div style={{ textAlign: 'center', marginTop: 14 }}>
+                <button
+                  type="button"
+                  className="lp-btn lp-btn-secondary"
+                  disabled={detailLoading}
+                  onClick={() => void openSellbackDetail(detailOrder, true, detailCursor)}
+                >
+                  {detailLoading ? '...' : t(locale, 'vault.loadMore')}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Readonly 3D History Card Inspector (NO disposition buttons!) */}
+      {inspectHistItem && (
+        <div className="lp-modal-backdrop" style={{ zIndex: 90 }} onClick={() => setInspectHistItem(null)}>
+          <div className="lp-inspect-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="lp-modal-head">
+              <div>
+                <h3>{inspectHistItem.sku_name}</h3>
+                <span className="lp-muted mono">{inspectHistItem.item_no} · {t(locale, 'orders.readonlyBadge')}</span>
+              </div>
+              <button type="button" className="lp-icon-btn" onClick={() => setInspectHistItem(null)}>
+                ✕
+              </button>
+            </div>
+            <div className={`lp-inspect-stage${inspectHistItem.item_snapshot.card_render_mode === 'DIRECT_PHOTO' ? ' is-raw-natural' : ''}`}>
+              <SlabCardView
+                frontImageUrl={inspectHistItem.item_snapshot.front_image_url}
+                backImageUrl={inspectHistItem.item_snapshot.back_image_url || undefined}
+                renderMode={inspectHistItem.item_snapshot.card_render_mode}
+                gradeEntity={inspectHistItem.item_snapshot.grade_entity}
+                gradeScore={inspectHistItem.item_snapshot.grade_score}
+                gradeLabel={inspectHistItem.item_snapshot.grade_label}
+                title={inspectHistItem.sku_name}
+                size="inspector"
+                allowFlip={Boolean(inspectHistItem.item_snapshot.back_image_url)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <FairnessModal
+        open={Boolean(verifyDrawId)}
+        initialDrawId={verifyDrawId ?? undefined}
+        onClose={() => setVerifyDrawId(null)}
+      />
+    </div>
+  );
+}
