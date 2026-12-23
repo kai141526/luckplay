@@ -18,6 +18,7 @@ import (
 
 	"luckplay-core-server/internal/kernel/solvency"
 	"luckplay-core-server/internal/modules/cashier"
+	"luckplay-core-server/internal/modules/marketing/mktport"
 	"luckplay-core-server/internal/modules/shipping"
 	"luckplay-core-server/internal/modules/shipping/calculator"
 	"luckplay-core-server/internal/modules/vaultdisp"
@@ -32,12 +33,17 @@ type ConfigProvider interface {
 }
 
 type Service struct {
-	db        *sql.DB
-	cfg       ConfigProvider
-	logistics BlindLogisticsClient
-	vaultDisp *vaultdisp.Service
-	idGen     *idgen.Generator
-	clock     func() time.Time
+	db          *sql.DB
+	cfg         ConfigProvider
+	logistics   BlindLogisticsClient
+	vaultDisp   *vaultdisp.Service
+	idGen       *idgen.Generator
+	clock       func() time.Time
+	benefitPort mktport.ShippingBenefitPort
+}
+
+func (s *Service) SetBenefitPort(p mktport.ShippingBenefitPort) {
+	s.benefitPort = p
 }
 
 func NewService(db *sql.DB, cfg ConfigProvider, logistics BlindLogisticsClient, vd *vaultdisp.Service, idGen *idgen.Generator, clock func() time.Time) *Service {
@@ -1746,6 +1752,18 @@ func (s *Service) SubmitShortageChoice(ctx context.Context, siteCode string, use
 				refundDelta.FreightRefundDelta, refundDelta.InsuranceRefundDelta,
 				actor, now, parcelID); err != nil {
 				return ShortageChoiceResult{}, err
+			}
+
+			// S7.1 Shortage Voucher Return / 7-Day Reissue Closure (T0-1 Layer 5d -> 5e)
+			if s.benefitPort != nil && parcelSnap.AppliedVoucherID != nil && *parcelSnap.AppliedVoucherID != 0 &&
+				(refundDelta.VoucherAction == calculator.VoucherActionReturnOriginal || refundDelta.VoucherAction == calculator.VoucherActionReissue7D) {
+				actualAct, _, vErr := s.benefitPort.HandleShortageVoucherTx(ctx, tx, siteCode, userID, *parcelSnap.AppliedVoucherID, parcelID, req.PayableID, actor, now)
+				if vErr != nil {
+					return ShortageChoiceResult{}, vErr
+				}
+				if actualAct != "" {
+					refundDelta.VoucherAction = actualAct
+				}
 			}
 		}
 

@@ -13,8 +13,12 @@ export type AdminViewId =
   | 'shipping-zones'
   | 'procurement'
   | 'fulfillment'
+  | 'mkt-overview'
+  | 'mkt-campaigns'
+  | 'mkt-vouchers'
+  | 'mkt-redeem'
+  | 'growth-c2c'
   | 'cms-banners'
-  | 'promo-codes'
   | 'cms-faq'
   | 'event-center'
   | 'pnl-wide';
@@ -219,9 +223,79 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
   {
     id: 'marketing',
     label: {
-      'zh-Hans': '营销与内容 CMS',
-      'zh-Hant': '營銷與內容 CMS',
-      en: 'Marketing & CMS',
+      'zh-Hans': '营销中心',
+      'zh-Hant': '營銷中心',
+      en: 'Marketing Center',
+    },
+    defaultOpen: true,
+    items: [
+      {
+        id: 'mkt-overview',
+        label: {
+          'zh-Hans': '概览与托管预算池',
+          'zh-Hant': '概覽與託管預算池',
+          en: 'Escrow & Overview',
+        },
+        status: 'live',
+        sliceTag: 'S7.1',
+        requiredPerm: 'marketing:read',
+      },
+      {
+        id: 'mkt-campaigns',
+        label: {
+          'zh-Hans': '活动与周签排期',
+          'zh-Hant': '活動與週簽排期',
+          en: 'Campaigns & Weekly',
+        },
+        status: 'live',
+        sliceTag: 'S7.1',
+        requiredPerm: 'marketing:read',
+      },
+      {
+        id: 'mkt-vouchers',
+        label: {
+          'zh-Hans': '卡券与定向直发',
+          'zh-Hant': '卡券與定向直發',
+          en: 'Vouchers & Grants',
+        },
+        status: 'live',
+        sliceTag: 'S7.1',
+        requiredPerm: 'marketing:read',
+      },
+      {
+        id: 'mkt-redeem',
+        label: {
+          'zh-Hans': '口令兑换码',
+          'zh-Hant': '口令兌換碼',
+          en: 'Redeem Codes',
+        },
+        status: 'live',
+        sliceTag: 'S7.1',
+        requiredPerm: 'marketing:read',
+      },
+      {
+        id: 'growth-c2c',
+        label: {
+          'zh-Hans': '好友邀请返佣',
+          'zh-Hant': '好友邀請返傭',
+          en: 'C2C Referrals',
+        },
+        status: 'planned',
+        sliceTag: 'S7.2',
+        plannedSummary: {
+          'zh-Hans': '一级好友邀请返佣与反自刷归因审计，待 S7.2 切片接入。',
+          'zh-Hant': '一級好友邀請返傭與反自刷歸因審計，待 S7.2 切片接入。',
+          en: 'Single-tier friend referral rebates and anti-abuse audits. Unlocked in S7.2.',
+        },
+      },
+    ],
+  },
+  {
+    id: 'cms',
+    label: {
+      'zh-Hans': '内容管理 CMS',
+      'zh-Hant': '內容管理 CMS',
+      en: 'Content CMS',
     },
     defaultOpen: false,
     items: [
@@ -237,33 +311,18 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
         requiredPerm: 'cms:banner:read',
       },
       {
-        id: 'promo-codes',
-        label: {
-          'zh-Hans': '卡券周签与兑换码',
-          'zh-Hant': '卡券週簽與兌換碼',
-          en: 'Vouchers & Codes',
-        },
-        status: 'planned',
-        sliceTag: 'S7.1',
-        plannedSummary: {
-          'zh-Hans': '周签任务、限时优惠券与批量兑换码发放审计，待 S7.1 切片接入。',
-          'zh-Hant': '週簽任務、限時優惠券與批量兌換碼發放審計，待 S7.1 切片接入。',
-          en: 'Weekly check-in rewards, vouchers, and promo code campaigns. Unlocked in S7.1.',
-        },
-      },
-      {
         id: 'cms-faq',
         label: {
-          'zh-Hans': 'C2C 邀请与四语 FAQ',
-          'zh-Hant': 'C2C 邀請與四語 FAQ',
-          en: 'Referrals & FAQ',
+          'zh-Hans': '四语帮助中心 FAQ',
+          'zh-Hant': '四語幫助中心 FAQ',
+          en: '4-Language FAQ',
         },
         status: 'planned',
         sliceTag: 'S7.2',
         plannedSummary: {
-          'zh-Hans': '邀请返佣规则、站点公告与四语帮助中心文章管理，待 S7.2 切片接入。',
-          'zh-Hant': '邀請返傭規則、站點公告與四語幫助中心文章管理，待 S7.2 切片接入。',
-          en: 'Referral incentives, site notices, and 4-language FAQ articles. Unlocked in S7.2.',
+          'zh-Hans': '站点公告与四语帮助中心文章管理，待 S7.2 切片接入。',
+          'zh-Hant': '站點公告與四語幫助中心文章管理，待 S7.2 切片接入。',
+          en: 'Site announcements and 4-language help center articles. Unlocked in S7.2.',
         },
       },
     ],

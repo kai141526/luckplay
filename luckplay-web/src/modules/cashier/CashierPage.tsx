@@ -6,6 +6,8 @@ import {
   parseMajorToMinor,
   webApi,
   type PublicTopupChannel,
+  type TopupQuoteResultDTO,
+  type UserVoucherDTO,
 } from '../../app/api';
 import { serverNowMs } from '../../app/serverClock';
 import { useApp } from '../../app/store';
@@ -45,6 +47,9 @@ export function CashierPage() {
 
   const [selectedCode, setSelectedCode] = useState<string>('');
   const [amountInput, setAmountInput] = useState<string>('');
+  const [topupVouchers, setTopupVouchers] = useState<UserVoucherDTO[]>([]);
+  const [selectedVoucherId, setSelectedVoucherId] = useState<string>('');
+  const [quotePreview, setQuotePreview] = useState<TopupQuoteResultDTO | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -54,9 +59,22 @@ export function CashierPage() {
   // Wipe cashier draft immediately on account switch / logout (zero residue)
   useEffect(() => {
     setAmountInput('');
+    setSelectedVoucherId('');
+    setQuotePreview(null);
     setErrorMsg(null);
     setSubmitting(false);
   }, [accountEpoch]);
+
+  useEffect(() => {
+    if (!user) {
+      setTopupVouchers([]);
+      return;
+    }
+    webApi
+      .listMyVouchers({ apply_domain: 'TOPUP', status: 'AVAILABLE', limit: 30 })
+      .then((res) => setTopupVouchers(res.items ?? []))
+      .catch(() => setTopupVouchers([]));
+  }, [user, accountEpoch]);
 
   // Select first real server-enabled channel whenever channels update
   useEffect(() => {
@@ -81,6 +99,34 @@ export function CashierPage() {
   const symbol = bootstrap?.display_symbol ?? '';
   const currency = bootstrap?.currency ?? 'THB';
 
+  // Live Best-Of top-up quote preview (debounced)
+  useEffect(() => {
+    if (!user || !topupOpen || !selectedChannel) {
+      setQuotePreview(null);
+      return;
+    }
+    const minor = parseMajorToMinor(amountInput, decimals);
+    if (minor === null || minor < selectedChannel.min_credit_minor || minor > selectedChannel.max_credit_minor) {
+      setQuotePreview(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      webApi
+        .quoteTopup(selectedChannel.channel_code, minor, selectedVoucherId || undefined)
+        .then((res) => {
+          if (!cancelled) setQuotePreview(res);
+        })
+        .catch(() => {
+          if (!cancelled) setQuotePreview(null);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [user, topupOpen, selectedChannel, amountInput, decimals, selectedVoucherId]);
+
   const mapError = (err: unknown): string => {
     if (err instanceof ApiError) {
       const key = `err.${err.code}`;
@@ -104,7 +150,12 @@ export function CashierPage() {
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const att = await webApi.createTopup(selectedChannel.channel_code, minor, `topup-${generateNonce()}`);
+      const att = await webApi.createTopup(
+        selectedChannel.channel_code,
+        minor,
+        `topup-${generateNonce()}`,
+        selectedVoucherId || undefined,
+      );
       setActiveCashierAttempt(att);
       setNowMs(serverNowMs());
       await refreshWalletAndTopups();
@@ -232,6 +283,57 @@ export function CashierPage() {
                 disabled={submitting}
               />
             </div>
+
+            {topupVouchers.length > 0 && (
+              <div className="lp-field" style={{ maxWidth: 420 }}>
+                <label htmlFor="lp-topup-voucher">{t(locale, 'cashier.voucherLabel')}</label>
+                <select
+                  id="lp-topup-voucher"
+                  className="lp-select"
+                  style={{ width: '100%' }}
+                  value={selectedVoucherId}
+                  onChange={(e) => setSelectedVoucherId(e.target.value)}
+                  disabled={submitting}
+                >
+                  <option value="">{t(locale, 'cashier.voucherNone')}</option>
+                  {topupVouchers.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.title} ({v.voucher_no})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {quotePreview && (quotePreview.benefit.bonus_minor > 0 || quotePreview.benefit.shipping_vouchers > 0) && (
+              <div
+                style={{
+                  marginBottom: 14,
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  border: '1px solid rgba(212, 175, 55, 0.45)',
+                  background: 'rgba(212, 175, 55, 0.08)',
+                  fontSize: 13,
+                }}
+              >
+                {quotePreview.benefit.bonus_minor > 0 && (
+                  <div style={{ fontWeight: 700, color: 'var(--ok-ink)' }}>
+                    {t(locale, 'cashier.bestOfPreview', {
+                      source: quotePreview.benefit.winning_label || quotePreview.benefit.winning_source,
+                      amount: formatMinorAmount(quotePreview.benefit.bonus_minor, decimals, symbol, currency),
+                    })}
+                  </div>
+                )}
+                {quotePreview.benefit.shipping_vouchers > 0 && (
+                  <div style={{ fontWeight: 600, marginTop: 2 }}>
+                    {t(locale, 'cashier.bestOfShipVouchers', { count: String(quotePreview.benefit.shipping_vouchers) })}
+                  </div>
+                )}
+                <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 4 }}>
+                  {t(locale, 'cashier.bestOfRuleNote')}
+                </div>
+              </div>
+            )}
 
             <button type="submit" className="lp-btn-primary" disabled={submitting || !selectedChannel}>
               {submitting ? t(locale, 'cashier.creating') : t(locale, 'cashier.createOrder')}

@@ -28,6 +28,7 @@ func NewHTTPHandler(svc *Service, adminAuth *adminauth.Service) *HTTPHandler {
 func (h *HTTPHandler) RegisterPublicRoutes(pr *httpx.PublicRouter) {
 	pr.RegisterPublicRoute(http.MethodGet, "/api/v1/wallet/summary", httpx.AuthPlayer, h.handleWalletSummary)
 	pr.RegisterPublicRoute(http.MethodGet, "/api/v1/wallet/topups", httpx.AuthPlayer, h.handleListTopups)
+	pr.RegisterPublicRoute(http.MethodPost, "/api/v1/cashier/topups/quote", httpx.AuthPlayer, h.handleQuoteTopup)
 	pr.RegisterPublicRoute(http.MethodPost, "/api/v1/cashier/topups", httpx.AuthPlayer, h.handleCreateTopup)
 }
 
@@ -95,6 +96,52 @@ func (h *HTTPHandler) handleListTopups(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *HTTPHandler) handleQuoteTopup(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "AUTH_REQUIRED", "player authentication required")
+		return
+	}
+	var body struct {
+		ChannelCode       string    `json:"channel_code"`
+		CreditAmountMinor int64     `json:"credit_amount_minor"`
+		VoucherID         *idgen.ID `json:"voucher_id,omitempty"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "invalid topup quote request")
+		return
+	}
+	res, err := h.svc.QuoteTopup(r.Context(), QuoteTopupInput{
+		UserID:            p.User.ID,
+		SiteCode:          p.User.SiteCode,
+		ChannelCode:       body.ChannelCode,
+		CreditAmountMinor: body.CreditAmountMinor,
+		VoucherID:         body.VoucherID,
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "voucher") {
+			httpx.WriteError(w, r, http.StatusBadRequest, "VOUCHER_NOT_ELIGIBLE", err.Error())
+			return
+		}
+		switch {
+		case errors.Is(err, ErrTopupPolicyClosed):
+			httpx.WriteError(w, r, http.StatusForbidden, "TOPUP_CHANNEL_CLOSED", "topup policy or channel is unconfigured or closed")
+		case errors.Is(err, ErrFXRateUnavailable):
+			httpx.WriteError(w, r, http.StatusServiceUnavailable, "FX_RATE_UNAVAILABLE", "active fx rate is not configured")
+		case errors.Is(err, ErrInvalidAmount):
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_AMOUNT", "amount out of allowed channel limits")
+		case errors.Is(err, ErrAccountFrozen):
+			httpx.WriteError(w, r, http.StatusForbidden, "ACCOUNT_FROZEN", "account is frozen")
+		default:
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		}
+		return
+	}
+	httpx.WriteOK(w, r, res)
+}
+
 func (h *HTTPHandler) handleCreateTopup(w http.ResponseWriter, r *http.Request) {
 	p, ok := auth.PrincipalFromContext(r.Context())
 	if !ok {
@@ -102,8 +149,9 @@ func (h *HTTPHandler) handleCreateTopup(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body struct {
-		ChannelCode       string `json:"channel_code"`
-		CreditAmountMinor int64  `json:"credit_amount_minor"`
+		ChannelCode       string    `json:"channel_code"`
+		CreditAmountMinor int64     `json:"credit_amount_minor"`
+		VoucherID         *idgen.ID `json:"voucher_id,omitempty"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -118,6 +166,7 @@ func (h *HTTPHandler) handleCreateTopup(w http.ResponseWriter, r *http.Request) 
 		SiteCode:          p.User.SiteCode,
 		ChannelCode:       body.ChannelCode,
 		CreditAmountMinor: body.CreditAmountMinor,
+		VoucherID:         body.VoucherID,
 		IdempotencyKey:    idemKey,
 	})
 	if err != nil {
@@ -142,6 +191,8 @@ func (h *HTTPHandler) handleCreateTopup(w http.ResponseWriter, r *http.Request) 
 			httpx.WriteError(w, r, http.StatusServiceUnavailable, "SITE_UNAVAILABLE", "site is unavailable")
 		case errors.Is(err, ErrProviderUnavailable):
 			httpx.WriteError(w, r, http.StatusBadGateway, "PAYIN_PROVIDER_UNAVAILABLE", "payment provider unavailable")
+		case strings.Contains(err.Error(), "voucher"):
+			httpx.WriteError(w, r, http.StatusBadRequest, "VOUCHER_NOT_ELIGIBLE", err.Error())
 		default:
 			httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create topup")
 		}

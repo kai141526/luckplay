@@ -516,6 +516,11 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
                 纯整数配置（禁小数，所有阈值采用 <code>micro_usd</code>，1 USD = 1,000,000；渠道起提额采用站点本币最小单位 <code>minor</code>）。后端严格校验通道轨道、USDT 网络（TRC20/BEP20）与自动/双签门槛顺序。
               </span>
             )}
+            {purpose === 'FIRST_DEPOSIT' && (
+              <span className="luka-field-hint">
+                纯整数配置（禁小数）：必填 <code>enabled</code>、<code>min_qualifying_minor</code>；可选开启首充加赠 <code>bonus_enabled</code>、<code>bonus_bps</code>（1~5000）、<code>max_bonus_minor</code>、<code>bonus_shipping_vouchers</code>（0~3）、<code>shipping_voucher_expire_days</code>（1~365）、<code>escrow_pool_code</code> 与前台顶栏提醒 <code>show_top_banner_hint</code>。
+              </span>
+            )}
           </label>
           {canWrite && (
             <div className="luka-actions-row">

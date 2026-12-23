@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"luckplay-core-server/internal/modules/cashier"
+	"luckplay-core-server/internal/modules/marketing/mktport"
 	"luckplay-core-server/internal/modules/shipping/calculator"
 	"luckplay-core-server/internal/modules/vaultdisp"
 	"luckplay-core-server/internal/platform/idgen"
@@ -34,13 +36,18 @@ type ConfigProvider interface {
 }
 
 type Service struct {
-	db        *sql.DB
-	cfg       ConfigProvider
-	hub       cashier.PayinHubClient
-	vaultDisp *vaultdisp.Service
-	crypto    *CryptoBox
-	idGen     *idgen.Generator
-	clock     func() time.Time
+	db          *sql.DB
+	cfg         ConfigProvider
+	hub         cashier.PayinHubClient
+	vaultDisp   *vaultdisp.Service
+	crypto      *CryptoBox
+	idGen       *idgen.Generator
+	clock       func() time.Time
+	benefitPort mktport.ShippingBenefitPort
+}
+
+func (s *Service) SetBenefitPort(p mktport.ShippingBenefitPort) {
+	s.benefitPort = p
 }
 
 func NewService(db *sql.DB, cfg ConfigProvider, hub cashier.PayinHubClient, vd *vaultdisp.Service, crypto *CryptoBox, idGen *idgen.Generator, clock func() time.Time) *Service {
@@ -240,7 +247,32 @@ func (s *Service) QuoteShipping(ctx context.Context, siteCode string, userID idg
 	if err != nil {
 		return calculator.QuoteResult{}, err
 	}
-	return calculator.ComputeQuote(postalCode, matchedZone, calcItems, nil)
+	var vIn *calculator.VoucherInput
+	if req.VoucherID != nil && *req.VoucherID != 0 {
+		if s.benefitPort == nil {
+			return calculator.QuoteResult{}, fmt.Errorf("%w: shipping voucher service unavailable", ErrInvalidInput)
+		}
+		baseQuote, err := calculator.ComputeQuote(postalCode, matchedZone, calcItems, nil)
+		if err != nil {
+			return calculator.QuoteResult{}, err
+		}
+		var boxFeeUnit int64
+		if baseQuote.CardBoxFeeUnitMinor != nil {
+			boxFeeUnit = *baseQuote.CardBoxFeeUnitMinor
+		}
+		pv, err := s.benefitPort.PreviewShippingVoucher(ctx, siteCode, userID, *req.VoucherID, int(baseQuote.BoxCount), boxFeeUnit, now)
+		if err != nil {
+			return calculator.QuoteResult{}, err
+		}
+		exp := pv.ExpiresAtUTC
+		vIn = &calculator.VoucherInput{
+			VoucherID:        pv.VoucherID,
+			OneBoxFree:       pv.OneBoxFree,
+			MaxDiscountMinor: pv.MaxCapMinor,
+			ExpiresAt:        &exp,
+		}
+	}
+	return calculator.ComputeQuote(postalCode, matchedZone, calcItems, vIn)
 }
 
 func validateItemShippable(it vaultdisp.VaultItem, nowUTC time.Time) error {
@@ -483,7 +515,32 @@ func (s *Service) CreateParcel(ctx context.Context, siteCode string, userID idge
 	}
 
 	// Authoritative server-side recalculation inside lock (defeats client tampering & zone/item drift)
-	quote, err := calculator.ComputeQuote(postalCode, matchedZone, calcItems, nil)
+	var vIn *calculator.VoucherInput
+	if req.VoucherID != nil && *req.VoucherID != 0 {
+		if s.benefitPort == nil {
+			return CreateParcelResponse{}, fmt.Errorf("%w: shipping voucher service unavailable", ErrInvalidInput)
+		}
+		baseQuote, err := calculator.ComputeQuote(postalCode, matchedZone, calcItems, nil)
+		if err != nil {
+			return CreateParcelResponse{}, err
+		}
+		var boxFeeUnit int64
+		if baseQuote.CardBoxFeeUnitMinor != nil {
+			boxFeeUnit = *baseQuote.CardBoxFeeUnitMinor
+		}
+		pv, err := s.benefitPort.PreviewShippingVoucherTx(ctx, tx, siteCode, userID, *req.VoucherID, int(baseQuote.BoxCount), boxFeeUnit, now)
+		if err != nil {
+			return CreateParcelResponse{}, err
+		}
+		exp := pv.ExpiresAtUTC
+		vIn = &calculator.VoucherInput{
+			VoucherID:        pv.VoucherID,
+			OneBoxFree:       pv.OneBoxFree,
+			MaxDiscountMinor: pv.MaxCapMinor,
+			ExpiresAt:        &exp,
+		}
+	}
+	quote, err := calculator.ComputeQuote(postalCode, matchedZone, calcItems, vIn)
 	if err != nil {
 		return CreateParcelResponse{}, err
 	}
@@ -636,7 +693,7 @@ func (s *Service) CreateParcel(ctx context.Context, siteCode string, userID idge
 		return CreateParcelResponse{}, err
 	}
 
-	var unitBoxArg, unitPieceArg, attIDArg, payExpArg any
+	var unitBoxArg, unitPieceArg, attIDArg, payExpArg, appVoucherArg any
 	if quote.CardBoxFeeUnitMinor != nil {
 		unitBoxArg = *quote.CardBoxFeeUnitMinor
 	}
@@ -648,6 +705,9 @@ func (s *Service) CreateParcel(ctx context.Context, siteCode string, userID idge
 	}
 	if payExpiresAt != nil {
 		payExpArg = *payExpiresAt
+	}
+	if quote.AppliedVoucherID != nil && *quote.AppliedVoucherID != 0 {
+		appVoucherArg = *quote.AppliedVoucherID
 	}
 
 	if _, err := tx.ExecContext(ctx, `
@@ -662,17 +722,32 @@ func (s *Service) CreateParcel(ctx context.Context, siteCode string, userID idge
 			recipient_cipher_blob, preview_items_json, tracking_no, carrier_code,
 			actual_carrier_cost_minor, carrier_cost_currency, shipped_at, status, idempotency_key,
 			version, is_delete, create_by, update_by, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 0, '', NULL, ?, ?, 1, 0, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 0, '', NULL, ?, ?, 1, 0, ?, ?, ?, ?)`,
 		parcelID, parcelRef, siteCode, userID, whID, postalCode, quote.ZoneCode, quote.ZoneVersion,
 		quote.ItemCount, quote.TotalSlots, quote.BoxCount, quote.PieceCount, quote.BoxSlotCapacity,
 		unitBoxArg, unitPieceArg, quote.Currency,
 		quote.BoxFeeMinor, quote.PieceFeeMinor, quote.InsuranceRateBps, quote.InsuranceMinMinor, quote.InsuranceFeeMinor,
-		quote.VoucherDiscountMinor, quote.GatewayFeeMinor, quote.PayableFeeMinor,
+		appVoucherArg, quote.VoucherDiscountMinor, quote.GatewayFeeMinor, quote.PayableFeeMinor,
 		quote.PaymentKind, shipChannelCode,
 		attIDArg, payExpArg, claimHMAC, claimHint, string(claimStatus),
 		blindBlob, previewJSON, string(parcelStatus), idem,
 		actor, actor, now, now); err != nil {
 		return CreateParcelResponse{}, err
+	}
+
+	// [T0-1 Layer 5d -> 5e] Lock (or immediately consume for 0-fee bypass) shipping voucher
+	if quote.AppliedVoucherID != nil && *quote.AppliedVoucherID != 0 && s.benefitPort != nil {
+		consumeNow := quote.PaymentKind == calculator.PaymentKindNotRequired
+		discountMicro := int64(0)
+		if quote.VoucherDiscountMinor > 0 && fxOK && fxSnap.SellRateMicro > 0 {
+			_, m, cErr := cashier.ComputeQuoteAmounts("FIAT", site.Currency, site.DisplayDecimals, site.Currency, quote.VoucherDiscountMinor, fxSnap)
+			if cErr == nil {
+				discountMicro = m
+			}
+		}
+		if err := s.benefitPort.LockOrConsumeShippingVoucherTx(ctx, tx, siteCode, userID, *quote.AppliedVoucherID, parcelID, int(quote.BoxCount), quote.VoucherDiscountMinor, discountMicro, consumeNow, actor, now); err != nil {
+			return CreateParcelResponse{}, err
+		}
 	}
 
 	// Lock vault items & insert parcel items (+ procurement tasks if 0-fee & preorder)
@@ -818,6 +893,11 @@ func (s *Service) abortFailedPayinInit(ctx context.Context, parcelID, attemptID,
 			if _, _, err := s.vaultDisp.TransitionAndReleaseOnce(ctx, tx, it, vaultdisp.StatusKept, "", "sys:shipping_abort", now); err != nil {
 				return err
 			}
+		}
+	}
+	if s.benefitPort != nil {
+		if err := s.benefitPort.ReleaseLockedShippingVoucherTx(ctx, tx, parcelID, "sys:shipping_abort", now); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()
@@ -1052,6 +1132,24 @@ func (s *Service) ProcessShippingPaymentCallback(ctx context.Context, attempt ca
 		string(nextParcelStatus), string(nextClaimStatus), actor, now, parcelID); err != nil {
 		return cashier.SettlementOutcome{}, err
 	}
+	if s.benefitPort != nil {
+		var vDiscMinor int64
+		_ = tx.QueryRowContext(ctx, `SELECT voucher_discount_minor FROM br_shipment_parcels WHERE id = ?`, parcelID).Scan(&vDiscMinor)
+		var vDiscMicro int64
+		if vDiscMinor > 0 && attempt.CreditAmountMinor > 0 && attempt.FrozenMicroUSD > 0 {
+			num := new(big.Int).Mul(big.NewInt(vDiscMinor), big.NewInt(attempt.FrozenMicroUSD))
+			q := new(big.Int).Quo(num, big.NewInt(attempt.CreditAmountMinor))
+			if q.IsInt64() {
+				vDiscMicro = q.Int64()
+			}
+			if vDiscMicro <= 0 {
+				vDiscMicro = 1
+			}
+		}
+		if err := s.benefitPort.ConsumeLockedShippingVoucherTx(ctx, tx, parcelID, vDiscMinor, vDiscMicro, actor, now); err != nil {
+			return cashier.SettlementOutcome{}, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return cashier.SettlementOutcome{}, err
@@ -1078,6 +1176,11 @@ func (s *Service) releaseUnpaidParcelInTx(ctx context.Context, tx *sql.Tx, parce
 			if _, _, err := s.vaultDisp.TransitionAndReleaseOnce(ctx, tx, it, vaultdisp.StatusKept, "", actor, now); err != nil {
 				return err
 			}
+		}
+	}
+	if s.benefitPort != nil {
+		if err := s.benefitPort.ReleaseLockedShippingVoucherTx(ctx, tx, parcelID, actor, now); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -5,6 +5,7 @@ import {
   setSessionSignKey,
   webApi,
   type PaymentAttempt,
+  type PlayerRewardsHubDTO,
   type PlayerUser,
   type SiteBootstrap,
   type VerifyOTPData,
@@ -37,6 +38,7 @@ interface AppContextValue {
   user: PlayerUser | null;
   authChecked: boolean;
   wallet: WalletSummary | null;
+  rewardsHub: PlayerRewardsHubDTO | null;
   topups: PaymentAttempt[];
   topupNextCursor: string;
   activeCashierAttempt: PaymentAttempt | null;
@@ -49,6 +51,7 @@ interface AppContextValue {
 
   handleAuthSuccess: (data: VerifyOTPData) => Promise<void>;
   refreshWalletAndTopups: () => Promise<void>;
+  refreshRewardsHub: () => Promise<void>;
   loadMoreTopups: () => Promise<void>;
   logout: (allDevices?: boolean) => Promise<void>;
 }
@@ -87,6 +90,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<PlayerUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [wallet, setWallet] = useState<WalletSummary | null>(null);
+  const [rewardsHub, setRewardsHub] = useState<PlayerRewardsHubDTO | null>(null);
   const [topups, setTopups] = useState<PaymentAttempt[]>([]);
   const [topupNextCursor, setTopupNextCursor] = useState('');
   const [activeCashierAttempt, setActiveCashierAttempt] = useState<PaymentAttempt | null>(null);
@@ -127,6 +131,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSessionSignKey(null);
     setUser(null);
     setWallet(null);
+    setRewardsHub(null);
     setTopups([]);
     setTopupNextCursor('');
     setActiveCashierAttempt(null);
@@ -151,6 +156,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const refreshRewardsHub = useCallback(async () => {
+    try {
+      const hub = user
+        ? await webApi.getPlayerRewardsHub()
+        : await webApi.getPublicRewardsHub(bootstrap?.site_code);
+      setRewardsHub(hub);
+    } catch {
+      // ignore non-fatal rewards hub fetch failures
+    }
+  }, [user, bootstrap?.site_code]);
+
   // Bootstrap site config + probe existing authenticated Cookie session on initial load
   useEffect(() => {
     let cancelled = false;
@@ -173,16 +189,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const me = await webApi.getMe();
         if (cancelled) return;
         setUser(me.user);
-        const [w, list] = await Promise.all([webApi.getWalletSummary(), webApi.listTopups(undefined, 20)]);
+        const [w, list, hub] = await Promise.all([
+          webApi.getWalletSummary(),
+          webApi.listTopups(undefined, 20),
+          webApi.getPlayerRewardsHub().catch(() => null),
+        ]);
         if (cancelled) return;
         setWallet(w);
         setTopups(list.items ?? []);
         setTopupNextCursor(list.next_cursor ?? '');
+        if (hub) setRewardsHub(hub);
       } catch {
         if (!cancelled) {
           setUser(null);
           setWallet(null);
           setTopups([]);
+          webApi.getPublicRewardsHub().then((h) => !cancelled && setRewardsHub(h)).catch(() => {});
         }
       } finally {
         if (!cancelled) setAuthChecked(true);
@@ -251,6 +273,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       user,
       authChecked,
       wallet,
+      rewardsHub,
       topups,
       topupNextCursor,
       activeCashierAttempt,
@@ -261,6 +284,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       closeAuthModal: () => setAuthModalOpen(false),
       handleAuthSuccess,
       refreshWalletAndTopups,
+      refreshRewardsHub,
       loadMoreTopups,
       logout,
     }),
@@ -277,6 +301,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       user,
       authChecked,
       wallet,
+      rewardsHub,
       topups,
       topupNextCursor,
       activeCashierAttempt,
@@ -284,6 +309,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       authModalOpen,
       handleAuthSuccess,
       refreshWalletAndTopups,
+      refreshRewardsHub,
       loadMoreTopups,
       logout,
     ],

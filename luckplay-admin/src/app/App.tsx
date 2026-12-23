@@ -17,6 +17,10 @@ import { ProcurementPage } from '../modules/procurement/ProcurementPage';
 import { FulfillmentPage } from '../modules/fulfillment/FulfillmentPage';
 import { EventCenterPage } from '../modules/event-center/EventCenterPage';
 import { FinancialsOverviewPage } from '../modules/financials/FinancialsOverviewPage';
+import { MarketingOverviewPage } from '../modules/marketing/MarketingOverviewPage';
+import { CampaignsWeeklyPage } from '../modules/marketing/CampaignsWeeklyPage';
+import { VouchersGrantsPage } from '../modules/marketing/VouchersGrantsPage';
+import { RedeemCodesPage } from '../modules/marketing/RedeemCodesPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -121,6 +125,14 @@ export function App() {
         return <WarehousePage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'pack-studio':
         return <PackStudioPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'mkt-overview':
+        return <MarketingOverviewPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'mkt-campaigns':
+        return <CampaignsWeeklyPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'mkt-vouchers':
+        return <VouchersGrantsPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'mkt-redeem':
+        return <RedeemCodesPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cms-banners':
         return <BannersPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cashout-review':

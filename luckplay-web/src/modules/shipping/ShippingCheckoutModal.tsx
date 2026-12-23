@@ -6,6 +6,7 @@ import {
   type CreateParcelResponseDTO,
   type PlayerAddressDTO,
   type ShippingQuoteDTO,
+  type UserVoucherDTO,
   type VaultListItemDTO,
 } from '../../app/api';
 import { useApp } from '../../app/store';
@@ -37,6 +38,8 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
 
   const [addresses, setAddresses] = useState<PlayerAddressDTO[]>([]);
   const [addressId, setAddressId] = useState('');
+  const [shippingVouchers, setShippingVouchers] = useState<UserVoucherDTO[]>([]);
+  const [voucherId, setVoucherId] = useState('');
   const [channelCode, setChannelCode] = useState('');
   const [quote, setQuote] = useState<ShippingQuoteDTO | null>(null);
   const [quoteErr, setQuoteErr] = useState<string | null>(null);
@@ -52,9 +55,14 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
     if (!open) return;
     setSubmitErr(null);
     setZeroConfirmed(false);
+    setVoucherId('');
     if (externalChannels.length > 0 && !channelCode) {
       setChannelCode(externalChannels[0].channel_code);
     }
+    webApi
+      .listMyVouchers({ apply_domain: 'SHIPPING', status: 'AVAILABLE', limit: 30 })
+      .then((res) => setShippingVouchers(res.items ?? []))
+      .catch(() => setShippingVouchers([]));
     webApi
       .listAddresses()
       .then((res) => {
@@ -79,8 +87,12 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
       const q = await webApi.quoteShipping({
         vault_item_ids: items.map((it) => it.id),
         address_id: addressId,
+        ...(voucherId ? { voucher_id: voucherId } : {}),
       });
       setQuote(q);
+      if (q.box_count <= 0 && voucherId) {
+        setVoucherId('');
+      }
     } catch (err) {
       setQuote(null);
       if (err instanceof ApiError && err.code === 'SHIPPING_ZONE_UNAVAILABLE') {
@@ -92,7 +104,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
     } finally {
       setLoadingQuote(false);
     }
-  }, [open, addressId, items, locale]);
+  }, [open, addressId, items, locale, voucherId]);
 
   useEffect(() => {
     void fetchQuote();
@@ -121,6 +133,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
           vault_item_ids: items.map((it) => it.id),
           address_id: addressId,
           expected_quote_digest: quote.quote_digest,
+          voucher_id: quote.box_count > 0 && voucherId ? voucherId : undefined,
           channel_code: isZeroPay ? undefined : channelCode,
           zero_fee_confirmed: isZeroPay ? true : undefined,
         },
@@ -235,6 +248,37 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
           )}
         </div>
 
+        {/* Shipping Voucher Selector (Strictly disabled on 0-box sealed-only parcels) */}
+        <div className="lp-field-card" style={{ marginBottom: 12 }}>
+          <strong style={{ fontSize: '0.88rem', display: 'block', marginBottom: 6 }}>
+            {t(locale, 'shipping.voucherLabel')}
+          </strong>
+          {quote && quote.box_count <= 0 ? (
+            <p className="lp-muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+              {t(locale, 'shipping.voucherSealedDisabled')}
+            </p>
+          ) : shippingVouchers.length === 0 ? (
+            <p className="lp-muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+              {t(locale, 'shipping.voucherNoEligible')}
+            </p>
+          ) : (
+            <select
+              className="lp-select"
+              style={{ width: '100%' }}
+              value={voucherId}
+              disabled={loadingQuote || submitting}
+              onChange={(e) => setVoucherId(e.target.value)}
+            >
+              <option value="">{t(locale, 'shipping.voucherNone')}</option>
+              {shippingVouchers.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.title} ({v.voucher_no})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
         {quoteErr && <div className="lp-banner is-err">{quoteErr}</div>}
         {submitErr && <div className="lp-banner is-err">{submitErr}</div>}
 
@@ -284,6 +328,14 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
                   {formatMinorAmount(quote.insurance_fee_minor, decimals, symbol, currency)}
                 </strong>
               </div>
+              {quote.voucher_discount_minor > 0 && (
+                <div className="lp-field-meta" style={{ color: 'var(--ok-ink)' }}>
+                  <span>{t(locale, 'shipping.voucherDiscountLabel')}</span>
+                  <strong className="num">
+                    -{formatMinorAmount(quote.voucher_discount_minor, decimals, symbol, currency)}
+                  </strong>
+                </div>
+              )}
               {quote.gateway_fee_minor > 0 && (
                 <div className="lp-field-meta">
                   <span>{t(locale, 'shipping.gatewayFeeLabel')}</span>

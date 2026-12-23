@@ -353,6 +353,10 @@ func writeShippingErr(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, ErrProviderUnavailable):
 		httpx.WriteError(w, r, http.StatusServiceUnavailable, "SHIPPING_SERVICE_UNAVAILABLE", err.Error())
 	default:
+		if strings.Contains(strings.ToLower(err.Error()), "voucher") {
+			httpx.WriteError(w, r, http.StatusBadRequest, "VOUCHER_NOT_ELIGIBLE", err.Error())
+			return
+		}
 		httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 	}
 }

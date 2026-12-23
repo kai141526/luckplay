@@ -11,6 +11,7 @@ import (
 
 	"luckplay-core-server/internal/kernel/ledger"
 	"luckplay-core-server/internal/kernel/solvency"
+	"luckplay-core-server/internal/modules/marketing/mktport"
 	"luckplay-core-server/internal/platform/idgen"
 )
 
@@ -125,12 +126,23 @@ type PaymentAttempt struct {
 	PaidAt            *time.Time `json:"paid_at,omitempty"`
 	SettledAt         *time.Time `json:"settled_at,omitempty"`
 	FailureReason     string     `json:"failure_reason,omitempty"`
+	AppliedVoucherID  *idgen.ID  `json:"applied_voucher_id,omitempty"` // transient lock target on creation (S7.1)
 	Version           uint64     `json:"version"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
-// WalletSummary exposes ONLY the single merged playable balance to players (T0-2).
+type TopupQuoteResult struct {
+	SiteCode          string                    `json:"site_code"`
+	ChannelCode       string                    `json:"channel_code"`
+	Rail              string                    `json:"rail"`
+	WireCurrency      string                    `json:"wire_currency"`
+	WireAmountMinor   int64                     `json:"wire_amount_minor"`
+	CreditCurrency    string                    `json:"credit_currency"`
+	CreditAmountMinor int64                     `json:"credit_amount_minor"`
+	FrozenMicroUSD    int64                     `json:"frozen_micro_usd"`
+	Benefit           mktport.TopupBenefitQuote `json:"benefit"`
+}
 type WalletSummary struct {
 	SiteCode              string `json:"site_code"`
 	Currency              string `json:"currency"`

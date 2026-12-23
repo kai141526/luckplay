@@ -65,10 +65,10 @@
 | [S6.1 事件投递表与 3 次自动重试 Worker](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md) | `HIGH` | core | `0013`: `br_event_deliveries` | 扇出、`SKIP LOCKED` 3 次重试、僵尸锁回收、死信告警与 Backfill 回补（可前置） | `✅ 已完成` |
 | [S6.2 Admin 事件中心查询与手动重试](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.2-admin-event-console.md) | `NORMAL` | core / admin | 无 | 0 JOIN 按单号/状态游标查询、脱敏载荷、单条/批量（<=50）手动重试（与 S6.1 同批） | `✅ 已完成` |
 | [S6.3 全站与单包小时统计宽表及财务总览](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.3-reporting-wide-tables.md) | `NORMAL` | core / admin | `0014`: `rpt_site_stats_hourly`, `rpt_pack_stats_hourly`, `rpt_applied_events` | UTC 小时桶动态切时区、单包 Realised RTP（对齐 Luka、砍 `rpt_order_wide`、滞后落地） | `✅ 已完成` |
-| **[S7 总览](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/README.md)** | — | core / web / admin | `0015+` | 首充/周签/卡券/兑换码/邀请/FAQ 与账号安全 | `⬜ 待开工` |
-| [S7.1 首充、周签、运费券/加赠券与兑换码](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.1-vouchers-and-checkin.md) | `HIGH` | core / web / admin | `0015`: `mkt_weekly_*`, `mkt_user_vouchers`, `mkt_redeem_*` | 含部分缺货“最后卡箱消失退原券/过期补 7 天”闭环 | `⬜ 待开工` |
-| [S7.2 C2C 邀请与四语 FAQ](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.2-referral-and-faq.md) | `NORMAL` | core / web / admin | `0016`: `mkt_referral_*`, `mkt_cms_faqs` | 注册期绑码、月限额防刷、首页与藏品库同源四语 FAQ | `⬜ 待开工` |
-| [S7.3 个人资料、头像与双步换邮](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.3-profile-and-account-security.md) | `NORMAL` | core / web / admin | 无 | 昵称校验与风控屏蔽、像素头像、在途折现锁定换邮 | `⬜ 待开工` |
+| **[S7 总览](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/README.md)** | — | core / web / admin | `0015`~`0016` | 营销域底座与策略引擎（`S7.1` 单批）+ 邀请/FAQ/资料换邮（`S7.2+S7.3` 合批） | `🟡 进行中 (1/3)` |
+| [S7.1 营销域底座、卡券模板、首充/周签/策略活动与兑换码](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.1-vouchers-and-checkin.md) | `HIGH` | core / web / admin | `0015`: `mkt_voucher_templates`, `mkt_user_vouchers`, `mkt_reward_grants`, `mkt_campaigns`, `mkt_weekly_*`, `mkt_redeem_*`, `mkt_admin_grants` | 0改表策略扩展、司库托管池联动、双签定向发奖与 S5 退补券闭环 | `✅ 已完成` |
+| [S7.2 C2C 邀请与四语 FAQ](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.2-referral-and-faq.md) | `NORMAL` | core / web / admin | `0016`: `mkt_referral_*`, `mkt_cms_faqs` | 归入营销域复用托管池与发放总账、注册期绑码、同源四语 FAQ | `⬜ 待开工` |
+| [S7.3 个人资料、头像与双步换邮](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.3-profile-and-account-security.md) | `NORMAL` | core / web / admin | `0016`: `bd_user_profiles` | 昵称校验与风控屏蔽、像素头像、在途折现锁定换邮（与 S7.2 合批） | `⬜ 待开工` |
 
 ### Phase 3 · 真实第三方接入与生产硬化
 | 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |

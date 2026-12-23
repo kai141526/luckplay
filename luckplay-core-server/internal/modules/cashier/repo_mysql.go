@@ -13,6 +13,7 @@ import (
 
 	"luckplay-core-server/internal/kernel/ledger"
 	"luckplay-core-server/internal/kernel/solvency"
+	"luckplay-core-server/internal/modules/marketing/mktport"
 	"luckplay-core-server/internal/platform/idgen"
 )
 
@@ -23,6 +24,7 @@ type VaultUnlockHook func(ctx context.Context, tx *sql.Tx, userID idgen.ID, acto
 type MySQLRepository struct {
 	db            *sql.DB
 	vaultUnlocker VaultUnlockHook
+	benefitPort   mktport.TopupBenefitPort
 }
 
 func NewMySQLRepository(db *sql.DB) *MySQLRepository {
@@ -31,6 +33,10 @@ func NewMySQLRepository(db *sql.DB) *MySQLRepository {
 
 func (r *MySQLRepository) SetVaultUnlockHook(hook VaultUnlockHook) {
 	r.vaultUnlocker = hook
+}
+
+func (r *MySQLRepository) SetBenefitPort(p mktport.TopupBenefitPort) {
+	r.benefitPort = p
 }
 
 func isMySQLDup(err error) bool {
@@ -229,6 +235,11 @@ INSERT INTO br_payment_attempts (
 		}
 		return CreateAttemptResult{}, err
 	}
+	if attempt.AppliedVoucherID != nil && *attempt.AppliedVoucherID != 0 && r.benefitPort != nil {
+		if err := r.benefitPort.LockTopupVoucherTx(ctx, tx, attempt.SiteCode, attempt.UserID, *attempt.AppliedVoucherID, attempt.ID, attempt.CreditAmountMinor, actor, attempt.CreatedAt.UTC()); err != nil {
+			return CreateAttemptResult{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return CreateAttemptResult{}, err
 	}
@@ -268,21 +279,45 @@ WHERE id = ? AND status = ? AND is_delete = 0`
 }
 
 func (r *MySQLRepository) MarkAttemptCreateFailedTx(ctx context.Context, attemptID idgen.ID, reason, actor string, nowUTC time.Time) error {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	const upd = `
 UPDATE br_payment_attempts
 SET status = ?, failure_reason = ?, version = version + 1, update_by = ?, updated_at = ?
 WHERE id = ? AND status = ? AND is_delete = 0`
-	_, err := r.db.ExecContext(ctx, upd, StatusFailed, reason, actor, nowUTC.UTC(), attemptID, StatusInitiated)
-	return err
+	if _, err := tx.ExecContext(ctx, upd, StatusFailed, reason, actor, nowUTC.UTC(), attemptID, StatusInitiated); err != nil {
+		return err
+	}
+	if r.benefitPort != nil {
+		if err := r.benefitPort.ReleaseTopupVoucherTx(ctx, tx, attemptID, actor, nowUTC.UTC()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (r *MySQLRepository) MarkAttemptExpiredTx(ctx context.Context, attemptID idgen.ID, actor string, nowUTC time.Time) error {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	const upd = `
 UPDATE br_payment_attempts
 SET status = ?, failure_reason = 'PAY_WINDOW_EXPIRED', version = version + 1, update_by = ?, updated_at = ?
 WHERE id = ? AND status IN (?, ?) AND is_delete = 0`
-	_, err := r.db.ExecContext(ctx, upd, StatusExpired, actor, nowUTC.UTC(), attemptID, StatusInitiated, StatusPendingPay)
-	return err
+	if _, err := tx.ExecContext(ctx, upd, StatusExpired, actor, nowUTC.UTC(), attemptID, StatusInitiated, StatusPendingPay); err != nil {
+		return err
+	}
+	if r.benefitPort != nil {
+		if err := r.benefitPort.ReleaseTopupVoucherTx(ctx, tx, attemptID, actor, nowUTC.UTC()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func lockOrInitWalletTx(ctx context.Context, tx *sql.Tx, userID idgen.ID, siteCode, currency, actor string, nowUTC time.Time) (ledger.Account, error) {
@@ -596,6 +631,11 @@ WHERE id = ?`
 			}
 			return SettlementOutcome{}, err
 		}
+		if r.benefitPort != nil {
+			if err := r.benefitPort.ReleaseTopupVoucherTx(ctx, tx, att.ID, p.Actor, effectiveNow); err != nil {
+				return SettlementOutcome{}, err
+			}
+		}
 		if err := tx.Commit(); err != nil {
 			return SettlementOutcome{}, err
 		}
@@ -630,6 +670,11 @@ WHERE id = ?`
 			}
 			return SettlementOutcome{}, err
 		}
+		if r.benefitPort != nil {
+			if err := r.benefitPort.ReleaseTopupVoucherTx(ctx, tx, att.ID, p.Actor, effectiveNow); err != nil {
+				return SettlementOutcome{}, err
+			}
+		}
 		if err := tx.Commit(); err != nil {
 			return SettlementOutcome{}, err
 		}
@@ -648,6 +693,11 @@ WHERE id = ?`
 				return SettlementOutcome{}, ErrProviderTxDuplicate
 			}
 			return SettlementOutcome{}, err
+		}
+		if r.benefitPort != nil {
+			if err := r.benefitPort.ReleaseTopupVoucherTx(ctx, tx, att.ID, p.Actor, effectiveNow); err != nil {
+				return SettlementOutcome{}, err
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			return SettlementOutcome{}, err
@@ -876,6 +926,28 @@ UPDATE br_rail_cover_buckets
 SET unencumbered_reserve_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ?
 WHERE site_code = ? AND rail = ?`
 		if _, err := tx.ExecContext(ctx, updRailCov, nextRailReserve, p.Actor, p.NowUTC.UTC(), att.SiteCode, string(rail)); err != nil {
+			return SettlementOutcome{}, err
+		}
+	}
+
+	// Persist 5.5: S7.1 Best-Of Marketing Top-up Bonus & Welcome Shipping Voucher (T0-1 Layer 5d -> 5e)
+	if r.benefitPort != nil && att.Purpose == PurposeTopup {
+		finalFirstDep := firstDepInt == 1 || unlockDelta.Unlocked
+		if _, err := r.benefitPort.SettleTopupBenefitTx(ctx, tx, mktport.TopupBenefitSettleInput{
+			SiteCode:              att.SiteCode,
+			Currency:              att.CreditCurrency,
+			UserID:                userID,
+			UserPublicUID:         pubUID,
+			AttemptID:             att.ID,
+			AttemptNo:             att.AttemptNo,
+			CreditAmountMinor:     att.CreditAmountMinor,
+			FrozenMicroUSD:        att.FrozenMicroUSD,
+			FXRateSnapshotID:      att.FXRateSnapshotID,
+			JustUnlockedFirstDep:  unlockDelta.Unlocked,
+			FirstDepositCompleted: finalFirstDep,
+			Actor:                 p.Actor,
+			NowUTC:                effectiveNow,
+		}); err != nil {
 			return SettlementOutcome{}, err
 		}
 	}

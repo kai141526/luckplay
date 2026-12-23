@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"luckplay-core-server/internal/kernel/ledger"
+	"luckplay-core-server/internal/modules/marketing/mktport"
 	"luckplay-core-server/internal/platform/idgen"
 )
 
@@ -23,10 +24,18 @@ type Service struct {
 	idGen           *idgen.Generator
 	clock           func() time.Time
 	shippingHandler ShippingCallbackHandler
+	benefitPort     mktport.TopupBenefitPort
 }
 
 func (s *Service) SetShippingCallbackHandler(fn ShippingCallbackHandler) {
 	s.shippingHandler = fn
+}
+
+func (s *Service) SetBenefitPort(p mktport.TopupBenefitPort) {
+	s.benefitPort = p
+	if mr, ok := s.repo.(*MySQLRepository); ok {
+		mr.SetBenefitPort(p)
+	}
 }
 
 func NewService(repo Repository, cfg ConfigProvider, hub PayinHubClient, idGen *idgen.Generator, clock func() time.Time) *Service {
@@ -96,7 +105,87 @@ type CreateTopupInput struct {
 	SiteCode          string
 	ChannelCode       string
 	CreditAmountMinor int64
+	VoucherID         *idgen.ID
 	IdempotencyKey    string
+}
+
+type QuoteTopupInput struct {
+	UserID            idgen.ID
+	SiteCode          string
+	ChannelCode       string
+	CreditAmountMinor int64
+	VoucherID         *idgen.ID
+}
+
+// QuoteTopup previews wire amount, frozen micro_usd, and best-of marketing bonus (S7.1) without locking any state.
+func (s *Service) QuoteTopup(ctx context.Context, in QuoteTopupInput) (TopupQuoteResult, error) {
+	siteCode := strings.ToUpper(strings.TrimSpace(in.SiteCode))
+	now := s.clock().UTC()
+	uSite, uCur, isFrozen, firstDep, _, err := s.repo.GetUserSummaryState(ctx, in.UserID)
+	if err != nil {
+		return TopupQuoteResult{}, err
+	}
+	if isFrozen {
+		return TopupQuoteResult{}, ErrAccountFrozen
+	}
+	if !strings.EqualFold(uSite, siteCode) {
+		return TopupQuoteResult{}, ErrSiteUnavailable
+	}
+	site, err := s.cfg.GetActiveSite(ctx, siteCode)
+	if err != nil {
+		return TopupQuoteResult{}, ErrSiteUnavailable
+	}
+	topupPol, ok, err := s.cfg.GetActiveTopupPolicy(ctx, siteCode, now)
+	if err != nil {
+		return TopupQuoteResult{}, err
+	}
+	if !ok || !topupPol.Enabled {
+		return TopupQuoteResult{}, ErrTopupPolicyClosed
+	}
+	ch, ok := findEnabledChannel(topupPol, in.ChannelCode)
+	if !ok || !ledger.ValidActiveRail(ch.Rail) {
+		return TopupQuoteResult{}, ErrTopupPolicyClosed
+	}
+	if in.CreditAmountMinor < ch.MinCreditMinor || in.CreditAmountMinor > ch.MaxCreditMinor {
+		return TopupQuoteResult{}, ErrInvalidAmount
+	}
+	fx, ok, err := s.cfg.GetActiveFXRate(ctx, siteCode, now)
+	if err != nil {
+		return TopupQuoteResult{}, err
+	}
+	if !ok {
+		return TopupQuoteResult{}, ErrFXRateUnavailable
+	}
+	wireMinor, frozenMicroUSD, err := ComputeQuoteAmounts(ch.Rail, uCur, site.DisplayDecimals, ch.WireCurrency, in.CreditAmountMinor, fx)
+	if err != nil {
+		return TopupQuoteResult{}, err
+	}
+	var benefit mktport.TopupBenefitQuote
+	if s.benefitPort != nil {
+		benefit, err = s.benefitPort.QuoteTopupBenefit(ctx, mktport.TopupBenefitQuoteInput{
+			SiteCode:              siteCode,
+			Currency:              uCur,
+			UserID:                in.UserID,
+			CreditAmountMinor:     in.CreditAmountMinor,
+			FirstDepositCompleted: firstDep,
+			VoucherID:             in.VoucherID,
+			NowUTC:                now,
+		})
+		if err != nil {
+			return TopupQuoteResult{}, err
+		}
+	}
+	return TopupQuoteResult{
+		SiteCode:          siteCode,
+		ChannelCode:       strings.ToUpper(strings.TrimSpace(ch.ChannelCode)),
+		Rail:              string(ch.Rail),
+		WireCurrency:      strings.ToUpper(strings.TrimSpace(ch.WireCurrency)),
+		WireAmountMinor:   wireMinor,
+		CreditCurrency:    uCur,
+		CreditAmountMinor: in.CreditAmountMinor,
+		FrozenMicroUSD:    frozenMicroUSD,
+		Benefit:           benefit,
+	}, nil
 }
 
 func findEnabledChannel(pol TopupPolicyConfig, channelCode string) (TopupChannelConfig, bool) {
@@ -217,6 +306,7 @@ func (s *Service) CreateTopup(ctx context.Context, in CreateTopupInput) (Payment
 		FrozenMicroUSD:    frozenMicroUSD,
 		FeeMinor:          0,
 		Status:            StatusInitiated,
+		AppliedVoucherID:  in.VoucherID,
 		PayExpiresAt:      now.Add(time.Duration(ttlSec) * time.Second),
 		CreatedAt:         now,
 		UpdatedAt:         now,

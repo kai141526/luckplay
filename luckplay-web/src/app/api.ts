@@ -755,12 +755,27 @@ export const webApi = {
     return apiRequest<{ items: PaymentAttempt[]; next_cursor: string }>(`/api/v1/wallet/topups?${qs.toString()}`);
   },
 
-  createTopup: (channelCode: string, creditAmountMinor: number, idempotencyKey: string) =>
+  quoteTopup: (channelCode: string, creditAmountMinor: number, voucherId?: string) =>
+    apiRequest<TopupQuoteResultDTO>('/api/v1/cashier/topups/quote', {
+      method: 'POST',
+      signed: true,
+      body: {
+        channel_code: channelCode,
+        credit_amount_minor: creditAmountMinor,
+        ...(voucherId ? { voucher_id: voucherId } : {}),
+      },
+    }),
+
+  createTopup: (channelCode: string, creditAmountMinor: number, idempotencyKey: string, voucherId?: string) =>
     apiRequest<PaymentAttempt>('/api/v1/cashier/topups', {
       method: 'POST',
       signed: true,
       headers: { 'Idempotency-Key': idempotencyKey },
-      body: { channel_code: channelCode, credit_amount_minor: creditAmountMinor },
+      body: {
+        channel_code: channelCode,
+        credit_amount_minor: creditAmountMinor,
+        ...(voucherId ? { voucher_id: voucherId } : {}),
+      },
     }),
 
   listPublicPacks: (ipCode?: string) => {
@@ -982,6 +997,7 @@ export const webApi = {
       vault_item_ids: string[];
       address_id: string;
       expected_quote_digest: string;
+      voucher_id?: string;
       channel_code?: string;
       zero_fee_confirmed?: boolean;
     },
@@ -993,6 +1009,50 @@ export const webApi = {
       headers: { 'Idempotency-Key': idempotencyKey },
       body: payload,
     }),
+
+  // S7.1 Marketing Rewards Hub, Weekly Check-in, Vouchers & Redeem Codes
+  getPublicRewardsHub: (siteCode?: string) => {
+    const qs = siteCode ? `?site_code=${encodeURIComponent(siteCode)}` : '';
+    return apiRequest<PlayerRewardsHubDTO>(`/api/v1/public/rewards/hub${qs}`);
+  },
+
+  getPlayerRewardsHub: () => apiRequest<PlayerRewardsHubDTO>('/api/v1/rewards/hub'),
+
+  claimWeeklyCheckin: (payload: {
+    expected_week_start: string;
+    expected_day_no: number;
+    expected_reward_type: string;
+  }) =>
+    apiRequest<WeeklyLoginClaimDTO>('/api/v1/rewards/weekly-checkin/claim', {
+      method: 'POST',
+      signed: true,
+      body: payload,
+    }),
+
+  listMyVouchers: (params?: { apply_domain?: string; status?: string; cursor?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.apply_domain) qs.set('apply_domain', params.apply_domain);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.cursor) qs.set('cursor', params.cursor);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<{ items: UserVoucherDTO[]; next_cursor?: string; has_more: boolean }>(`/api/v1/rewards/vouchers${suffix}`);
+  },
+
+  redeemPromoCode: (code: string) =>
+    apiRequest<RedeemCodeClaimDTO>('/api/v1/rewards/redeem', {
+      method: 'POST',
+      signed: true,
+      body: { code },
+    }),
+
+  listRedeemHistory: (cursor?: string, limit = 20) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (cursor) qs.set('cursor', cursor);
+    return apiRequest<{ items: RedeemCodeClaimDTO[]; next_cursor?: string; has_more: boolean }>(
+      `/api/v1/rewards/redeem-history?${qs.toString()}`,
+    );
+  },
 
   listShippingParcels: (cursor?: string, limit = 20) => {
     const qs = new URLSearchParams({ limit: String(limit) });
@@ -1347,4 +1407,114 @@ export interface ShortageChoiceResultDTO {
   parcel_cancelled: boolean;
   payout_order_no?: string;
   credited_minor?: number;
+}
+
+export interface TopupBenefitQuoteDTO {
+  winning_source: string;
+  winning_campaign_id: string;
+  winning_label: string;
+  bonus_minor: number;
+  voucher_applied: boolean;
+  voucher_id?: string;
+  shipping_vouchers: number;
+}
+
+export interface TopupQuoteResultDTO {
+  site_code: string;
+  channel_code: string;
+  rail: string;
+  wire_currency: string;
+  wire_amount_minor: number;
+  credit_currency: string;
+  credit_amount_minor: number;
+  frozen_micro_usd: number;
+  benefit: TopupBenefitQuoteDTO;
+}
+
+export interface PlayerWeeklyDayDTO {
+  day_no: number;
+  reward_type: 'CREDITS' | 'SHIPPING_1BOX_FREE' | 'TOPUP_BONUS' | string;
+  amount_minor: number;
+  is_grand_prize: boolean;
+  label_i18n?: Record<string, string>;
+  state: 'CLAIMED' | 'CLAIMABLE' | 'LOCKED_THRESHOLD' | 'MISSED' | 'UPCOMING';
+}
+
+export interface PlayerRewardsHubDTO {
+  site_code: string;
+  currency: string;
+  display_symbol: string;
+  display_decimals: number;
+  has_claimable_reward: boolean;
+  available_voucher_count: number;
+  first_deposit: {
+    configured: boolean;
+    eligible: boolean;
+    show_top_banner_hint: boolean;
+    min_qualifying_minor: number;
+    bonus_bps: number;
+    max_bonus_minor: number;
+    bonus_shipping_vouchers: number;
+  };
+  active_topup_period: {
+    active: boolean;
+    campaign_code?: string;
+    title?: string;
+    title_i18n?: Record<string, string>;
+    min_topup_minor?: number;
+    bonus_bps?: number;
+    max_bonus_minor?: number;
+    max_uses_per_user?: number;
+    my_used_count?: number;
+    ends_at?: string;
+  };
+  weekly_checkin: {
+    active: boolean;
+    week_start_date?: string;
+    today_day_no: number;
+    min_topup_minor: number;
+    qualifying_topup_minor: number;
+    qualified: boolean;
+    days?: PlayerWeeklyDayDTO[];
+  };
+}
+
+export interface WeeklyLoginClaimDTO {
+  id: string;
+  week_start_date: string;
+  day_no: number;
+  reward_type: string;
+  currency: string;
+  reward_minor: number;
+  credit_bucket?: string;
+  voucher_id?: string;
+  claimed_at: string;
+}
+
+export interface UserVoucherDTO {
+  id: string;
+  voucher_no: string;
+  site_code: string;
+  currency: string;
+  apply_domain: 'SHIPPING' | 'TOPUP' | string;
+  voucher_type: 'SHIPPING_1BOX_FREE' | 'TOPUP_BONUS' | string;
+  title: string;
+  benefit_spec_json: Record<string, number>;
+  source_type: string;
+  status: 'AVAILABLE' | 'LOCKED' | 'USED' | 'EXPIRED' | 'VOIDED' | 'REFUNDED_REISSUED';
+  used_discount_minor: number;
+  expires_at: string;
+  used_at?: string;
+  created_at: string;
+}
+
+export interface RedeemCodeClaimDTO {
+  id: string;
+  claim_no: string;
+  code_mask: string;
+  currency: string;
+  reward_kind: string;
+  reward_minor: number;
+  credit_bucket: string;
+  claimed_at: string;
 }

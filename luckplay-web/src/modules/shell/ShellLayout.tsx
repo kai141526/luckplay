@@ -3,6 +3,7 @@ import { formatMinorAmount } from '../../app/api';
 import { useApp, type ThemeMode } from '../../app/store';
 import { LOCALE_LABELS, t, type WebLocale } from '../../i18n';
 import { AuthModal } from '../auth/AuthModal';
+import { formatBpsPercent } from '../rewards/rewardsUtils';
 
 export function ShellLayout() {
   const {
@@ -17,6 +18,7 @@ export function ShellLayout() {
     setThemeMode,
     user,
     wallet,
+    rewardsHub,
     openAuthModal,
     logout,
   } = useApp();
@@ -49,8 +51,22 @@ export function ShellLayout() {
             <NavLink to="/orders" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
               {t(locale, 'nav.orders')}
             </NavLink>
-            <NavLink to="/rewards" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
+            <NavLink to="/rewards" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`} style={{ position: 'relative' }}>
               {t(locale, 'nav.rewards')}
+              {rewardsHub?.has_claimable_reward && (
+                <span
+                  aria-label="Claimable reward"
+                  style={{
+                    position: 'absolute',
+                    top: 6,
+                    right: 4,
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: '#ef4444',
+                  }}
+                />
+              )}
             </NavLink>
             <NavLink to="/cashier" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
               {t(locale, 'nav.cashier')}
@@ -133,6 +149,43 @@ export function ShellLayout() {
                 tz: bootstrap.iana_timezone,
               })}
             </div>
+            {bootstrap && rewardsHub?.first_deposit?.show_top_banner_hint && (
+              <div
+                style={{
+                  marginBottom: 14,
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  border: '1px solid rgba(212, 175, 55, 0.45)',
+                  background: 'linear-gradient(90deg, rgba(212,175,55,0.16), rgba(212,175,55,0.04))',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  fontSize: 13,
+                }}
+              >
+                <strong>
+                  {t(locale, 'rewards.firstDepositBanner', {
+                    pct: formatBpsPercent(rewardsHub.first_deposit.bonus_bps),
+                    max: formatMinorAmount(
+                      rewardsHub.first_deposit.max_bonus_minor,
+                      bootstrap.display_decimals,
+                      bootstrap.display_symbol,
+                      bootstrap.currency,
+                    ),
+                  })}
+                  {rewardsHub.first_deposit.bonus_shipping_vouchers > 0
+                    ? t(locale, 'rewards.firstDepositBannerShip', {
+                        count: String(rewardsHub.first_deposit.bonus_shipping_vouchers),
+                      })
+                    : ''}
+                </strong>
+                <button type="button" className="lp-btn-primary" style={{ padding: '5px 12px', fontSize: 12 }} onClick={() => navigate('/cashier')}>
+                  {t(locale, 'rewards.goTopup')}
+                </button>
+              </div>
+            )}
             <Outlet />
           </>
         )}

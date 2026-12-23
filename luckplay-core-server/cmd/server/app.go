@@ -22,6 +22,7 @@ import (
 	"luckplay-core-server/internal/modules/fulfillment"
 	"luckplay-core-server/internal/modules/fxrates"
 	"luckplay-core-server/internal/modules/lobbyfeed"
+	"luckplay-core-server/internal/modules/marketing"
 	"luckplay-core-server/internal/modules/packstudio"
 	"luckplay-core-server/internal/modules/reporting"
 	"luckplay-core-server/internal/modules/shipping"
@@ -86,6 +87,7 @@ type AppDeps struct {
 	EventBus    *eventbus.Bus
 	EventAdmin  *eventadmin.Service
 	Reporting   *reporting.Service
+	Marketing   *marketing.Service
 	Nonces      signing.NonceStore
 }
 
@@ -511,6 +513,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var eventBus *eventbus.Bus
 	var eventAdminSvc *eventadmin.Service
 	var reportingSvc *reporting.Service
+	var marketingSvc *marketing.Service
 	if dbConn != nil {
 		// Pass raw configured secrets (no dev fallback in non-dev) so NewCryptoBox fails closed in prod (P0-5)
 		cryptoBox, cryptoErr := shipping.NewCryptoBox(cfg.Env, cfg.SessionKeyEncKey, cfg.PIIHMACKey, cfg.BlindX25519PubHex)
@@ -527,6 +530,11 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		}
 		logiClient := fulfillment.NewHTTPBlindLogisticsClient(logiURL, s2sKeyID, s2sSecret, fulfillment.DefaultLogisticsTimeout, clock)
 		fulfillmentSvc = fulfillment.NewService(dbConn, shipCfg, logiClient, vaultDispSvc, gen, clock)
+
+		marketingSvc = marketing.NewService(dbConn, gen, siteSvc, siteRepo, fxSvc, adminSvc, piiKey, cfg.AllowDevDualCoSign, clock)
+		cashierSvc.SetBenefitPort(marketingSvc)
+		shippingSvc.SetBenefitPort(marketingSvc)
+		fulfillmentSvc.SetBenefitPort(marketingSvc)
 
 		busCfg := eventbus.DefaultConfig()
 		if cfg.EventBusWorkers > 0 {
@@ -571,6 +579,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		EventBus:    eventBus,
 		EventAdmin:  eventAdminSvc,
 		Reporting:   reportingSvc,
+		Marketing:   marketingSvc,
 		Nonces:      nonceStore,
 	}, nil
 }
@@ -639,6 +648,9 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.Fulfillment != nil {
 		fulfillment.NewHandler(deps.Fulfillment).RegisterPublicRoutes(pr)
 	}
+	if deps != nil && deps.Marketing != nil {
+		marketing.NewHandler(deps.Marketing).RegisterPublicRoutes(pr)
+	}
 	return pr.Handler()
 }
 
@@ -699,6 +711,9 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.Reporting != nil {
 		reporting.NewHTTPHandler(deps.Reporting).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Marketing != nil {
+		marketing.NewHandler(deps.Marketing).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }
