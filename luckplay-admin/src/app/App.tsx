@@ -12,6 +12,9 @@ import { WarehousePage } from '../modules/warehouse/WarehousePage';
 import { PackStudioPage } from '../modules/pack-studio/PackStudioPage';
 import { BannersPage } from '../modules/cms/BannersPage';
 import { CashoutReviewPage } from '../modules/cashout/CashoutReviewPage';
+import { ShippingZonesPage } from '../modules/shipping-zones/ShippingZonesPage';
+import { ProcurementPage } from '../modules/procurement/ProcurementPage';
+import { FulfillmentPage } from '../modules/fulfillment/FulfillmentPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -120,6 +123,20 @@ export function App() {
         return <BannersPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cashout-review':
         return <CashoutReviewPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'shipping-zones':
+        return <ShippingZonesPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'procurement':
+        return <ProcurementPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'fulfillment':
+        return (
+          <FulfillmentPage
+            operator={operator}
+            perms={perms}
+            sites={sites}
+            activeSite={activeSite}
+            onNavigateProcurement={() => setActiveView('procurement')}
+          />
+        );
       default:
         return (
           <div>

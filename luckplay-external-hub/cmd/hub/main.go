@@ -81,9 +81,10 @@ func main() {
 		CaptchaProvider: envOrDefault("CAPTCHA_PROVIDER", "MOCK"),
 		S2SKeyID:        envOrDefault("S2S_KEY_ID", "hub-local-v1"),
 		S2SSecret:       envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
-		NonceStore:      nonceStore,
-		PayinPublisher:  payinPub,
-		Clock:           clock,
+		NonceStore:         nonceStore,
+		PayinPublisher:     payinPub,
+		BlindX25519PrivHex: strings.TrimSpace(os.Getenv("WAREHOUSE_BLIND_X25519_PRIV_HEX")),
+		Clock:              clock,
 	}
 
 	deps := NewHubDeps(cfg)
@@ -100,7 +101,7 @@ func main() {
 	}
 	logisticsSrv := &http.Server{
 		Addr:              cfg.LogisticsAddr,
-		Handler:           NewLogisticsHandler(cfg),
+		Handler:           NewLogisticsHandlerWithDeps(cfg, deps),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

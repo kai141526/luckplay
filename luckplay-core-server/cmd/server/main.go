@@ -79,27 +79,39 @@ func main() {
 		log.Printf("[luckplay-core-server] connected to Redis (%s)", redisAddr)
 	}
 
+	isDevEnv := strings.EqualFold(appEnv, "local") || strings.EqualFold(appEnv, "dev") || strings.EqualFold(appEnv, "test")
+	devOrEmpty := func(key, devFallback string) string {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+		if isDevEnv {
+			return devFallback
+		}
+		return ""
+	}
 	cfg := ServerConfig{
-		PublicAddr:         envOrDefault("CORE_PUBLIC_ADDR", ":9999"),
-		AdminAddr:          envOrDefault("CORE_ADMIN_ADDR", ":9443"),
-		Env:                appEnv,
-		Role:               strings.ToLower(strings.TrimSpace(*roleFlag)),
-		AllowDevDualCoSign: envBool("ALLOW_DEV_DUAL_COSIGN", appEnv == "local"),
-		SecureCookie:       envBool("ADMIN_SECURE_COOKIE", appEnv != "local"),
-		DefaultSite:        envOrDefault("DEFAULT_SITE_COUNTRY", "TH"),
-		HubInternalBaseURL: envOrDefault("CORE_HUB_INTERNAL_BASE_URL", "http://127.0.0.1:18712"),
-		S2SKeyID:           envOrDefault("S2S_KEY_ID", "hub-local-v1"),
-		S2SSecret:          envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
-		PIIHMACKey:         envOrDefault("PII_HMAC_KEY", "local-dev-pii-hmac-secret-32bytes-minimum"),
-		SessionKeyEncKey:   envOrDefault("SESSION_KEY_ENCRYPTION_KEY", "local-dev-session-aes256-key-32b"),
-		CaptchaRequired:    envBool("CAPTCHA_REQUIRED", appEnv != "local"),
-		AllowedOrigins:     envList("PLAYER_ALLOWED_ORIGINS"),
-		RiskIPFallbackKey:  envOrDefault("RISK_IP_SECRET_CURR", "local-dev-risk-ip-secret-curr-change-me"),
-		NATSURL:            strings.TrimSpace(os.Getenv("NATS_URL")),
-		MediaStorageDir:    envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
-		PublicMediaBaseURL: strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
-		RedisClient:        redisClient,
-		Clock:              defaultClock,
+		PublicAddr:          envOrDefault("CORE_PUBLIC_ADDR", ":9999"),
+		AdminAddr:           envOrDefault("CORE_ADMIN_ADDR", ":9443"),
+		Env:                 appEnv,
+		Role:                strings.ToLower(strings.TrimSpace(*roleFlag)),
+		AllowDevDualCoSign:  envBool("ALLOW_DEV_DUAL_COSIGN", appEnv == "local"),
+		SecureCookie:        envBool("ADMIN_SECURE_COOKIE", appEnv != "local"),
+		DefaultSite:         envOrDefault("DEFAULT_SITE_COUNTRY", "TH"),
+		HubInternalBaseURL:  envOrDefault("CORE_HUB_INTERNAL_BASE_URL", "http://127.0.0.1:18712"),
+		HubLogisticsBaseURL: envOrDefault("CORE_HUB_LOGISTICS_BASE_URL", "http://127.0.0.1:8444"),
+		BlindX25519PubHex:   strings.TrimSpace(os.Getenv("WAREHOUSE_BLIND_X25519_PUB_HEX")),
+		S2SKeyID:            devOrEmpty("S2S_KEY_ID", "hub-local-v1"),
+		S2SSecret:           devOrEmpty("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
+		PIIHMACKey:          devOrEmpty("PII_HMAC_KEY", "local-dev-pii-hmac-secret-32bytes-minimum"),
+		SessionKeyEncKey:    devOrEmpty("SESSION_KEY_ENCRYPTION_KEY", "local-dev-session-aes256-key-32b"),
+		CaptchaRequired:     envBool("CAPTCHA_REQUIRED", appEnv != "local"),
+		AllowedOrigins:      envList("PLAYER_ALLOWED_ORIGINS"),
+		RiskIPFallbackKey:   devOrEmpty("RISK_IP_SECRET_CURR", "local-dev-risk-ip-secret-curr-change-me"),
+		NATSURL:             strings.TrimSpace(os.Getenv("NATS_URL")),
+		MediaStorageDir:     envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
+		PublicMediaBaseURL:  strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
+		RedisClient:         redisClient,
+		Clock:               defaultClock,
 	}
 
 	var dbConn *sql.DB
@@ -200,6 +212,28 @@ func main() {
 						log.Printf("[luckplay-core-server] media GC error: %v", gcErr)
 					} else if n > 0 {
 						log.Printf("[luckplay-core-server] media GC removed %d expired PENDING object(s)", n)
+					}
+				}
+			}
+		}()
+	}
+	// Periodic S5.3 shipping payment 30m timeout reconciliation worker (GET_LOCK protected)
+	if (cfg.Role == "all" || cfg.Role == "worker") && deps.Shipping != nil {
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-ticker.C:
+					swCtx, swCancel := context.WithTimeout(workerCtx, 20*time.Second)
+					n, swErr := deps.Shipping.SweepExpiredParcels(swCtx, 50)
+					swCancel()
+					if swErr != nil {
+						log.Printf("[luckplay-core-server] shipping expiry sweep error: %v", swErr)
+					} else if n > 0 {
+						log.Printf("[luckplay-core-server] shipping expiry sweep reconciled %d parcel(s)", n)
 					}
 				}
 			}

@@ -4,6 +4,8 @@ import {
   formatMinorAmount,
   webApi,
   type BuybackOrderDTO,
+  type ParcelItemDetailDTO,
+  type ParcelSummaryDTO,
   type PayoutAccountDTO,
   type PayoutLegDTO,
   type PullOrderRowDTO,
@@ -17,10 +19,20 @@ import { SlabCardView } from '../../shared/renderKit';
 import { FairnessModal } from '../fairness/FairnessModal';
 import { resolveTierRank } from '../fairness/verify';
 import { filterEligibleChangeDestAccounts, formatWireAmount } from '../cashout/cashoutUtils';
+import { ShortageChoiceModal } from './ShortageChoiceModal';
 
 type OrderTab = 'buyback' | 'cashout' | 'top-up' | 'shipping' | 'pulls';
 
 const ORDER_TABS: OrderTab[] = ['buyback', 'cashout', 'top-up', 'shipping', 'pulls'];
+
+function resolveMediaUrl(raw?: string | null): string {
+  const s = (raw ?? '').trim();
+  if (!s) return '';
+  if (s.startsWith('http://') || s.startsWith('https://') || s.startsWith('/') || s.startsWith('data:')) {
+    return s;
+  }
+  return `/media/${s.replace(/^\/+/, '')}`;
+}
 
 export function OrdersPage() {
   const { bootstrap, locale, user, openAuthModal } = useApp();
@@ -52,6 +64,13 @@ export function OrdersPage() {
   const [cashoutBusy, setCashoutBusy] = useState(false);
   const [cashoutNotice, setCashoutNotice] = useState<string | null>(null);
 
+  // S5 Shipping parcel detail & shortage modal
+  const [parcelDetail, setParcelDetail] = useState<ParcelSummaryDTO | null>(null);
+  const [parcelItems, setParcelItems] = useState<ParcelItemDetailDTO[]>([]);
+  const [parcelLoading, setParcelLoading] = useState(false);
+  const [inspectParcelItem, setInspectParcelItem] = useState<ParcelItemDetailDTO | null>(null);
+  const [shortageParcelId, setShortageParcelId] = useState<string | null>(null);
+
   const decimals = bootstrap?.display_decimals ?? 2;
   const symbol = bootstrap?.display_symbol ?? '';
   const currency = bootstrap?.currency ?? '';
@@ -65,6 +84,12 @@ export function OrdersPage() {
       try {
         if (tab === 'cashout') {
           const res = await webApi.listCashoutOrders(append ? cursor : undefined, 20);
+          setSlotStatus('');
+          setNextCursor(res.next_cursor ?? '');
+          setHasMore(Boolean(res.has_more));
+          setRows((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+        } else if (tab === 'shipping') {
+          const res = await webApi.listShippingParcels(append ? cursor : undefined, 20);
           setSlotStatus('');
           setNextCursor(res.next_cursor ?? '');
           setHasMore(Boolean(res.has_more));
@@ -157,6 +182,19 @@ export function OrdersPage() {
       setError(err instanceof ApiError ? err.message : String(err));
     } finally {
       setCashoutBusy(false);
+    }
+  };
+
+  const openParcelItems = async (p: ParcelSummaryDTO) => {
+    setParcelDetail(p);
+    setParcelLoading(true);
+    try {
+      const res = await webApi.listParcelItems(p.id);
+      setParcelItems(res.items ?? []);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setParcelLoading(false);
     }
   };
 
@@ -348,6 +386,83 @@ export function OrdersPage() {
               </div>
             ))}
 
+          {activeTab === 'shipping' &&
+            (rows as ParcelSummaryDTO[]).map((p) => {
+              const refunded = (p.refunded_freight_minor || 0) + (p.refunded_insurance_minor || 0);
+              return (
+                <div key={p.id} className="lp-order-row">
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    {(p.preview_items ?? []).slice(0, 3).map((it) => (
+                      <div key={it.vault_item_id} className="lp-order-thumb" style={{ width: 42, height: 54 }}>
+                        {it.front_image_url ? (
+                          <img src={resolveMediaUrl(it.front_image_url)} alt={it.sku_name} />
+                        ) : (
+                          <div className="lp-order-thumb-fallback">📦</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="lp-order-main">
+                    <div className="lp-order-title">
+                      <strong className="mono">{p.parcel_ref}</strong>
+                      <span className={p.status === 'SHIPPED' ? 'lp-pill-ok' : 'lp-pill-muted'}>{p.status}</span>
+                      <span className="lp-micro-tag">{p.zone_code} ({p.postal_code})</span>
+                      {p.tracking_no && (
+                        <span className="lp-pill-ok mono">
+                          {p.carrier_code} · {p.tracking_no}
+                        </span>
+                      )}
+                    </div>
+                    <div className="lp-order-sub mono">
+                      <span>
+                        {p.item_count} {t(locale, 'orders.itemsUnit')} ({p.box_count} box / {p.piece_count} pc)
+                      </span>
+                      <span>·</span>
+                      <span>{new Date(p.created_at).toLocaleString()}</span>
+                    </div>
+                  </div>
+                  <div className="lp-order-amount">
+                    <strong className="num">
+                      {formatMinorAmount(p.payable_fee_minor, decimals, symbol, p.currency || currency)}
+                    </strong>
+                    {refunded > 0 && (
+                      <span className="lp-muted num">
+                        -{formatMinorAmount(refunded, decimals, symbol, p.currency || currency)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="lp-order-actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {p.status === 'PENDING_PAYMENT' && p.cashier_url && (
+                      <a
+                        href={p.cashier_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="lp-btn lp-btn-primary lp-btn-sm"
+                      >
+                        {t(locale, 'shipping.payNowBtn')}
+                      </a>
+                    )}
+                    {p.has_pending_shortage && (
+                      <button
+                        type="button"
+                        className="lp-btn lp-btn-primary lp-btn-sm"
+                        onClick={() => setShortageParcelId(p.id)}
+                      >
+                        {t(locale, 'shipping.resolveShortageBtn')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="lp-btn lp-btn-secondary lp-btn-sm"
+                      onClick={() => void openParcelItems(p)}
+                    >
+                      {t(locale, 'shipping.expandItemsBtn')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
           {activeTab === 'pulls' &&
             (rows as PullOrderRowDTO[]).map((o) => (
               <div key={o.id} className="lp-order-row">
@@ -397,6 +512,100 @@ export function OrdersPage() {
           )}
         </div>
       )}
+
+      {/* Parcel Items Detail Modal (On-Demand Readonly Snapshot + 3D Inspect) */}
+      {parcelDetail && (
+        <div className="lp-modal-backdrop" onClick={() => setParcelDetail(null)}>
+          <div className="lp-fairness-modal" style={{ maxWidth: 820 }} onClick={(e) => e.stopPropagation()}>
+            <div className="lp-modal-head">
+              <div>
+                <h3 className="mono">{parcelDetail.parcel_ref}</h3>
+                <span className="lp-muted mono">
+                  {parcelDetail.zone_code} ({parcelDetail.postal_code}) · {parcelDetail.status}
+                  {parcelDetail.tracking_no ? ` · ${parcelDetail.carrier_code} ${parcelDetail.tracking_no}` : ''}
+                </span>
+              </div>
+              <button type="button" className="lp-icon-btn" onClick={() => setParcelDetail(null)}>
+                ✕
+              </button>
+            </div>
+            {parcelLoading ? (
+              <div className="lp-empty-box">Loading...</div>
+            ) : (
+              <div className="lp-hist-items-grid">
+                {parcelItems.map((it) => (
+                  <button
+                    key={it.id}
+                    type="button"
+                    className="lp-hist-item-card"
+                    onClick={() => setInspectParcelItem(it)}
+                  >
+                    <div className="lp-hist-item-art">
+                      <SlabCardView
+                        frontImageUrl={resolveMediaUrl(it.front_image_url || it.item_snapshot_json?.front_image_url)}
+                        renderMode={it.item_snapshot_json?.card_render_mode || 'DIRECT_PHOTO'}
+                        gradeEntity={it.item_snapshot_json?.grade_entity}
+                        gradeScore={it.item_snapshot_json?.grade_score}
+                        gradeLabel={it.item_snapshot_json?.grade_label}
+                        title={it.sku_name}
+                        size="grid"
+                        allowFlip={false}
+                      />
+                    </div>
+                    <div className="lp-hist-item-meta">
+                      <span className="lp-micro-tag">{it.supply_status}</span>
+                      <div className="lp-hist-item-name">{it.sku_name}</div>
+                      <strong className="num">
+                        FMV {formatMinorAmount(it.frozen_fmv_minor, decimals, symbol, it.currency || currency)}
+                      </strong>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Readonly 3D Inspector for Parcel Item */}
+      {inspectParcelItem && (
+        <div className="lp-modal-backdrop" onClick={() => setInspectParcelItem(null)}>
+          <div className="lp-inspect-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="lp-modal-head">
+              <div>
+                <h3>{inspectParcelItem.sku_name}</h3>
+                <span className="lp-muted mono">{inspectParcelItem.sku_code} · {inspectParcelItem.supply_status}</span>
+              </div>
+              <button type="button" className="lp-icon-btn" onClick={() => setInspectParcelItem(null)}>
+                ✕
+              </button>
+            </div>
+            <div className="lp-inspect-stage">
+              <SlabCardView
+                frontImageUrl={resolveMediaUrl(inspectParcelItem.front_image_url || inspectParcelItem.item_snapshot_json?.front_image_url)}
+                backImageUrl={resolveMediaUrl(inspectParcelItem.item_snapshot_json?.back_image_url) || undefined}
+                renderMode={inspectParcelItem.item_snapshot_json?.card_render_mode || 'DIRECT_PHOTO'}
+                gradeEntity={inspectParcelItem.item_snapshot_json?.grade_entity}
+                gradeScore={inspectParcelItem.item_snapshot_json?.grade_score}
+                gradeLabel={inspectParcelItem.item_snapshot_json?.grade_label}
+                title={inspectParcelItem.sku_name}
+                size="inspector"
+                allowFlip={Boolean(inspectParcelItem.item_snapshot_json?.back_image_url)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ShortageChoiceModal
+        parcelId={shortageParcelId}
+        onClose={() => setShortageParcelId(null)}
+        onResolved={(res) => {
+          setShortageParcelId(null);
+          setCashoutNotice(t(locale, 'shipping.shortageResolvedNotice', { choice: res.payable.choice }));
+          void loadTab('shipping', false);
+        }}
+      />
 
       {/* Sellback Order Items Modal (Paginated for 100+ items, strictly readonly) */}
       {detailOrder && (

@@ -12,6 +12,7 @@ export type AdminViewId =
   | 'anomaly-audit'
   | 'shipping-zones'
   | 'procurement'
+  | 'fulfillment'
   | 'cms-banners'
   | 'promo-codes'
   | 'cms-faq'
@@ -178,7 +179,7 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
       'zh-Hant': '履約與採購',
       en: 'Fulfillment & Supply',
     },
-    defaultOpen: false,
+    defaultOpen: true,
     items: [
       {
         id: 'shipping-zones',
@@ -187,28 +188,31 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
           'zh-Hant': '郵編運區與運費',
           en: 'Shipping Zones',
         },
-        status: 'planned',
+        status: 'live',
         sliceTag: 'S5.1',
-        plannedSummary: {
-          'zh-Hans': '多国邮编前缀分区分级运费模板与禁运区控制，待 S5.1 切片接入。',
-          'zh-Hant': '多國郵編前綴分區分級運費模板與禁運區控制，待 S5.1 切片接入。',
-          en: 'Postal-prefix shipping zones, tiered delivery rates, and embargo rules. Unlocked in S5.1.',
-        },
+        requiredPerm: 'shipping:zone:read',
       },
       {
         id: 'procurement',
         label: {
-          'zh-Hans': '待买签收与缺货赔付',
-          'zh-Hant': '待買簽收與缺貨賠付',
-          en: 'Procurement & Claims',
+          'zh-Hans': '待买清单与签收',
+          'zh-Hant': '待買清單與簽收',
+          en: 'Procurement Tasks',
         },
-        status: 'planned',
+        status: 'live',
         sliceTag: 'S5.4',
-        plannedSummary: {
-          'zh-Hans': '缺货待采购任务、签收核验与按 FMV 赔付处理，待 S5.4 切片接入。',
-          'zh-Hant': '缺貨待採購任務、簽收核驗與按 FMV 賠付處理，待 S5.4 切片接入。',
-          en: 'Backorder procurement tasks, blind-3PL intake, and shortage FMV compensation. Unlocked in S5.4.',
+        requiredPerm: 'procurement:task:read',
+      },
+      {
+        id: 'fulfillment',
+        label: {
+          'zh-Hans': '发货工作台',
+          'zh-Hant': '發貨工作台',
+          en: 'Fulfillment Workbench',
         },
+        status: 'live',
+        sliceTag: 'S5.4',
+        requiredPerm: 'fulfillment:parcel:read',
       },
     ],
   },

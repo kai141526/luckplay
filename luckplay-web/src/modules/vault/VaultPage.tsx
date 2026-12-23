@@ -20,6 +20,13 @@ import {
 import { CashoutModal } from '../cashout/CashoutModal';
 import { PayoutAccountsModal } from '../cashout/PayoutAccountsModal';
 import { isCashoutEnabledForSite } from '../cashout/cashoutUtils';
+import { AddressBookModal } from '../addresses/AddressBookModal';
+import { ShippingCheckoutModal } from '../shipping/ShippingCheckoutModal';
+import {
+  computeShippingSelectionSummary,
+  isVaultItemShippable,
+  MAX_SHIP_PARCEL_ITEMS,
+} from '../shipping/shippingUtils';
 
 function newSellbackIdemKey(): string {
   const bytes = new Uint8Array(10);
@@ -60,6 +67,10 @@ export function VaultPage() {
   } | null>(null);
   const [cashoutItems, setCashoutItems] = useState<VaultListItemDTO[]>([]);
   const [accountsModalOpen, setAccountsModalOpen] = useState(false);
+  const [shipMode, setShipMode] = useState(false);
+  const [shippingItems, setShippingItems] = useState<VaultListItemDTO[]>([]);
+  const [addressBookOpen, setAddressBookOpen] = useState(false);
+  const [returnToShipAfterAddr, setReturnToShipAfterAddr] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const cashoutEnabled = isCashoutEnabledForSite(bootstrap);
@@ -113,17 +124,27 @@ export function VaultPage() {
   }, [user, loadVault]);
 
   const keptItems = useMemo(() => items.filter((it) => it.can_sellback), [items]);
+  const nowForShip = serverNowMs();
+  const shippableItems = useMemo(
+    () => items.filter((it) => isVaultItemShippable(it, nowForShip)),
+    [items, nowForShip],
+  );
   const selectionSummary = useMemo(
     () => summarizeSelectedForSellback(items, selectedIds),
     [items, selectedIds],
   );
+  const shipSelectionSummary = useMemo(
+    () => computeShippingSelectionSummary(items, selectedIds, nowForShip),
+    [items, selectedIds, nowForShip],
+  );
 
   const toggleSelect = (id: string) => {
+    const cap = shipMode ? MAX_SHIP_PARCEL_ITEMS : MAX_SELLBACK_BATCH;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
         next.delete(id);
-      } else if (next.size < MAX_SELLBACK_BATCH) {
+      } else if (next.size < cap) {
         next.add(id);
       }
       return next;
@@ -131,11 +152,29 @@ export function VaultPage() {
   };
 
   const toggleSelectAllVisible = () => {
+    if (shipMode) {
+      if (shipSelectionSummary.count === shippableItems.length && shippableItems.length > 0) {
+        setSelectedIds(new Set());
+      } else {
+        setSelectedIds(new Set(shippableItems.slice(0, MAX_SHIP_PARCEL_ITEMS).map((it) => it.id)));
+      }
+      return;
+    }
     if (selectionSummary.count === keptItems.length && keptItems.length > 0) {
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(keptItems.slice(0, MAX_SELLBACK_BATCH).map((it) => it.id)));
     }
+  };
+
+  const enterShipMode = () => {
+    setShipMode(true);
+    setSelectedIds((prev) => new Set(Array.from(prev).filter((id) => shippableItems.some((it) => it.id === id))));
+  };
+
+  const exitShipMode = () => {
+    setShipMode(false);
+    setShippingItems([]);
   };
 
   const openSingleSellbackConfirm = (it: VaultListItemDTO) => {
@@ -220,11 +259,30 @@ export function VaultPage() {
         <div className="lp-vault-head-actions">
           <button
             type="button"
-            className="lp-btn lp-btn-secondary"
-            onClick={() => setAccountsModalOpen(true)}
+            className={`lp-btn ${shipMode ? 'lp-btn-primary' : 'lp-btn-secondary'}`}
+            onClick={() => (shipMode ? exitShipMode() : enterShipMode())}
           >
-            {t(locale, 'cashout.manageAccountsBtn')}
+            {shipMode ? t(locale, 'shipping.exitShipModeBtn') : t(locale, 'shipping.enterShipModeBtn')}
           </button>
+          <button
+            type="button"
+            className="lp-btn lp-btn-secondary"
+            onClick={() => {
+              setReturnToShipAfterAddr(false);
+              setAddressBookOpen(true);
+            }}
+          >
+            {t(locale, 'shipping.addrBookBtn')}
+          </button>
+          {!shipMode && (
+            <button
+              type="button"
+              className="lp-btn lp-btn-secondary"
+              onClick={() => setAccountsModalOpen(true)}
+            >
+              {t(locale, 'cashout.manageAccountsBtn')}
+            </button>
+          )}
           <Link to="/orders" className="lp-btn lp-btn-secondary">
             {t(locale, 'vault.viewOrders')}
           </Link>
@@ -233,6 +291,8 @@ export function VaultPage() {
           </Link>
         </div>
       </div>
+
+      {shipMode && <div className="lp-banner is-ok">{t(locale, 'shipping.shipModeBanner')}</div>}
 
       {/* Summary KPI Strip */}
       <div className="lp-vault-kpis">
@@ -390,7 +450,19 @@ export function VaultPage() {
                       <span className="lp-micro-tag">{it.ip_code}</span>
                       <span className="lp-micro-tag">{t(locale, `skuType.${it.sku_type}`)}</span>
                     </div>
-                    {it.can_sellback ? (
+                    {shipMode ? (
+                      isVaultItemShippable(it, nowMs) ? (
+                        <label className="lp-vault-check" title={t(locale, 'vault.selectForBatch')}>
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelect(it.id)}
+                          />
+                        </label>
+                      ) : (
+                        <span className="lp-pill-muted">{t(locale, `vault.status_${it.status}`)}</span>
+                      )
+                    ) : it.can_sellback ? (
                       <label className="lp-vault-check" title={t(locale, 'vault.selectForBatch')}>
                         <input
                           type="checkbox"
@@ -460,7 +532,7 @@ export function VaultPage() {
                       )}
                     </div>
 
-                    {it.can_sellback && (
+                    {!shipMode && it.can_sellback && (
                       <div className="lp-vault-card-actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button
                           type="button"
@@ -505,8 +577,32 @@ export function VaultPage() {
         </>
       )}
 
-      {/* Sticky Batch Sellback Action Bar */}
-      {selectionSummary.count > 0 && (
+      {/* Sticky Batch Action Bar (Ship Mode hides Sellback/Cashout per S5.3 spec) */}
+      {shipMode && shipSelectionSummary.count > 0 && (
+        <div className="lp-batch-bar">
+          <div className="lp-batch-bar-info">
+            <strong>{t(locale, 'vault.selectedCount', { count: String(shipSelectionSummary.count) })}</strong>
+            <span className="num">
+              {shipSelectionSummary.totalSlots} slots · {shipSelectionSummary.pieceCount} pc · FMV{' '}
+              {formatMinorAmount(shipSelectionSummary.totalFmvMinor, decimals, symbol, currency)}
+            </span>
+          </div>
+          <div className="lp-batch-bar-actions">
+            <button type="button" className="lp-btn lp-btn-secondary" onClick={() => setSelectedIds(new Set())}>
+              {t(locale, 'vault.clearSelect')}
+            </button>
+            <button
+              type="button"
+              className="lp-btn lp-btn-primary"
+              onClick={() => setShippingItems(shipSelectionSummary.selected)}
+            >
+              {t(locale, 'shipping.proceedShipBtn', { count: String(shipSelectionSummary.count) })}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!shipMode && selectionSummary.count > 0 && (
         <div className="lp-batch-bar">
           <div className="lp-batch-bar-info">
             <strong>{t(locale, 'vault.selectedCount', { count: String(selectionSummary.count) })}</strong>
@@ -673,6 +769,44 @@ export function VaultPage() {
       <PayoutAccountsModal
         open={accountsModalOpen}
         onClose={() => setAccountsModalOpen(false)}
+      />
+
+      <AddressBookModal
+        open={addressBookOpen}
+        onClose={() => {
+          setAddressBookOpen(false);
+          if (returnToShipAfterAddr) {
+            setReturnToShipAfterAddr(false);
+            setShippingItems(shipSelectionSummary.selected);
+          }
+        }}
+      />
+
+      <ShippingCheckoutModal
+        items={shippingItems}
+        onClose={() => {
+          // S5.3 spec: cancelling checkout preserves selection in ship mode
+          setShippingItems([]);
+        }}
+        onManageAddresses={() => {
+          setShippingItems([]);
+          setReturnToShipAfterAddr(true);
+          setAddressBookOpen(true);
+        }}
+        onCreated={(res) => {
+          setShippingItems([]);
+          setSelectedIds(new Set());
+          setShipMode(false);
+          setNotice(
+            res.cashier_url
+              ? t(locale, 'shipping.parcelCreatedPaidNotice', { parcelRef: res.parcel.parcel_ref })
+              : t(locale, 'shipping.parcelCreatedFreeNotice', { parcelRef: res.parcel.parcel_ref }),
+          );
+          if (res.cashier_url) {
+            window.open(res.cashier_url, '_blank', 'noopener,noreferrer');
+          }
+          void loadVault(false);
+        }}
       />
 
       <CashoutModal

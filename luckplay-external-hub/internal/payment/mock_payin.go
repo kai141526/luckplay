@@ -14,17 +14,31 @@ import (
 )
 
 type MockCashierSession struct {
-	AttemptNo       string    `json:"attempt_no"`
-	ProviderCode    string    `json:"provider_code"`
-	ProviderOrderNo string    `json:"provider_order_no"`
-	SiteCode        string    `json:"site_code"`
-	Purpose         string    `json:"purpose"`
-	Rail            string    `json:"rail"`
-	ChannelCode     string    `json:"channel_code"`
-	WireCurrency    string    `json:"wire_currency"`
-	WireAmountMinor int64     `json:"wire_amount_minor"`
-	PayExpiresAt    time.Time `json:"pay_expires_at"`
-	CreatedAt       time.Time `json:"created_at"`
+	AttemptNo       string     `json:"attempt_no"`
+	ProviderCode    string     `json:"provider_code"`
+	ProviderOrderNo string     `json:"provider_order_no"`
+	ProviderTxID    string     `json:"provider_tx_id,omitempty"`
+	SiteCode        string     `json:"site_code"`
+	Purpose         string     `json:"purpose"`
+	Rail            string     `json:"rail"`
+	ChannelCode     string     `json:"channel_code"`
+	WireCurrency    string     `json:"wire_currency"`
+	WireAmountMinor int64      `json:"wire_amount_minor"`
+	Status          string     `json:"status"` // PENDING | PAID | FAILED | CLOSED_UNPAID
+	PaidAt          *time.Time `json:"paid_at,omitempty"`
+	PayExpiresAt    time.Time  `json:"pay_expires_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
+type QueryPayinResponse struct {
+	AttemptNo       string `json:"attempt_no"`
+	ProviderCode    string `json:"provider_code"`
+	ProviderOrderNo string `json:"provider_order_no"`
+	ProviderTxID    string `json:"provider_tx_id,omitempty"`
+	Status          string `json:"status"` // PENDING | PAID | CLOSED_UNPAID | FAILED
+	WireCurrency    string `json:"wire_currency"`
+	WireAmountMinor int64  `json:"wire_amount_minor"`
+	PaidAtUTC       string `json:"paid_at_utc,omitempty"`
 }
 
 type SimulateResult struct {
@@ -91,6 +105,7 @@ func (s *MockPayinService) Create(_ context.Context, req CreatePayinRequest) (Cr
 		ChannelCode:     channel,
 		WireCurrency:    currency,
 		WireAmountMinor: req.WireAmountMinor,
+		Status:          "PENDING",
 		PayExpiresAt:    exp.UTC(),
 		CreatedAt:       now,
 	}
@@ -112,6 +127,38 @@ func (s *MockPayinService) GetSession(attemptNo string) (MockCashierSession, boo
 	sess, ok := s.sessions[strings.TrimSpace(attemptNo)]
 	s.mu.RUnlock()
 	return sess, ok
+}
+
+// Query returns authoritative provider status for timeout reconciliation (S5.3 30m check).
+func (s *MockPayinService) Query(attemptNo string) (QueryPayinResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := strings.TrimSpace(attemptNo)
+	sess, ok := s.sessions[key]
+	if !ok {
+		return QueryPayinResponse{}, ErrSessionNotFound
+	}
+	now := s.clock().UTC()
+	if sess.Status == "" {
+		sess.Status = "PENDING"
+	}
+	if sess.Status == "PENDING" && !now.Before(sess.PayExpiresAt) {
+		sess.Status = "CLOSED_UNPAID"
+		s.sessions[key] = sess
+	}
+	resp := QueryPayinResponse{
+		AttemptNo:       sess.AttemptNo,
+		ProviderCode:    sess.ProviderCode,
+		ProviderOrderNo: sess.ProviderOrderNo,
+		ProviderTxID:    sess.ProviderTxID,
+		Status:          sess.Status,
+		WireCurrency:    sess.WireCurrency,
+		WireAmountMinor: sess.WireAmountMinor,
+	}
+	if sess.PaidAt != nil {
+		resp.PaidAtUTC = sess.PaidAt.UTC().Format(time.RFC3339)
+	}
+	return resp, nil
 }
 
 func (s *MockPayinService) nextEventID(prefix string) string {
@@ -224,6 +271,25 @@ func (s *MockPayinService) Simulate(ctx context.Context, attemptNo, action strin
 		return SimulateResult{}, ErrInvalidAction
 	}
 
+	s.mu.Lock()
+	if cur, exists := s.sessions[sess.AttemptNo]; exists && len(events) > 0 {
+		switch act {
+		case "success", "duplicate_5x", "late_paid":
+			cur.Status = "PAID"
+			cur.ProviderTxID = events[0].ProviderTxID
+			t := now
+			if act == "late_paid" {
+				t = sess.PayExpiresAt.Add(2 * time.Minute)
+			}
+			cur.PaidAt = &t
+		case "fail":
+			cur.Status = "FAILED"
+			cur.ProviderTxID = events[0].ProviderTxID
+		}
+		s.sessions[sess.AttemptNo] = cur
+	}
+	s.mu.Unlock()
+
 	for _, ev := range events {
 		if err := s.publisher.PublishPayinCallback(ctx, ev); err != nil {
 			return SimulateResult{}, err
@@ -278,6 +344,25 @@ func (h *Handler) HandleInternalCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.writeJSON(w, http.StatusInternalServerError, "PAYIN_CREATE_FAILED", err.Error(), nil)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, "OK", "", res)
+}
+
+// HandleInternalQuery serves GET /internal/v1/payin/query/{attempt_no} on isolated internal port (:18712).
+func (h *Handler) HandleInternalQuery(w http.ResponseWriter, r *http.Request) {
+	attemptNo := strings.TrimSpace(r.PathValue("attempt_no"))
+	if attemptNo == "" {
+		h.writeJSON(w, http.StatusBadRequest, "INVALID_REQUEST", "attempt_no is required", nil)
+		return
+	}
+	res, err := h.svc.Query(attemptNo)
+	if err != nil {
+		if errors.Is(err, ErrSessionNotFound) {
+			h.writeJSON(w, http.StatusNotFound, "SESSION_NOT_FOUND", err.Error(), nil)
+			return
+		}
+		h.writeJSON(w, http.StatusInternalServerError, "PAYIN_QUERY_FAILED", err.Error(), nil)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, "OK", "", res)

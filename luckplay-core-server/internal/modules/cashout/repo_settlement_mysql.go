@@ -251,12 +251,13 @@ func (r *MySQLRepository) ApplyAttemptCallbackTx(ctx context.Context, cb PayoutC
 	// Lock-free pre-lookup to gather primary keys before T0-1 lock sequence
 	var attID, legID, orderID, userID idgen.ID
 	var siteCode, orderCur string
+	var prePayableID sql.NullInt64
 	err := r.db.QueryRowContext(ctx, `
-		SELECT a.id, a.leg_id, a.order_id, o.user_id, o.site_code, o.currency
+		SELECT a.id, a.leg_id, a.order_id, o.user_id, o.site_code, o.currency, o.payable_id
 		FROM br_payout_attempts a
 		JOIN br_buyback_orders o ON o.id = a.order_id
 		WHERE a.provider_request_no = ? AND a.is_delete = 0 AND o.is_delete = 0 LIMIT 1`,
-		strings.TrimSpace(cb.ProviderRequestNo)).Scan(&attID, &legID, &orderID, &userID, &siteCode, &orderCur)
+		strings.TrimSpace(cb.ProviderRequestNo)).Scan(&attID, &legID, &orderID, &userID, &siteCode, &orderCur, &prePayableID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return CallbackApplyResult{}, ErrLegNotFound
@@ -300,7 +301,16 @@ func (r *MySQLRepository) ApplyAttemptCallbackTx(ctx context.Context, cb PayoutC
 		return CallbackApplyResult{}, err
 	}
 
-	// [T0-1 Layer 2] Lock br_buyback_orders -> br_payout_legs(id ASC) -> br_payout_attempts(id)
+	// [T0-1 Layer 2] Lock br_compensation_payables (if payable_id present) -> br_buyback_orders -> br_payout_legs(id ASC) -> br_payout_attempts(id)
+	var lockedPayableID idgen.ID
+	var lockedPayableAmtMicroUSD int64
+	if prePayableID.Valid && prePayableID.Int64 > 0 {
+		if err := tx.QueryRowContext(ctx, `
+			SELECT id, amount_micro_usd FROM br_compensation_payables
+			WHERE id = ? AND is_delete = 0 FOR UPDATE`, prePayableID.Int64).Scan(&lockedPayableID, &lockedPayableAmtMicroUSD); err != nil {
+			return CallbackApplyResult{}, err
+		}
+	}
 	order, err := scanBuybackOrder(tx.QueryRowContext(ctx, `SELECT `+buybackOrderSelectCols+` FROM br_buyback_orders WHERE id = ? AND is_delete = 0 FOR UPDATE`, orderID))
 	if err != nil {
 		return CallbackApplyResult{}, ErrOrderNotFound
@@ -427,9 +437,10 @@ func (r *MySQLRepository) ApplyAttemptCallbackTx(ctx context.Context, cb PayoutC
 		}
 	}
 
-	// [T0-1 Layer 3] ONLY when all legs reach COMPLETED, flip vault item holds 1 -> 0 and release stock/quota!
+	// [T0-1 Layer 3] ONLY when all legs reach COMPLETED and NOT a shortage cash compensation payable,
+	// flip vault item holds 1 -> 0 and release stock/quota! (S5.4: payable_id != nil skips duplicate stock release)
 	var releaseFuturesExposure int64
-	if allCompleted && len(itemIDs) > 0 {
+	if allCompleted && lockedPayableID == 0 && len(itemIDs) > 0 {
 		items, err := r.disp.LockItemsForUpdate(ctx, tx, userID, itemIDs)
 		if err != nil {
 			return CallbackApplyResult{}, err
@@ -625,11 +636,33 @@ func (r *MySQLRepository) ApplyAttemptCallbackTx(ctx context.Context, cb PayoutC
 	}
 
 	// P0-3 fix: Strict accounting invariant — NEVER silently clamp insufficient reserve or liability to 0!
-	if siteSolv.UnencumberedReserveMicroUSD < targetLeg.GrossMicroUSD ||
-		siteSolv.InflightPayoutsMicroUSD < targetLeg.GrossMicroUSD ||
-		siteSolv.UnprocuredFuturesExposureMicroUSD < releaseFuturesExposure {
-		return CallbackApplyResult{}, fmt.Errorf("%w: site solvency insufficient on terminal payout settle (site=%s res=%d inf=%d fut=%d leg=%d)",
-			solvency.ErrNegativeBucket, siteCode, siteSolv.UnencumberedReserveMicroUSD, siteSolv.InflightPayoutsMicroUSD, siteSolv.UnprocuredFuturesExposureMicroUSD, targetLeg.GrossMicroUSD)
+	var nextSiteRes, nextSiteInf, nextSiteHold, nextSiteFut int64
+	if lockedPayableID > 0 {
+		// S5.4 shortage cash compensation settles hold_payables_micro_usd instead of inflight_payouts_micro_usd
+		deductHold := lockedPayableAmtMicroUSD
+		if deductHold <= 0 {
+			deductHold = targetLeg.GrossMicroUSD
+		}
+		if siteSolv.UnencumberedReserveMicroUSD < targetLeg.GrossMicroUSD ||
+			siteSolv.HoldPayablesMicroUSD < deductHold {
+			return CallbackApplyResult{}, fmt.Errorf("%w: site solvency insufficient on compensation settle (site=%s res=%d hold=%d leg=%d)",
+				solvency.ErrNegativeBucket, siteCode, siteSolv.UnencumberedReserveMicroUSD, siteSolv.HoldPayablesMicroUSD, targetLeg.GrossMicroUSD)
+		}
+		nextSiteRes = siteSolv.UnencumberedReserveMicroUSD - targetLeg.GrossMicroUSD
+		nextSiteInf = siteSolv.InflightPayoutsMicroUSD
+		nextSiteHold = siteSolv.HoldPayablesMicroUSD - deductHold
+		nextSiteFut = siteSolv.UnprocuredFuturesExposureMicroUSD
+	} else {
+		if siteSolv.UnencumberedReserveMicroUSD < targetLeg.GrossMicroUSD ||
+			siteSolv.InflightPayoutsMicroUSD < targetLeg.GrossMicroUSD ||
+			siteSolv.UnprocuredFuturesExposureMicroUSD < releaseFuturesExposure {
+			return CallbackApplyResult{}, fmt.Errorf("%w: site solvency insufficient on terminal payout settle (site=%s res=%d inf=%d fut=%d leg=%d)",
+				solvency.ErrNegativeBucket, siteCode, siteSolv.UnencumberedReserveMicroUSD, siteSolv.InflightPayoutsMicroUSD, siteSolv.UnprocuredFuturesExposureMicroUSD, targetLeg.GrossMicroUSD)
+		}
+		nextSiteRes = siteSolv.UnencumberedReserveMicroUSD - targetLeg.GrossMicroUSD
+		nextSiteInf = siteSolv.InflightPayoutsMicroUSD - targetLeg.GrossMicroUSD
+		nextSiteHold = siteSolv.HoldPayablesMicroUSD
+		nextSiteFut = siteSolv.UnprocuredFuturesExposureMicroUSD - releaseFuturesExposure
 	}
 	if railCover.UnencumberedReserveMicroUSD < targetLeg.GrossMicroUSD ||
 		railCover.CommittedLiabilityMicroUSD < targetLeg.GrossMicroUSD {
@@ -637,14 +670,11 @@ func (r *MySQLRepository) ApplyAttemptCallbackTx(ctx context.Context, cb PayoutC
 			solvency.ErrNegativeBucket, siteCode, targetLeg.Rail, railCover.UnencumberedReserveMicroUSD, railCover.CommittedLiabilityMicroUSD, targetLeg.GrossMicroUSD)
 	}
 
-	nextSiteRes := siteSolv.UnencumberedReserveMicroUSD - targetLeg.GrossMicroUSD
-	nextSiteInf := siteSolv.InflightPayoutsMicroUSD - targetLeg.GrossMicroUSD
-	nextSiteFut := siteSolv.UnprocuredFuturesExposureMicroUSD - releaseFuturesExposure
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE br_treasury_solvency
-		SET unencumbered_reserve_micro_usd = ?, inflight_payouts_micro_usd = ?, unprocured_futures_exposure_micro_usd = ?,
+		SET unencumbered_reserve_micro_usd = ?, inflight_payouts_micro_usd = ?, hold_payables_micro_usd = ?, unprocured_futures_exposure_micro_usd = ?,
 		    version = version + 1, update_by = ?, updated_at = ?
-		WHERE site_code = ?`, nextSiteRes, nextSiteInf, nextSiteFut, actor, nowUTC, siteCode); err != nil {
+		WHERE site_code = ?`, nextSiteRes, nextSiteInf, nextSiteHold, nextSiteFut, actor, nowUTC, siteCode); err != nil {
 		return CallbackApplyResult{}, err
 	}
 	nextRailRes := railCover.UnencumberedReserveMicroUSD - targetLeg.GrossMicroUSD
@@ -664,6 +694,14 @@ func (r *MySQLRepository) ApplyAttemptCallbackTx(ctx context.Context, cb PayoutC
 			SET status = 'COMPLETED', completed_at = ?, version = version + 1, update_by = ?, updated_at = ?
 			WHERE id = ?`, nowUTC, actor, nowUTC, order.ID); err != nil {
 			return CallbackApplyResult{}, err
+		}
+		if lockedPayableID > 0 {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE br_compensation_payables
+				SET status = 'PAID', settled_at = ?, version = version + 1, update_by = ?, updated_at = ?
+				WHERE id = ? AND status = 'CASH_PAYOUT_PENDING'`, nowUTC, actor, nowUTC, lockedPayableID); err != nil {
+				return CallbackApplyResult{}, err
+			}
 		}
 		// Write idempotent CASHOUT_PAID event to br_outbox_events (zero PII!)
 		outboxID, err := newID()
@@ -761,9 +799,17 @@ func (r *MySQLRepository) ConfirmLegChangeDestTx(ctx context.Context, site SiteC
 		return ChangeDestQuotePreview{}, ErrSplitUnsatisfiable
 	}
 
-	newFee, err := ComputeChannelFeeMinor(newAcc.Rail, newAcc.Network, fx, site.DisplayDecimals)
-	if err != nil {
+	// P2-5 fix: Shortage cash compensation orders (payable_id IS NOT NULL) remain 0-fee even when rerouting a failed leg
+	var isPayableOrder sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT payable_id FROM br_buyback_orders WHERE id = ?`, order.ID).Scan(&isPayableOrder); err != nil {
 		return ChangeDestQuotePreview{}, err
+	}
+	var newFee int64
+	if !isPayableOrder.Valid {
+		newFee, err = ComputeChannelFeeMinor(newAcc.Rail, newAcc.Network, fx, site.DisplayDecimals)
+		if err != nil {
+			return ChangeDestQuotePreview{}, err
+		}
 	}
 	if leg.GrossMinor <= newFee {
 		return ChangeDestQuotePreview{}, ErrSplitUnsatisfiable

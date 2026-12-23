@@ -945,6 +945,86 @@ export const webApi = {
         body: payload,
       },
     ),
+
+  // S5.1 Zero-PII Address Book
+  listAddresses: () => apiRequest<{ addresses: PlayerAddressDTO[] }>('/api/v1/account/addresses'),
+
+  createAddress: (payload: UpsertAddressPayload) =>
+    apiRequest<PlayerAddressDTO>('/api/v1/account/addresses', {
+      method: 'POST',
+      signed: true,
+      body: payload,
+    }),
+
+  updateAddress: (id: string, payload: UpsertAddressPayload) =>
+    apiRequest<PlayerAddressDTO>(`/api/v1/account/addresses/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      signed: true,
+      body: payload,
+    }),
+
+  deleteAddress: (id: string) =>
+    apiRequest<{ deleted: boolean }>(`/api/v1/account/addresses/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      signed: true,
+    }),
+
+  // S5.2 Shipping Fee Quote & S5.3 Parcel Checkout
+  quoteShipping: (payload: { vault_item_ids: string[]; address_id: string; voucher_id?: string }) =>
+    apiRequest<ShippingQuoteDTO>('/api/v1/shipping/quote', {
+      method: 'POST',
+      signed: true,
+      body: payload,
+    }),
+
+  createShipmentParcel: (
+    payload: {
+      vault_item_ids: string[];
+      address_id: string;
+      expected_quote_digest: string;
+      channel_code?: string;
+      zero_fee_confirmed?: boolean;
+    },
+    idempotencyKey: string,
+  ) =>
+    apiRequest<CreateParcelResponseDTO>('/api/v1/shipping/parcels', {
+      method: 'POST',
+      signed: true,
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: payload,
+    }),
+
+  listShippingParcels: (cursor?: string, limit = 20) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (cursor) qs.set('cursor', cursor);
+    return apiRequest<{ items: ParcelSummaryDTO[]; next_cursor?: string; has_more: boolean }>(
+      `/api/v1/orders/shipping?${qs.toString()}`,
+    );
+  },
+
+  listParcelItems: (parcelId: string) =>
+    apiRequest<{ items: ParcelItemDetailDTO[] }>(`/api/v1/orders/shipping/${encodeURIComponent(parcelId)}/items`),
+
+  // S5.4 Shortage Compensation Payables & Choice
+  listParcelShortages: (parcelId: string) =>
+    apiRequest<{ payables: CompensationPayableDTO[] }>(
+      `/api/v1/orders/shipping/${encodeURIComponent(parcelId)}/shortages`,
+    ),
+
+  submitShortageChoice: (
+    parcelId: string,
+    payload: { payable_id: string; choice: 'REPLACEMENT' | 'CREDIT' | 'CASH'; payout_account_id?: string },
+    idempotencyKey: string,
+  ) =>
+    apiRequest<ShortageChoiceResultDTO>(
+      `/api/v1/orders/shipping/${encodeURIComponent(parcelId)}/shortage-choice`,
+      {
+        method: 'POST',
+        signed: true,
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: payload,
+      },
+    ),
 };
 
 export interface PayoutAccountDTO {
@@ -1091,4 +1171,180 @@ export interface ChangeDestPreviewDTO {
   new_wire_currency: string;
   new_wire_amount_minor: number;
   change_digest: string;
+}
+
+export interface AddressPayloadDTO {
+  recipient_name: string;
+  phone: string;
+  address_line1: string;
+  address_line2?: string;
+  city: string;
+  state_province: string;
+  country_code: string;
+}
+
+export interface PlayerAddressDTO {
+  id: string;
+  site_code: string;
+  postal_code: string;
+  label: string;
+  is_default: boolean;
+  shipping_supported: boolean;
+  payload: AddressPayloadDTO;
+  updated_at: string;
+}
+
+export interface UpsertAddressPayload {
+  postal_code: string;
+  label: string;
+  is_default: boolean;
+  payload: AddressPayloadDTO;
+}
+
+export interface ShippingQuoteDTO {
+  zone_id: string;
+  site_code: string;
+  warehouse_id: string;
+  postal_code: string;
+  zone_code: string;
+  zone_name: string;
+  zone_version: number;
+  currency: string;
+  box_slot_capacity: number;
+  card_box_fee_unit_minor?: number;
+  sealed_piece_fee_unit_minor?: number;
+  item_count: number;
+  total_slots: number;
+  box_count: number;
+  piece_count: number;
+  preorder_count: number;
+  total_fmv_minor: number;
+  box_fee_minor: number;
+  piece_fee_minor: number;
+  insurance_rate_bps: number;
+  insurance_min_minor: number;
+  insurance_fee_minor: number;
+  item_allocations: Array<{ vault_item_id: string; allocated_insurance_minor: number }>;
+  voucher_discount_minor: number;
+  gateway_fee_minor: number;
+  payable_fee_minor: number;
+  payment_kind: 'NOT_REQUIRED' | 'REQUIRED';
+  quote_digest: string;
+}
+
+export interface ParcelPreviewItemDTO {
+  vault_item_id: string;
+  sku_name: string;
+  sku_type: string;
+  front_image_url: string;
+  supply_status: string;
+}
+
+export interface ParcelSummaryDTO {
+  id: string;
+  parcel_ref: string;
+  site_code: string;
+  user_id: string;
+  warehouse_id: string;
+  postal_code: string;
+  zone_code: string;
+  zone_version: number;
+  item_count: number;
+  slot_units_total: number;
+  box_count: number;
+  piece_count: number;
+  currency: string;
+  box_fee_minor: number;
+  piece_fee_minor: number;
+  insurance_rate_bps: number;
+  insurance_min_minor: number;
+  insurance_fee_minor: number;
+  voucher_discount_minor: number;
+  gateway_fee_minor: number;
+  payable_fee_minor: number;
+  refunded_freight_minor: number;
+  refunded_insurance_minor: number;
+  payment_kind: 'NOT_REQUIRED' | 'REQUIRED';
+  shipping_channel_code?: string;
+  payment_attempt_id?: string;
+  payment_attempt_no?: string;
+  cashier_url?: string;
+  pay_expires_at?: string;
+  claim_token_hint: string;
+  claim_status: string;
+  preview_items: ParcelPreviewItemDTO[];
+  tracking_no?: string;
+  carrier_code?: string;
+  shipped_at?: string;
+  status: string;
+  has_pending_shortage: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateParcelResponseDTO {
+  parcel: ParcelSummaryDTO;
+  cashier_url?: string;
+  attempt_no?: string;
+}
+
+export interface ParcelItemDetailDTO {
+  id: string;
+  parcel_id: string;
+  vault_item_id: string;
+  item_active: boolean;
+  supply_source: string;
+  supply_status: string;
+  allocated_insurance_minor: number;
+  sku_id: string;
+  sku_code: string;
+  sku_name: string;
+  sku_type: string;
+  shipping_billing_mode: string;
+  slot_units: number;
+  piece_units: number;
+  currency: string;
+  frozen_fmv_minor: number;
+  front_image_url: string;
+  item_snapshot_json: {
+    card_render_mode?: 'AUTO_SLAB' | 'DIRECT_PHOTO';
+    front_image_url?: string;
+    back_image_url?: string;
+    grade_entity?: string;
+    grade_score?: number;
+    grade_label?: string;
+    print_lang?: string;
+  };
+}
+
+export interface CompensationPayableDTO {
+  id: string;
+  payable_no: string;
+  parcel_id: string;
+  parcel_ref: string;
+  vault_item_id: string;
+  sku_code: string;
+  sku_name: string;
+  front_image_url: string;
+  site_code: string;
+  currency: string;
+  frozen_fmv_minor: number;
+  live_fmv_minor: number;
+  amount_minor: number;
+  freight_refund_minor: number;
+  insurance_refund_minor: number;
+  voucher_refund_action: string;
+  choice: 'PENDING' | 'REPLACEMENT' | 'CREDIT' | 'CASH';
+  status: string;
+  payout_order_id?: string;
+  payout_order_no?: string;
+  created_at: string;
+  settled_at?: string;
+}
+
+export interface ShortageChoiceResultDTO {
+  payable: CompensationPayableDTO;
+  parcel_cancelled: boolean;
+  payout_order_no?: string;
+  credited_minor?: number;
 }

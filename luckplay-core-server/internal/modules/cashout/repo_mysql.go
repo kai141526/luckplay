@@ -1268,8 +1268,8 @@ func (r *MySQLRepository) cancelOrRejectOrderTx(ctx context.Context, orderID idg
 	// Lock-free pre-lookup to collect keys for T0-1 lock order
 	var preUserID idgen.ID
 	var preSite, preCur string
-	var preQuoteID sql.NullInt64
-	if err := r.db.QueryRowContext(ctx, `SELECT user_id, site_code, currency, quote_id FROM br_buyback_orders WHERE id = ? AND is_delete = 0 LIMIT 1`, orderID).Scan(&preUserID, &preSite, &preCur, &preQuoteID); err != nil {
+	var preQuoteID, prePayableID sql.NullInt64
+	if err := r.db.QueryRowContext(ctx, `SELECT user_id, site_code, currency, quote_id, payable_id FROM br_buyback_orders WHERE id = ? AND is_delete = 0 LIMIT 1`, orderID).Scan(&preUserID, &preSite, &preCur, &preQuoteID, &prePayableID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return BuybackOrder{}, ErrOrderNotFound
 		}
@@ -1357,6 +1357,13 @@ func (r *MySQLRepository) cancelOrRejectOrderTx(ctx context.Context, orderID idg
 	}
 
 	// [T0-1 Layer 2] Lock br_buyback_orders -> br_payout_legs(id ASC)
+	// [T0-1 Layer 2] Lock br_compensation_payables (if payable_id != NULL) -> br_buyback_orders -> br_payout_legs
+	var lockedPayableID idgen.ID
+	if prePayableID.Valid && prePayableID.Int64 > 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM br_compensation_payables WHERE id = ? AND is_delete = 0 FOR UPDATE`, prePayableID.Int64).Scan(&lockedPayableID); err != nil {
+			return BuybackOrder{}, err
+		}
+	}
 	order, err := scanBuybackOrder(tx.QueryRowContext(ctx, `SELECT `+buybackOrderSelectCols+` FROM br_buyback_orders WHERE id = ? AND is_delete = 0 FOR UPDATE`, orderID))
 	if err != nil {
 		return BuybackOrder{}, ErrOrderNotFound
@@ -1477,9 +1484,18 @@ func (r *MySQLRepository) cancelOrRejectOrderTx(ctx context.Context, orderID idg
 	if _, err := tx.ExecContext(ctx, `UPDATE br_payout_legs SET status = 'CANCELLED', version = version + 1, update_by = ?, updated_at = ? WHERE order_id = ?`, actor, nowUTC, orderID); err != nil {
 		return BuybackOrder{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE br_buyback_orders SET status = ?, decision_reason = ?, version = version + 1, update_by = ?, updated_at = ? WHERE id = ?`,
-		string(targetStatus), reason, actor, nowUTC, orderID); err != nil {
-		return BuybackOrder{}, err
+	if lockedPayableID > 0 {
+		// P1-1 fix: Clear payable_id on the cancelled/rejected buyback order so uq_buyback_payable_id
+		// permits the player to retry ChoiceCash with a new payout order (audit trail remains in idempotency_key & decision_reason).
+		if _, err := tx.ExecContext(ctx, `UPDATE br_buyback_orders SET status = ?, payable_id = NULL, decision_reason = ?, version = version + 1, update_by = ?, updated_at = ? WHERE id = ?`,
+			string(targetStatus), reason, actor, nowUTC, orderID); err != nil {
+			return BuybackOrder{}, err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `UPDATE br_buyback_orders SET status = ?, decision_reason = ?, version = version + 1, update_by = ?, updated_at = ? WHERE id = ?`,
+			string(targetStatus), reason, actor, nowUTC, orderID); err != nil {
+			return BuybackOrder{}, err
+		}
 	}
 	if order.ApprovalID != nil {
 		if _, err := tx.ExecContext(ctx, `UPDATE sys_maker_checker_approvals SET status = 'REJECTED', update_by = ?, updated_at = ? WHERE id = ? AND status IN ('PENDING_CHECKER','APPROVED')`, actor, nowUTC, *order.ApprovalID); err != nil {
@@ -1487,49 +1503,70 @@ func (r *MySQLRepository) cancelOrRejectOrderTx(ctx context.Context, orderID idg
 		}
 	}
 
-	// Restore solvency buckets: inflight_payouts -> eligible_kept_ceiling (no silent clamp!)
-	if siteSolv.InflightPayoutsMicroUSD < order.GrossMicroUSD {
-		return BuybackOrder{}, solvency.ErrNegativeBucket
-	}
-	nextSiteSolv := siteSolv
-	nextSiteSolv.InflightPayoutsMicroUSD -= order.GrossMicroUSD
-	nextSiteSolv.EligibleKeptCeilingMicroUSD += order.GrossMicroUSD
-	if _, err := tx.ExecContext(ctx, `UPDATE br_treasury_solvency SET eligible_kept_ceiling_micro_usd = ?, inflight_payouts_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ?`,
-		nextSiteSolv.EligibleKeptCeilingMicroUSD, nextSiteSolv.InflightPayoutsMicroUSD, actor, nowUTC, preSite); err != nil {
-		return BuybackOrder{}, err
-	}
+	if lockedPayableID > 0 {
+		// P0-4 fix: Shortage cash compensation order cancelled/rejected BEFORE dispatch:
+		// - Revert br_compensation_payables back to AWAITING_CHOICE so player is never stranded
+		// - Keep site liability in hold_payables_micro_usd (NEVER touch inflight_payouts or eligible_kept_ceiling)
+		// - Roll back the FIAT rail committed_liability_micro_usd added when CASH was chosen
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE br_compensation_payables
+			SET choice = 'PENDING', status = 'AWAITING_CHOICE', payout_order_id = NULL, choice_idempotency_key = NULL,
+			    version = version + 1, update_by = ?, updated_at = ?
+			WHERE id = ? AND status = 'CASH_PAYOUT_PENDING'`, actor, nowUTC, lockedPayableID); err != nil {
+			return BuybackOrder{}, err
+		}
+		if fiatCover.CommittedLiabilityMicroUSD < order.GrossMicroUSD {
+			return BuybackOrder{}, solvency.ErrNegativeBucket
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE br_rail_cover_buckets SET committed_liability_micro_usd = committed_liability_micro_usd - ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ? AND rail = 'FIAT'`,
+			order.GrossMicroUSD, actor, nowUTC, preSite); err != nil {
+			return BuybackOrder{}, err
+		}
+	} else {
+		// Restore solvency buckets: inflight_payouts -> eligible_kept_ceiling (no silent clamp!)
+		if siteSolv.InflightPayoutsMicroUSD < order.GrossMicroUSD {
+			return BuybackOrder{}, solvency.ErrNegativeBucket
+		}
+		nextSiteSolv := siteSolv
+		nextSiteSolv.InflightPayoutsMicroUSD -= order.GrossMicroUSD
+		nextSiteSolv.EligibleKeptCeilingMicroUSD += order.GrossMicroUSD
+		if _, err := tx.ExecContext(ctx, `UPDATE br_treasury_solvency SET eligible_kept_ceiling_micro_usd = ?, inflight_payouts_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ?`,
+			nextSiteSolv.EligibleKeptCeilingMicroUSD, nextSiteSolv.InflightPayoutsMicroUSD, actor, nowUTC, preSite); err != nil {
+			return BuybackOrder{}, err
+		}
 
-	// Restore rail cover buckets symmetrically using frozen quote primary rail (P1-4 & P2-3 fix)
-	refPrimary := frozenPrimaryRail
-	if refPrimary == "" {
-		refPrimary = ledger.Rail(primaryRailStr)
-	}
-	holderRail := effectiveHolderRail(refPrimary, fiatWM, usdtWM)
-	nextFiatCover := fiatCover
-	nextUSDTCover := usdtCover
-	for _, l := range legs {
-		if l.Rail != holderRail {
-			if holderRail == ledger.RailFiat && l.Rail == ledger.RailCryptoUSDT {
-				shift := min(nextUSDTCover.CommittedLiabilityMicroUSD, l.GrossMicroUSD)
-				nextUSDTCover.CommittedLiabilityMicroUSD -= shift
-				nextFiatCover.CommittedLiabilityMicroUSD += shift
-			} else if holderRail == ledger.RailCryptoUSDT && l.Rail == ledger.RailFiat {
-				shift := min(nextFiatCover.CommittedLiabilityMicroUSD, l.GrossMicroUSD)
-				nextFiatCover.CommittedLiabilityMicroUSD -= shift
-				nextUSDTCover.CommittedLiabilityMicroUSD += shift
+		// Restore rail cover buckets symmetrically using frozen quote primary rail (P1-4 & P2-3 fix)
+		refPrimary := frozenPrimaryRail
+		if refPrimary == "" {
+			refPrimary = ledger.Rail(primaryRailStr)
+		}
+		holderRail := effectiveHolderRail(refPrimary, fiatWM, usdtWM)
+		nextFiatCover := fiatCover
+		nextUSDTCover := usdtCover
+		for _, l := range legs {
+			if l.Rail != holderRail {
+				if holderRail == ledger.RailFiat && l.Rail == ledger.RailCryptoUSDT {
+					shift := min(nextUSDTCover.CommittedLiabilityMicroUSD, l.GrossMicroUSD)
+					nextUSDTCover.CommittedLiabilityMicroUSD -= shift
+					nextFiatCover.CommittedLiabilityMicroUSD += shift
+				} else if holderRail == ledger.RailCryptoUSDT && l.Rail == ledger.RailFiat {
+					shift := min(nextFiatCover.CommittedLiabilityMicroUSD, l.GrossMicroUSD)
+					nextFiatCover.CommittedLiabilityMicroUSD -= shift
+					nextUSDTCover.CommittedLiabilityMicroUSD += shift
+				}
 			}
 		}
-	}
-	if nextFiatCover != fiatCover {
-		if _, err := tx.ExecContext(ctx, `UPDATE br_rail_cover_buckets SET committed_liability_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ? AND rail = 'FIAT'`,
-			nextFiatCover.CommittedLiabilityMicroUSD, actor, nowUTC, preSite); err != nil {
-			return BuybackOrder{}, err
+		if nextFiatCover != fiatCover {
+			if _, err := tx.ExecContext(ctx, `UPDATE br_rail_cover_buckets SET committed_liability_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ? AND rail = 'FIAT'`,
+				nextFiatCover.CommittedLiabilityMicroUSD, actor, nowUTC, preSite); err != nil {
+				return BuybackOrder{}, err
+			}
 		}
-	}
-	if nextUSDTCover != usdtCover {
-		if _, err := tx.ExecContext(ctx, `UPDATE br_rail_cover_buckets SET committed_liability_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ? AND rail = 'CRYPTO_USDT'`,
-			nextUSDTCover.CommittedLiabilityMicroUSD, actor, nowUTC, preSite); err != nil {
-			return BuybackOrder{}, err
+		if nextUSDTCover != usdtCover {
+			if _, err := tx.ExecContext(ctx, `UPDATE br_rail_cover_buckets SET committed_liability_micro_usd = ?, version = version + 1, update_by = ?, updated_at = ? WHERE site_code = ? AND rail = 'CRYPTO_USDT'`,
+				nextUSDTCover.CommittedLiabilityMicroUSD, actor, nowUTC, preSite); err != nil {
+				return BuybackOrder{}, err
+			}
 		}
 	}
 
@@ -1560,6 +1597,7 @@ func (r *MySQLRepository) AdminHoldOrderTx(ctx context.Context, op adminauth.Ope
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// [T0-1 Layer 2] Lock br_buyback_orders
 	order, err := scanBuybackOrder(tx.QueryRowContext(ctx, `SELECT `+buybackOrderSelectCols+` FROM br_buyback_orders WHERE id = ? AND is_delete = 0 FOR UPDATE`, orderID))
 	if err != nil {
 		return BuybackOrder{}, ErrOrderNotFound

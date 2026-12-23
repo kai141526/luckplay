@@ -13,12 +13,20 @@ import (
 	"luckplay-core-server/internal/platform/idgen"
 )
 
+// ShippingCallbackHandler handles SHIPPING_FEE payin callbacks routed from NATS JetStream Pull (S5.3).
+type ShippingCallbackHandler func(ctx context.Context, attempt PaymentAttempt, cb PayinCallbackMessage, paidAtUTC time.Time) (SettlementOutcome, error)
+
 type Service struct {
-	repo  Repository
-	cfg   ConfigProvider
-	hub   PayinHubClient
-	idGen *idgen.Generator
-	clock func() time.Time
+	repo            Repository
+	cfg             ConfigProvider
+	hub             PayinHubClient
+	idGen           *idgen.Generator
+	clock           func() time.Time
+	shippingHandler ShippingCallbackHandler
+}
+
+func (s *Service) SetShippingCallbackHandler(fn ShippingCallbackHandler) {
+	s.shippingHandler = fn
 }
 
 func NewService(repo Repository, cfg ConfigProvider, hub PayinHubClient, idGen *idgen.Generator, clock func() time.Time) *Service {
@@ -283,6 +291,12 @@ func (s *Service) ProcessPayinCallback(ctx context.Context, cb PayinCallbackMess
 	att, err := s.repo.FindAttemptByNo(ctx, cb.AttemptNo)
 	if err != nil {
 		return SettlementOutcome{}, err
+	}
+	if att.Purpose == PurposeShippingFee {
+		if s.shippingHandler == nil {
+			return SettlementOutcome{}, fmt.Errorf("%w: shipping callback handler not registered", ErrInvalidCallback)
+		}
+		return s.shippingHandler(ctx, att, cb, paidAt)
 	}
 	if att.Purpose != PurposeTopup {
 		return SettlementOutcome{}, fmt.Errorf("%w: unsupported attempt purpose %q", ErrInvalidCallback, att.Purpose)

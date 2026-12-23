@@ -18,9 +18,11 @@ import (
 	"luckplay-core-server/internal/modules/cashout"
 	"luckplay-core-server/internal/modules/catalog"
 	"luckplay-core-server/internal/modules/draw"
+	"luckplay-core-server/internal/modules/fulfillment"
 	"luckplay-core-server/internal/modules/fxrates"
 	"luckplay-core-server/internal/modules/lobbyfeed"
 	"luckplay-core-server/internal/modules/packstudio"
+	"luckplay-core-server/internal/modules/shipping"
 	"luckplay-core-server/internal/modules/siteconfig"
 	"luckplay-core-server/internal/modules/vault"
 	"luckplay-core-server/internal/modules/vaultdisp"
@@ -40,8 +42,10 @@ type ServerConfig struct {
 	SecureCookie       bool
 	DefaultSite        string
 
-	// Zone 2 -> Zone 3 one-way S2S target (:18712) & auth controls (§5.10)
-	HubInternalBaseURL string
+	// Zone 2 -> Zone 3/4 one-way S2S targets (:18712, :8444) & auth controls (§5.10)
+	HubInternalBaseURL  string
+	HubLogisticsBaseURL string
+	BlindX25519PubHex   string
 	S2SKeyID           string
 	S2SSecret          string
 	PIIHMACKey         string
@@ -71,8 +75,10 @@ type AppDeps struct {
 	Draw       *draw.Service
 	Vault      *vault.Service
 	LobbyFeed  *lobbyfeed.Service
-	Cashout    *cashout.Service
-	Nonces     signing.NonceStore
+	Cashout     *cashout.Service
+	Shipping    *shipping.Service
+	Fulfillment *fulfillment.Service
+	Nonces      signing.NonceStore
 }
 
 type warehouseSupplyLookupAdapter struct {
@@ -258,6 +264,50 @@ func (a cashoutConfigAdapter) GetActiveFXRate(ctx context.Context, siteCode stri
 	}, true, nil
 }
 
+type shippingConfigAdapter struct {
+	sites *siteconfig.Service
+	fx    *fxrates.Service
+}
+
+func (a shippingConfigAdapter) GetActiveSite(ctx context.Context, siteCode string) (shipping.SiteContext, error) {
+	boot, err := a.sites.GetPublicBootstrap(ctx, siteCode)
+	if err != nil {
+		return shipping.SiteContext{}, shipping.ErrSiteUnavailable
+	}
+	return shipping.SiteContext{
+		SiteCode:        boot.SiteCode,
+		Currency:        boot.Currency,
+		DisplaySymbol:   boot.DisplaySymbol,
+		DisplayDecimals: boot.DisplayDecimals,
+		IANATimezone:    boot.IANATimezone,
+	}, nil
+}
+
+func (a shippingConfigAdapter) GetActiveTopupPolicy(ctx context.Context, siteCode string, nowUTC time.Time) (cashier.TopupPolicyConfig, bool, error) {
+	pol, ok, err := a.sites.GetEffectivePolicy(ctx, siteCode, siteconfig.PurposeTopup, nowUTC)
+	if err != nil || !ok {
+		return cashier.TopupPolicyConfig{}, false, err
+	}
+	var cfg cashier.TopupPolicyConfig
+	if err := json.Unmarshal(pol.ConfigJSON, &cfg); err != nil {
+		return cashier.TopupPolicyConfig{}, false, nil
+	}
+	return cfg, true, nil
+}
+
+func (a shippingConfigAdapter) GetActiveFXRate(ctx context.Context, siteCode string, nowUTC time.Time) (cashier.FXSnapshot, bool, error) {
+	rate, ok, err := a.fx.GetEffectiveRate(ctx, siteCode, nowUTC)
+	if err != nil || !ok {
+		return cashier.FXSnapshot{}, false, err
+	}
+	return cashier.FXSnapshot{
+		ID:            rate.ID,
+		Version:       rate.Version,
+		BuyRateMicro:  rate.BuyRateMicro,
+		SellRateMicro: rate.SellRateMicro,
+	}, true, nil
+}
+
 type siteLookupAdapter struct {
 	svc *siteconfig.Service
 }
@@ -362,12 +412,13 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	if s2sSecret == "" {
 		s2sSecret = "local-dev-s2s-hmac-secret-32bytes-minimum"
 	}
+	isDevEnv := strings.EqualFold(cfg.Env, "local") || strings.EqualFold(cfg.Env, "dev") || strings.EqualFold(cfg.Env, "test") || strings.TrimSpace(cfg.Env) == ""
 	piiKey := cfg.PIIHMACKey
-	if piiKey == "" {
+	if piiKey == "" && isDevEnv {
 		piiKey = "local-dev-pii-hmac-secret-32bytes-minimum"
 	}
 	encKey := cfg.SessionKeyEncKey
-	if encKey == "" {
+	if encKey == "" && isDevEnv {
 		encKey = "local-dev-session-aes256-key-32b"
 	}
 
@@ -447,22 +498,44 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		)
 	}
 
+	var shippingSvc *shipping.Service
+	var fulfillmentSvc *fulfillment.Service
+	if dbConn != nil {
+		// Pass raw configured secrets (no dev fallback in non-dev) so NewCryptoBox fails closed in prod (P0-5)
+		cryptoBox, cryptoErr := shipping.NewCryptoBox(cfg.Env, cfg.SessionKeyEncKey, cfg.PIIHMACKey, cfg.BlindX25519PubHex)
+		if cryptoErr != nil {
+			return nil, cryptoErr
+		}
+		shipCfg := shippingConfigAdapter{sites: siteSvc, fx: fxSvc}
+		shippingSvc = shipping.NewService(dbConn, shipCfg, payinHub, vaultDispSvc, cryptoBox, gen, clock)
+		cashierSvc.SetShippingCallbackHandler(shippingSvc.ProcessShippingPaymentCallback)
+
+		logiURL := strings.TrimSpace(cfg.HubLogisticsBaseURL)
+		if logiURL == "" {
+			logiURL = "http://127.0.0.1:8444"
+		}
+		logiClient := fulfillment.NewHTTPBlindLogisticsClient(logiURL, s2sKeyID, s2sSecret, fulfillment.DefaultLogisticsTimeout, clock)
+		fulfillmentSvc = fulfillment.NewService(dbConn, shipCfg, logiClient, vaultDispSvc, gen, clock)
+	}
+
 	return &AppDeps{
-		IDGen:      gen,
-		AdminAuth:  adminSvc,
-		SiteConfig: siteSvc,
-		FXRates:    fxSvc,
-		PlayerAuth: playerSvc,
-		Cashier:    cashierSvc,
-		Catalog:    catalogSvc,
-		Warehouse:  warehouseSvc,
-		PackStudio: packSvc,
-		VaultDisp:  vaultDispSvc,
-		Draw:       drawSvc,
-		Vault:      vaultSvc,
-		LobbyFeed:  lobbySvc,
-		Cashout:    cashoutSvc,
-		Nonces:     nonceStore,
+		IDGen:       gen,
+		AdminAuth:   adminSvc,
+		SiteConfig:  siteSvc,
+		FXRates:     fxSvc,
+		PlayerAuth:  playerSvc,
+		Cashier:     cashierSvc,
+		Catalog:     catalogSvc,
+		Warehouse:   warehouseSvc,
+		PackStudio:  packSvc,
+		VaultDisp:   vaultDispSvc,
+		Draw:        drawSvc,
+		Vault:       vaultSvc,
+		LobbyFeed:   lobbySvc,
+		Cashout:     cashoutSvc,
+		Shipping:    shippingSvc,
+		Fulfillment: fulfillmentSvc,
+		Nonces:      nonceStore,
 	}, nil
 }
 
@@ -524,6 +597,12 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.Cashout != nil {
 		cashout.NewHTTPHandler(deps.Cashout).RegisterPublicRoutes(pr)
 	}
+	if deps != nil && deps.Shipping != nil {
+		shipping.NewHandler(deps.Shipping).RegisterPublicRoutes(pr)
+	}
+	if deps != nil && deps.Fulfillment != nil {
+		fulfillment.NewHandler(deps.Fulfillment).RegisterPublicRoutes(pr)
+	}
 	return pr.Handler()
 }
 
@@ -572,6 +651,12 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.Cashout != nil {
 		cashout.NewHTTPHandler(deps.Cashout).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Shipping != nil {
+		shipping.NewHandler(deps.Shipping).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Fulfillment != nil {
+		fulfillment.NewHandler(deps.Fulfillment).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"luckplay-external-hub/internal/captcha"
+	"luckplay-external-hub/internal/logistics"
 	"luckplay-external-hub/internal/otp"
 	"luckplay-external-hub/internal/payment"
 	"luckplay-external-hub/internal/s2s"
@@ -27,18 +28,20 @@ type HubConfig struct {
 	S2SKeyID        string
 	S2SSecret       string
 	NonceStore      s2s.NonceStore
-	PayinPublisher  payment.CallbackPublisher
-	Clock           func() time.Time
+	PayinPublisher      payment.CallbackPublisher
+	BlindX25519PrivHex  string
+	Clock               func() time.Time
 }
 
 type HubDeps struct {
-	Captcha *captcha.Handler
-	OTP     *otp.Handler
-	MockOTP *otp.MockSender
-	Payment *payment.Handler
-	Payout  *payment.PayoutHandler
-	Nonces  s2s.NonceStore
-	Clock   func() time.Time
+	Captcha   *captcha.Handler
+	OTP       *otp.Handler
+	MockOTP   *otp.MockSender
+	Payment   *payment.Handler
+	Payout    *payment.PayoutHandler
+	Logistics *logistics.Handler
+	Nonces    s2s.NonceStore
+	Clock     func() time.Time
 }
 
 func NewHubDeps(cfg HubConfig) *HubDeps {
@@ -53,14 +56,19 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 	mockOTP := otp.NewMockSender(cfg.DevMock, clock)
 	paySvc := payment.NewMockPayinService(cfg.PublicBaseURL, cfg.PayinPublisher, clock)
 	payoutSvc := payment.NewMockPayoutService(cfg.PublicBaseURL, cfg.PayinPublisher, clock)
+	logiSvc, err := logistics.NewMockBlind3PLService(cfg.Env, cfg.BlindX25519PrivHex, clock)
+	if err != nil {
+		panic(err)
+	}
 	return &HubDeps{
-		Captcha: captcha.NewHandler(captcha.NewProviderFromName(cfg.CaptchaProvider, clock), clock),
-		OTP:     otp.NewHandler(mockOTP, mockOTP, cfg.DevMock, clock),
-		MockOTP: mockOTP,
-		Payment: payment.NewHandler(paySvc, cfg.DevMock, clock),
-		Payout:  payment.NewPayoutHandler(payoutSvc, cfg.DevMock, clock),
-		Nonces:  nonces,
-		Clock:   clock,
+		Captcha:   captcha.NewHandler(captcha.NewProviderFromName(cfg.CaptchaProvider, clock), clock),
+		OTP:       otp.NewHandler(mockOTP, mockOTP, cfg.DevMock, clock),
+		MockOTP:   mockOTP,
+		Payment:   payment.NewHandler(paySvc, cfg.DevMock, clock),
+		Payout:    payment.NewPayoutHandler(payoutSvc, cfg.DevMock, clock),
+		Logistics: logistics.NewHandler(logiSvc, cfg.DevMock, clock),
+		Nonces:    nonces,
+		Clock:     clock,
 	}
 }
 
@@ -132,6 +140,7 @@ func NewHubPublicHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 		mux.HandleFunc("GET /mock/payout", deps.Payout.HandleMockConsolePage)
 		mux.HandleFunc("GET /mock/payout/items", deps.Payout.HandleMockListJSON)
 		mux.HandleFunc("POST /mock/payout/{provider_request_no}/simulate", deps.Payout.HandleMockSimulate)
+		mux.HandleFunc("GET /mock/logistics", deps.Logistics.HandleMockLogisticsConsole)
 	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -173,6 +182,7 @@ func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 	mux.Handle("POST /internal/v1/captcha/verify", s2sMW(http.HandlerFunc(deps.Captcha.HandleVerify)))
 	mux.Handle("POST /internal/v1/otp/send", s2sMW(http.HandlerFunc(deps.OTP.HandleInternalSend)))
 	mux.Handle("POST /internal/v1/payin/create", s2sMW(http.HandlerFunc(deps.Payment.HandleInternalCreate)))
+	mux.Handle("GET /internal/v1/payin/query/{attempt_no}", s2sMW(http.HandlerFunc(deps.Payment.HandleInternalQuery)))
 	mux.Handle("POST /internal/v1/payout/dispatch", s2sMW(http.HandlerFunc(deps.Payout.HandleInternalDispatch)))
 	mux.Handle("GET /internal/v1/payout/query/{provider_request_no}", s2sMW(http.HandlerFunc(deps.Payout.HandleInternalQuery)))
 
@@ -184,21 +194,38 @@ func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 
 // NewLogisticsHandler builds the isolated Zone 4 blind-3PL mock listener (:8444).
 func NewLogisticsHandler(cfg HubConfig) http.Handler {
-	clock := cfg.Clock
-	if clock == nil {
-		clock = func() time.Time { return time.Now().UTC() }
+	return NewLogisticsHandlerWithDeps(cfg, NewHubDeps(cfg))
+}
+
+func NewLogisticsHandlerWithDeps(cfg HubConfig, deps *HubDeps) http.Handler {
+	if deps == nil {
+		deps = NewHubDeps(cfg)
 	}
+	s2sMW := s2s.Middleware(s2s.VerifierConfig{
+		LookupKey: func(_ context.Context, keyID string) ([]byte, bool) {
+			if strings.TrimSpace(cfg.S2SKeyID) == "" || strings.TrimSpace(cfg.S2SSecret) == "" {
+				return nil, false
+			}
+			if keyID != cfg.S2SKeyID {
+				return nil, false
+			}
+			return []byte(cfg.S2SSecret), true
+		},
+		Nonces: deps.Nonces,
+		Clock:  deps.Clock,
+	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeHubJSON(w, clock, http.StatusOK, "OK", "", map[string]any{
+		writeHubJSON(w, deps.Clock, http.StatusOK, "OK", "", map[string]any{
 			"service":  "luckplay-external-hub",
 			"listener": "logistics-8444",
 			"env":      cfg.Env,
 			"status":   "ok",
 		})
 	})
+	mux.Handle("POST /internal/v1/logistics/redeem", s2sMW(http.HandlerFunc(deps.Logistics.HandleInternalRedeem)))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		writeHubJSON(w, clock, http.StatusNotFound, "NOT_FOUND", "logistics route not found", nil)
+		writeHubJSON(w, deps.Clock, http.StatusNotFound, "NOT_FOUND", "logistics route not found", nil)
 	})
 	return mux
 }
