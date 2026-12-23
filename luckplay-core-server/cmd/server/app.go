@@ -18,15 +18,18 @@ import (
 	"luckplay-core-server/internal/modules/cashout"
 	"luckplay-core-server/internal/modules/catalog"
 	"luckplay-core-server/internal/modules/draw"
+	"luckplay-core-server/internal/modules/eventadmin"
 	"luckplay-core-server/internal/modules/fulfillment"
 	"luckplay-core-server/internal/modules/fxrates"
 	"luckplay-core-server/internal/modules/lobbyfeed"
 	"luckplay-core-server/internal/modules/packstudio"
+	"luckplay-core-server/internal/modules/reporting"
 	"luckplay-core-server/internal/modules/shipping"
 	"luckplay-core-server/internal/modules/siteconfig"
 	"luckplay-core-server/internal/modules/vault"
 	"luckplay-core-server/internal/modules/vaultdisp"
 	"luckplay-core-server/internal/modules/warehouse"
+	"luckplay-core-server/internal/platform/eventbus"
 	"luckplay-core-server/internal/platform/httpx"
 	"luckplay-core-server/internal/platform/idgen"
 	"luckplay-core-server/internal/platform/mediastore"
@@ -54,8 +57,10 @@ type ServerConfig struct {
 	AllowedOrigins     []string
 	RiskIPFallbackKey  string
 	NATSURL            string
-	MediaStorageDir    string
-	PublicMediaBaseURL string
+	MediaStorageDir      string
+	PublicMediaBaseURL   string
+	EventBusWorkers      int
+	EventBusPollInterval time.Duration
 
 	RedisClient *redis.Client
 	Clock       httpx.ClockFunc
@@ -78,6 +83,9 @@ type AppDeps struct {
 	Cashout     *cashout.Service
 	Shipping    *shipping.Service
 	Fulfillment *fulfillment.Service
+	EventBus    *eventbus.Bus
+	EventAdmin  *eventadmin.Service
+	Reporting   *reporting.Service
 	Nonces      signing.NonceStore
 }
 
@@ -500,6 +508,9 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 
 	var shippingSvc *shipping.Service
 	var fulfillmentSvc *fulfillment.Service
+	var eventBus *eventbus.Bus
+	var eventAdminSvc *eventadmin.Service
+	var reportingSvc *reporting.Service
 	if dbConn != nil {
 		// Pass raw configured secrets (no dev fallback in non-dev) so NewCryptoBox fails closed in prod (P0-5)
 		cryptoBox, cryptoErr := shipping.NewCryptoBox(cfg.Env, cfg.SessionKeyEncKey, cfg.PIIHMACKey, cfg.BlindX25519PubHex)
@@ -516,6 +527,28 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		}
 		logiClient := fulfillment.NewHTTPBlindLogisticsClient(logiURL, s2sKeyID, s2sSecret, fulfillment.DefaultLogisticsTimeout, clock)
 		fulfillmentSvc = fulfillment.NewService(dbConn, shipCfg, logiClient, vaultDispSvc, gen, clock)
+
+		busCfg := eventbus.DefaultConfig()
+		if cfg.EventBusWorkers > 0 {
+			busCfg.WorkerCount = cfg.EventBusWorkers
+		}
+		if cfg.EventBusPollInterval > 0 {
+			busCfg.PollInterval = cfg.EventBusPollInterval
+		}
+		busCfg.Clock = clock
+		eventBus = eventbus.NewBus(dbConn, gen, busCfg)
+		reportingSvc = reporting.NewService(dbConn, clock)
+		if regErr := reportingSvc.RegisterConsumers(eventBus); regErr != nil {
+			return nil, regErr
+		}
+		eventAdminSvc = eventadmin.NewService(dbConn, eventBus, adminSvc, clock)
+
+		if drawSvc != nil && lobbySvc != nil {
+			drawSvc.SetOnDrawCommitted(func(ctx context.Context, siteCode string) {
+				lobbySvc.InvalidateSiteFeedCache(ctx, siteCode)
+				eventBus.NotifyOutbox()
+			})
+		}
 	}
 
 	return &AppDeps{
@@ -535,6 +568,9 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		Cashout:     cashoutSvc,
 		Shipping:    shippingSvc,
 		Fulfillment: fulfillmentSvc,
+		EventBus:    eventBus,
+		EventAdmin:  eventAdminSvc,
+		Reporting:   reportingSvc,
 		Nonces:      nonceStore,
 	}, nil
 }
@@ -657,6 +693,12 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.Fulfillment != nil {
 		fulfillment.NewHandler(deps.Fulfillment).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.EventAdmin != nil {
+		eventadmin.NewHTTPHandler(deps.EventAdmin).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.Reporting != nil {
+		reporting.NewHTTPHandler(deps.Reporting).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"sort"
 	"strings"
 	"time"
@@ -703,24 +704,41 @@ func (r *MySQLRepository) ApplyAttemptCallbackTx(ctx context.Context, cb PayoutC
 				return CallbackApplyResult{}, err
 			}
 		}
-		// Write idempotent CASHOUT_PAID event to br_outbox_events (zero PII!)
+		// Write idempotent CASHOUT_PAID event to br_outbox_events (zero PII; enriched for S6.3 reporting)
 		outboxID, err := newID()
 		if err != nil {
 			return CallbackApplyResult{}, err
 		}
+		var fiatGrossMinor, cryptoGrossMinor int64
+		for _, l := range legs {
+			if l.Rail == ledger.RailCryptoUSDT {
+				cryptoGrossMinor += l.GrossMinor
+			} else {
+				fiatGrossMinor += l.GrossMinor
+			}
+		}
+		totalNetMicroUSD := order.GrossMicroUSD
+		if order.GrossMinor > 0 && order.TotalNetMinor >= 0 {
+			num := new(big.Int).Mul(big.NewInt(order.TotalNetMinor), big.NewInt(order.GrossMicroUSD))
+			totalNetMicroUSD = new(big.Int).Quo(num, big.NewInt(order.GrossMinor)).Int64()
+		}
 		payload, _ := json.Marshal(map[string]any{
-			"order_id":        order.ID.String(),
-			"order_no":        order.OrderNo,
-			"site_code":       order.SiteCode,
-			"user_id":         order.UserID.String(),
-			"currency":        order.Currency,
-			"item_count":      order.ItemCount,
-			"gross_minor":     order.GrossMinor,
-			"gross_micro_usd": order.GrossMicroUSD,
-			"total_fee_minor": order.TotalFeeMinor,
-			"total_net_minor": order.TotalNetMinor,
-			"leg_count":       order.LegCount,
-			"completed_at":    nowUTC.Format(time.RFC3339Nano),
+			"order_id":            order.ID.String(),
+			"order_no":            order.OrderNo,
+			"site_code":           order.SiteCode,
+			"user_id":             order.UserID.String(),
+			"currency":            order.Currency,
+			"item_count":          order.ItemCount,
+			"gross_minor":         order.GrossMinor,
+			"gross_micro_usd":     order.GrossMicroUSD,
+			"fiat_gross_minor":    fiatGrossMinor,
+			"crypto_gross_minor":  cryptoGrossMinor,
+			"total_fee_minor":     order.TotalFeeMinor,
+			"total_net_minor":     order.TotalNetMinor,
+			"total_net_micro_usd": totalNetMicroUSD,
+			"payable_id":          lockedPayableID.String(),
+			"leg_count":           order.LegCount,
+			"completed_at":        nowUTC.Format(time.RFC3339Nano),
 		})
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO br_outbox_events (

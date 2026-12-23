@@ -15,6 +15,8 @@ import { CashoutReviewPage } from '../modules/cashout/CashoutReviewPage';
 import { ShippingZonesPage } from '../modules/shipping-zones/ShippingZonesPage';
 import { ProcurementPage } from '../modules/procurement/ProcurementPage';
 import { FulfillmentPage } from '../modules/fulfillment/FulfillmentPage';
+import { EventCenterPage } from '../modules/event-center/EventCenterPage';
+import { FinancialsOverviewPage } from '../modules/financials/FinancialsOverviewPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -137,6 +139,10 @@ export function App() {
             onNavigateProcurement={() => setActiveView('procurement')}
           />
         );
+      case 'event-center':
+        return <EventCenterPage operator={operator} perms={perms} activeSite={activeSite} />;
+      case 'pnl-wide':
+        return <FinancialsOverviewPage sites={sites} activeSite={activeSite} />;
       default:
         return (
           <div>

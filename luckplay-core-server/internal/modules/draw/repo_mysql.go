@@ -1836,9 +1836,17 @@ func (r *MySQLRepository) ExecuteDrawTx(ctx context.Context, p ExecuteDrawTxPara
 		})
 	}
 
-	// Transactional Outbox event PACK_DRAWN (zero PII)
+	// Transactional Outbox event PACK_DRAWN (zero PII; enriched for S6.3 zero-lookup reporting)
 	outboxItems := make([]map[string]any, 0, len(vaultItems))
+	var totalFMVMinor int64
+	var theoCostMicroUSD int64
 	for _, vi := range vaultItems {
+		totalFMVMinor += int64(vi.FrozenFMVMinor)
+		itemCost := int64(vi.CompiledMaxCashMicroUSD)
+		if int64(vi.OutOfStockCompMicroUSD) > itemCost {
+			itemCost = int64(vi.OutOfStockCompMicroUSD)
+		}
+		theoCostMicroUSD += itemCost
 		outboxItems = append(outboxItems, map[string]any{
 			"vault_item_id":    vi.ID.String(),
 			"sku_id":           vi.SKUID.String(),
@@ -1849,19 +1857,26 @@ func (r *MySQLRepository) ExecuteDrawTx(ctx context.Context, p ExecuteDrawTxPara
 		})
 	}
 	outboxPayload, _ := json.Marshal(map[string]any{
-		"draw_order_id":     p.OrderID.String(),
-		"order_no":          p.OrderNo,
-		"site_code":         siteCode,
-		"user_public_uid":   p.Input.UserPublicUID,
-		"pack_id":           p.Preload.PackID.String(),
-		"pack_code":         targetPack.PackCode,
-		"pool_version_id":   p.Preload.PoolVersionID.String(),
-		"pool_version_no":   p.Preload.PoolVersionNo,
-		"quantity":          p.Input.Quantity,
-		"currency":          homeCurrency,
-		"total_price_minor": totalPriceMinor,
-		"granted_lineage":   string(debitPlan.GrantedLineage),
-		"items":             outboxItems,
+		"draw_order_id":           p.OrderID.String(),
+		"order_no":                p.OrderNo,
+		"site_code":               siteCode,
+		"user_public_uid":         p.Input.UserPublicUID,
+		"pack_id":                 p.Preload.PackID.String(),
+		"pack_code":               targetPack.PackCode,
+		"pack_display_name":       targetPack.DisplayName,
+		"pool_version_id":         p.Preload.PoolVersionID.String(),
+		"pool_version_no":         p.Preload.PoolVersionNo,
+		"quantity":                p.Input.Quantity,
+		"currency":                homeCurrency,
+		"total_price_minor":       totalPriceMinor,
+		"total_price_micro_usd":   totalDebitMicroUSD,
+		"paid_debit_minor":        debitPlan.PaidUsedMinor,
+		"free_debit_minor":        debitPlan.FreeUsedMinor,
+		"free_locked_debit_minor": debitPlan.FreeLockedUsedMinor,
+		"total_fmv_minor":         totalFMVMinor,
+		"theo_cost_micro_usd":     theoCostMicroUSD,
+		"granted_lineage":         string(debitPlan.GrantedLineage),
+		"items":                   outboxItems,
 	})
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO br_outbox_events (

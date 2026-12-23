@@ -52,6 +52,42 @@ func envList(key string) []string {
 	return out
 }
 
+func envIntRange(key string, fallback, minVal, maxVal int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	if v < minVal {
+		return minVal
+	}
+	if v > maxVal {
+		return maxVal
+	}
+	return v
+}
+
+func envDurationRange(key string, fallback, minVal, maxVal time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return fallback
+	}
+	if d < minVal {
+		return minVal
+	}
+	if d > maxVal {
+		return maxVal
+	}
+	return d
+}
+
 func main() {
 	roleFlag := flag.String("role", envOrDefault("SERVER_ROLE", "all"), "process role: all | api | worker")
 	migrateOnly := flag.Bool("migrate", false, "run SQL migrations up and exit")
@@ -108,9 +144,11 @@ func main() {
 		AllowedOrigins:      envList("PLAYER_ALLOWED_ORIGINS"),
 		RiskIPFallbackKey:   devOrEmpty("RISK_IP_SECRET_CURR", "local-dev-risk-ip-secret-curr-change-me"),
 		NATSURL:             strings.TrimSpace(os.Getenv("NATS_URL")),
-		MediaStorageDir:     envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
-		PublicMediaBaseURL:  strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
-		RedisClient:         redisClient,
+		MediaStorageDir:      envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
+		PublicMediaBaseURL:   strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
+		EventBusWorkers:      envIntRange("EVENTBUS_WORKERS", 2, 1, 8),
+		EventBusPollInterval: envDurationRange("EVENTBUS_POLL_INTERVAL", 2*time.Second, 1*time.Second, 5*time.Second),
+		RedisClient:          redisClient,
 		Clock:               defaultClock,
 	}
 
@@ -237,6 +275,23 @@ func main() {
 					}
 				}
 			}
+		}()
+	}
+	// S6.1 + S6.3 Event Bus fan-out & fixed-concurrency SKIP LOCKED delivery workers
+	if (cfg.Role == "all" || cfg.Role == "worker") && deps.EventBus != nil {
+		backfillOnBoot := envBool("EVENTBUS_BACKFILL_ON_BOOT", isDevEnv)
+		go func() {
+			if backfillOnBoot && deps.Reporting != nil {
+				bfCtx, bfCancel := context.WithTimeout(workerCtx, 30*time.Second)
+				n, bfErr := deps.Reporting.BackfillHistorical(bfCtx, deps.EventBus)
+				bfCancel()
+				if bfErr != nil {
+					log.Printf("[luckplay-core-server] reporting historical backfill error: %v", bfErr)
+				} else if n > 0 {
+					log.Printf("[luckplay-core-server] reporting historical backfill queued %d delivery row(s)", n)
+				}
+			}
+			deps.EventBus.Run(workerCtx)
 		}()
 	}
 	// Cancel workerCtx BEFORE closing NATS connection so in-flight Ack() calls finish cleanly (LIFO order).

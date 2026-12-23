@@ -953,6 +953,18 @@ func (s *Service) ConfirmParcelShipped(ctx context.Context, siteCode string, par
 	}
 	_ = iRows.Close()
 
+	// Pre-lookup active site & FX snapshot BEFORE BeginTx so no secondary pool connection is opened while holding bd_users lock (T0-1 / P1-1)
+	var siteDecimals uint8 = 2
+	var fxSellMicro int64
+	if s.cfg != nil {
+		if sc, scErr := s.cfg.GetActiveSite(ctx, siteCode); scErr == nil {
+			siteDecimals = sc.DisplayDecimals
+		}
+		if fx, okFX, fxErr := s.cfg.GetActiveFXRate(ctx, siteCode, now); fxErr == nil && okFX && fx.SellRateMicro > 0 {
+			fxSellMicro = fx.SellRateMicro
+		}
+	}
+
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return AdminParcelView{}, err
@@ -970,10 +982,29 @@ func (s *Service) ConfirmParcelShipped(ctx context.Context, siteCode string, par
 	// [T0-1 Layer 2] br_shipment_parcels -> br_shipment_parcel_items(id ASC)
 	var parcelRef, pStatusStr string
 	var whID idgen.ID
+	var boxFeeMinor, pieceFeeMinor, voucherDiscMinor, insuranceFeeMinor, refundedFreightMinor, refundedInsMinor int64
 	if err := tx.QueryRowContext(ctx, `
-		SELECT parcel_ref, warehouse_id, status FROM br_shipment_parcels
-		WHERE id = ? AND site_code = ? AND is_delete = 0 FOR UPDATE`, parcelID, siteCode).Scan(&parcelRef, &whID, &pStatusStr); err != nil {
-		return AdminParcelView{}, ErrParcelNotFound
+		SELECT parcel_ref, warehouse_id, status,
+		       box_fee_minor, piece_fee_minor, voucher_discount_minor, insurance_fee_minor,
+		       refunded_freight_minor, refunded_insurance_minor
+		FROM br_shipment_parcels
+		WHERE id = ? AND site_code = ? AND is_delete = 0 FOR UPDATE`, parcelID, siteCode).Scan(
+		&parcelRef, &whID, &pStatusStr,
+		&boxFeeMinor, &pieceFeeMinor, &voucherDiscMinor, &insuranceFeeMinor,
+		&refundedFreightMinor, &refundedInsMinor,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AdminParcelView{}, ErrParcelNotFound
+		}
+		return AdminParcelView{}, err
+	}
+	freightFeeMinor := boxFeeMinor + pieceFeeMinor - voucherDiscMinor - refundedFreightMinor
+	if freightFeeMinor < 0 {
+		freightFeeMinor = 0
+	}
+	netInsuranceMinor := insuranceFeeMinor - refundedInsMinor
+	if netInsuranceMinor < 0 {
+		netInsuranceMinor = 0
 	}
 	if shipping.ParcelStatus(pStatusStr) == shipping.ParcelShipped {
 		return AdminParcelView{}, fmt.Errorf("%w: parcel already shipped", ErrInvalidTransition)
@@ -1172,19 +1203,45 @@ func (s *Service) ConfirmParcelShipped(ctx context.Context, siteCode string, par
 		return AdminParcelView{}, err
 	}
 
-	// Write idempotent PARCEL_SHIPPED event to br_outbox_events (zero PII!)
+	// Compute shipped physical COGS & 3PL carrier cost in micro_usd (pure *big.Int, zero float)
+	var shipCOGSMicroUSD int64
+	for _, it := range lockedVault {
+		c := int64(it.CompiledMaxCashMicroUSD)
+		if int64(it.OutOfStockCompMicroUSD) > c {
+			c = int64(it.OutOfStockCompMicroUSD)
+		}
+		shipCOGSMicroUSD += c
+	}
+	var ship3PLCostMicroUSD int64
+	if req.ActualCarrierCostMinor > 0 {
+		if strings.EqualFold(costCur, "USD") {
+			ship3PLCostMicroUSD = req.ActualCarrierCostMinor * 10000
+		} else if strings.EqualFold(costCur, parcelCur) && fxSellMicro > 0 {
+			pow10 := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(siteDecimals)), nil)
+			num := new(big.Int).Mul(big.NewInt(req.ActualCarrierCostMinor), big.NewInt(1_000_000_000_000))
+			den := new(big.Int).Mul(big.NewInt(fxSellMicro), pow10)
+			ship3PLCostMicroUSD = new(big.Int).Quo(num, den).Int64()
+		}
+	}
+
+	// Write idempotent PARCEL_SHIPPED event to br_outbox_events (zero PII; enriched for S6.3 reporting)
 	if err := s.insertOutboxTx(ctx, tx, siteCode, "SHIPMENT_PARCEL", parcelRef, shipping.EventParcelShipped, "outbox:parcel_shipped:"+parcelID.String(), map[string]any{
-		"parcel_id":                 parcelID.String(),
-		"parcel_ref":                parcelRef,
-		"site_code":                 siteCode,
-		"warehouse_id":              whID.String(),
-		"user_id":                   userID.String(),
-		"item_count":                activeCnt,
-		"tracking_no":               tracking,
-		"carrier_code":              carrier,
-		"actual_carrier_cost_minor": req.ActualCarrierCostMinor,
-		"carrier_cost_currency":     costCur,
-		"shipped_at":                now.Format(time.RFC3339Nano),
+		"parcel_id":                    parcelID.String(),
+		"parcel_ref":                   parcelRef,
+		"site_code":                    siteCode,
+		"currency":                     parcelCur,
+		"warehouse_id":                 whID.String(),
+		"user_id":                      userID.String(),
+		"item_count":                   activeCnt,
+		"tracking_no":                  tracking,
+		"carrier_code":                 carrier,
+		"ship_fee_collected_minor":     freightFeeMinor,
+		"ship_insurance_reserve_minor": netInsuranceMinor,
+		"ship_cogs_micro_usd":          shipCOGSMicroUSD,
+		"ship_3pl_cost_micro_usd":      ship3PLCostMicroUSD,
+		"actual_carrier_cost_minor":    req.ActualCarrierCostMinor,
+		"carrier_cost_currency":        costCur,
+		"shipped_at":                   now.Format(time.RFC3339Nano),
 	}, actor, now); err != nil {
 		return AdminParcelView{}, err
 	}
@@ -1815,6 +1872,7 @@ func (s *Service) SubmitShortageChoice(ctx context.Context, siteCode string, use
 				"parcel_id":              parcelID.String(),
 				"parcel_ref":             parcelRef,
 				"user_id":                userID.String(),
+				"currency":               payCur,
 				"choice":                 string(choice),
 				"amount_minor":           payAmtMinor,
 				"amount_micro_usd":       payAmtMicro,

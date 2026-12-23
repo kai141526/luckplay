@@ -7,10 +7,10 @@
 
 ## 当前进度断点（一秒捡起）
 
-- **当前进行中**：`无` → **下一片待启动**：[S6.1 事件投递表与 3 次自动重试 Worker](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md)（`Risk: HIGH` · 迁移 `0013`）
-- **最近已完成**：`S5.1 + S5.2 + S5.3 + S5.4（合并批次：扁平邮编运区与零 PII AES-256-GCM 地址簿、15 格分箱+原封按件+最大余数法纯整数邮费引擎、发货下单/0 元免付/独立现金 Mock 运费支付/30m 查单超时、买手两步签收/Zone 4 :8444 盲发核销与缺货赔付退差；Phase 1 全部 24/24 小切片收官）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **当前进行中**：`无` → **下一片待启动**：[S7.1 首充、周签、运费券/加赠券与兑换码](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.1-vouchers-and-checkin.md)（`Risk: HIGH` · 迁移 `0015`）
+- **最近已完成**：`S6.1 + S6.2 + S6.3（合并批次：事件投递追踪表与固定并发 fixedDelay SKIP LOCKED 3 次自动重试 Worker、僵尸锁回收、死信告警与防重灌 Backfill；Admin 异步事件中心 0 JOIN 游标查询/脱敏载荷详情/单条与批量手动重试；全站与单包 UTC 小时桶统计宽表、动态切时区零重算、实时双轨 Cash Cover 快照与单包 Realised RTP）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 0/6` ｜ `Phase 3: 0/4`（总计 `26/36`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 3/6` ｜ `Phase 3: 0/4`（总计 `29/36`）
 
 ---
 
@@ -61,10 +61,10 @@
 ### Phase 2 · 异步事件中心宽表 + 运营增长
 | 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
 |---|---|---|---|---|---|
-| **[S6 总览](workflow/phase-2-events-and-growth/S6-event-center-and-reports/README.md)** | — | core / admin | `0013`~`0014` | 事件底座前置（`S6.1+S6.2`）+ UTC 小时桶统计宽表滞后（`S6.3`） | `⬜ 待开工` |
-| [S6.1 事件投递表与 3 次自动重试 Worker](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md) | `HIGH` | core | `0013`: `br_event_deliveries` | 扇出、`SKIP LOCKED` 3 次重试、僵尸锁回收、死信告警与 Backfill 回补（可前置） | `⬜ 待开工` |
-| [S6.2 Admin 事件中心查询与手动重试](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.2-admin-event-console.md) | `NORMAL` | core / admin | 无 | 0 JOIN 按单号/状态游标查询、脱敏载荷、单条/批量（<=50）手动重试（与 S6.1 同批） | `⬜ 待开工` |
-| [S6.3 全站与单包小时统计宽表及财务总览](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.3-reporting-wide-tables.md) | `NORMAL` | core / admin | `0014`: `rpt_site_stats_hourly`, `rpt_pack_stats_hourly`, `rpt_applied_events` | UTC 小时桶动态切时区、单包 Realised RTP（对齐 Luka、砍 `rpt_order_wide`、滞后落地） | `⬜ 待开工` |
+| **[S6 总览](workflow/phase-2-events-and-growth/S6-event-center-and-reports/README.md)** | — | core / admin | `0013`~`0014` | 事件底座前置（`S6.1+S6.2`）+ UTC 小时桶统计宽表滞后（`S6.3`） | `✅ 已完成` |
+| [S6.1 事件投递表与 3 次自动重试 Worker](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md) | `HIGH` | core | `0013`: `br_event_deliveries` | 扇出、`SKIP LOCKED` 3 次重试、僵尸锁回收、死信告警与 Backfill 回补（可前置） | `✅ 已完成` |
+| [S6.2 Admin 事件中心查询与手动重试](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.2-admin-event-console.md) | `NORMAL` | core / admin | 无 | 0 JOIN 按单号/状态游标查询、脱敏载荷、单条/批量（<=50）手动重试（与 S6.1 同批） | `✅ 已完成` |
+| [S6.3 全站与单包小时统计宽表及财务总览](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.3-reporting-wide-tables.md) | `NORMAL` | core / admin | `0014`: `rpt_site_stats_hourly`, `rpt_pack_stats_hourly`, `rpt_applied_events` | UTC 小时桶动态切时区、单包 Realised RTP（对齐 Luka、砍 `rpt_order_wide`、滞后落地） | `✅ 已完成` |
 | **[S7 总览](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/README.md)** | — | core / web / admin | `0015+` | 首充/周签/卡券/兑换码/邀请/FAQ 与账号安全 | `⬜ 待开工` |
 | [S7.1 首充、周签、运费券/加赠券与兑换码](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.1-vouchers-and-checkin.md) | `HIGH` | core / web / admin | `0015`: `mkt_weekly_*`, `mkt_user_vouchers`, `mkt_redeem_*` | 含部分缺货“最后卡箱消失退原券/过期补 7 天”闭环 | `⬜ 待开工` |
 | [S7.2 C2C 邀请与四语 FAQ](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.2-referral-and-faq.md) | `NORMAL` | core / web / admin | `0016`: `mkt_referral_*`, `mkt_cms_faqs` | 注册期绑码、月限额防刷、首页与藏品库同源四语 FAQ | `⬜ 待开工` |

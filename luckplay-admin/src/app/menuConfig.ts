@@ -275,7 +275,7 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
       'zh-Hant': '事件與經營寬表',
       en: 'Events & P&L',
     },
-    defaultOpen: false,
+    defaultOpen: true,
     items: [
       {
         id: 'event-center',
@@ -284,13 +284,9 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
           'zh-Hant': '異步事件中心',
           en: 'Async Event Center',
         },
-        status: 'planned',
+        status: 'live',
         sliceTag: 'S6.2',
-        plannedSummary: {
-          'zh-Hans': 'Outbox 投递监控、NATS JetStream 死信检索与幂等重放，待 S6.2 切片接入。',
-          'zh-Hant': 'Outbox 投遞監控、NATS JetStream 死信檢索與冪等重放，待 S6.2 切片接入。',
-          en: 'Outbox delivery monitoring, JetStream DLQ inspection, and idempotent replay. Unlocked in S6.2.',
-        },
+        requiredPerm: 'event:delivery:read',
       },
       {
         id: 'pnl-wide',
@@ -299,13 +295,9 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
           'zh-Hant': '經營損益寬表',
           en: 'P&L Analytics',
         },
-        status: 'planned',
+        status: 'live',
         sliceTag: 'S6.3',
-        plannedSummary: {
-          'zh-Hans': '站点级充值、抽卡毛利、回购与履约成本宽表分析，待 S6.3 切片接入。',
-          'zh-Hant': '站點級充值、抽卡毛利、回購與履約成本寬表分析，待 S6.3 切片接入。',
-          en: 'Site-level topup, pack margin, buyback, and fulfillment P&L analytics. Unlocked in S6.3.',
-        },
+        requiredPerm: 'report:financial:read',
       },
     ],
   },
