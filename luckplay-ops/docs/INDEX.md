@@ -7,10 +7,10 @@
 
 ## 当前进度断点（一秒捡起）
 
-- **当前进行中**：`无` → **下一片待启动**：[S8.2 策略 A 自动切版与 `libvips` 内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md)（`Risk: HIGH` · S8 第 2 批）
-- **最近已完成**：`S8.1（五源采集/裁决底座 + 独立 NATS 行情流 + Mock/样本回放）+ S8.3（分级后台任务与 Worker 运维调度台，迁移 0017）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **当前进行中**：`无` → **下一片待启动**：[S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)（`Risk: HIGH` · S9 第 1 批）
+- **最近已完成**：`S8.2（策略 A 三档自动切版 + SKU 历史行情曲线 + Zone 3 内存脱敏 + Admin「外部行情与比价」/「后台任务调度」双菜单拆分，迁移 0018）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 2/5`（总计 `34/37`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 3/5`（总计 `35/37`）
 
 ---
 
@@ -73,9 +73,9 @@
 ### Phase 3 · 真实第三方接入与生产硬化
 | 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
 |---|---|---|---|---|---|
-| **[S8 总览](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/README.md)** | — | hub / core / admin | `0017` | 五源夜间抓价 + 策略 A 切版 + 内存脱敏图床 + 分级 Worker 运维调度台 | `🟡 进行中 (2/3)` |
+| **[S8 总览](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/README.md)** | — | hub / core / admin | `0017`~`0018` | 外部行情采集与比价 + 策略 A 三档自动切版 + 内存脱敏图床 + 分级后台任务调度 | `✅ 已完成` |
 | [S8.1 五源夜间采集接入](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) | `NORMAL` | hub / core / admin | `0017`: `br_oracle_*` | 五源插件化底座 + 独立行情流 + 裁决引擎（待后续插拔 5 源实网 Adapter，见文档 §7） | `✅ 已完成（底座）` |
-| [S8.2 策略 A 自动切版与 `libvips` 内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) | `HIGH` | hub / core | 无 | 暴跌停抽、暴涨对称防护、证书/条码内存遮蔽 | `⬜ 待开工` |
+| [S8.2 策略 A 自动切版与 `libvips` 内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) | `HIGH` | hub / core / admin | `0018`: 历史行情索引 | 三档安全控制（默认仅告警）、暴跌/期货暴涨硬停池、SKU 多源历史走势图、证书/条码内存脱敏 | `✅ 已完成` |
 | [S8.3 后台任务与 Worker 运维调度台](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.3-worker-scheduler-console.md) | `NORMAL` | core / hub / admin | `0017`: `sys_job_schedules`, `sys_job_runs` | 底层核心 Worker 严格只读健康态 + 业务批处理（抓价/切版/回补）安全调时、启停与防重入手动触发 | `✅ 已完成` |
 | **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
 | [S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core / web | 无 | 替换 Mock OTP / Captcha（Turnstile）与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |

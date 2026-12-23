@@ -363,6 +363,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var catalogRepo catalog.Repository
 	var warehouseRepo warehouse.Repository
 	var packRepo packstudio.Repository
+	var mysqlPackRepo *packstudio.MySQLRepository
 	vaultDispSvc := vaultdisp.NewService()
 	var drawRepo draw.Repository
 	var vaultRepo vault.Repository
@@ -384,7 +385,8 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		cashierRepo = mysqlCashier
 		catalogRepo = catalog.NewMySQLRepository(dbConn)
 		warehouseRepo = warehouse.NewMySQLRepository(dbConn)
-		packRepo = packstudio.NewMySQLRepository(dbConn)
+		mysqlPackRepo = packstudio.NewMySQLRepository(dbConn)
+		packRepo = mysqlPackRepo
 		drawRepo = draw.NewMySQLRepository(dbConn)
 		vaultRepo = vault.NewMySQLRepository(dbConn, vaultDispSvc)
 		lobbyRepo = lobbyfeed.NewMySQLRepository(dbConn)
@@ -467,6 +469,9 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	}
 	catalogSvc := catalog.NewService(catalogRepo, objStore, siteRepo, gen, adminSvc, cfg.PublicMediaBaseURL, clock)
 	catalogSvc.SetSupplyLookup(warehouseSupplyLookupAdapter{whRepo: warehouseRepo})
+	if strings.TrimSpace(cfg.HubInternalBaseURL) != "" {
+		catalogSvc.SetMediaRedactor(catalog.NewHTTPMediaRedactorClient(hubURL, s2sKeyID, s2sSecret, 10*time.Second, clock))
+	}
 	warehouseSvc := warehouse.NewService(warehouseRepo, siteRepo, gen, adminSvc, packRepo, clock)
 	packSvc := packstudio.NewService(packRepo, catalogRepo, catalogSvc, warehouseRepo, siteRepo, gen, adminSvc, clock)
 
@@ -573,7 +578,30 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		oracleHubCli := oraclehub.NewHTTPHubClient(hubURL, s2sKeyID, s2sSecret, oraclehub.DefaultHubTimeout, clock)
 		natsEnabled := strings.TrimSpace(cfg.NATSURL) != ""
 		oracleSvc = oraclehub.NewService(dbConn, gen, adminSvc, oracleHubCli, natsEnabled, clock)
+		if mysqlPackRepo != nil {
+			oracleSvc.SetPackCutover(mysqlPackRepo)
+		}
 		jobOpsSvc = jobops.NewService(dbConn, gen, adminSvc, natsEnabled, clock)
+
+		// Bind S8.2 Strategy A nightly cutover & 3-tier safety execution job
+		jobOpsSvc.RegisterHandler("oracle_strategy_a_cutover", func(ctx context.Context, triggerSource string, actor string) (map[string]any, error) {
+			sum, err := oracleSvc.RunStrategyACutover(ctx, triggerSource, actor)
+			stats := map[string]any{
+				"mode":                  sum.Mode,
+				"deadband_bps":          sum.DeadbandBps,
+				"evaluated_skus":        sum.EvaluatedSKUs,
+				"crash_alerts":          sum.CrashAlerts,
+				"surge_alerts":          sum.SurgeAlerts,
+				"skus_disabled":         sum.SKUsDisabled,
+				"packs_halted":          sum.PacksHalted,
+				"fmv_updated_skus":      sum.FMVUpdatedSKUs,
+				"deadband_skipped_skus": sum.DeadbandSkippedSKUs,
+				"normal_pending_skus":   sum.NormalPendingSKUs,
+				"packs_rebalanced":      sum.PacksRebalanced,
+				"packs_unsolvable_held": sum.PacksUnsolvableHeld,
+			}
+			return stats, err
+		})
 
 		// Bind S8.1 5-source oracle fetch jobs (each isolated by source_code)
 		for _, pair := range []struct {

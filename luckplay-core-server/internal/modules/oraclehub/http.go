@@ -21,6 +21,10 @@ func NewHandler(svc *Service) *Handler {
 
 func (h *Handler) RegisterAdminRoutes(ar *httpx.AdminRouter) {
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/oracle/sources", "oracle:config:read", h.handleListSources)
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/oracle/overview", "oracle:config:read", h.handleListOverview)
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/oracle/skus/{sku_id}/history", "oracle:config:read", h.handleGetSKUHistory)
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/oracle/cutover-policy", "oracle:config:read", h.handleGetCutoverPolicy)
+	ar.RegisterAdminRoute(http.MethodPut, "/api/v1/admin/oracle/cutover-policy", "ops:jobs:write", h.handleUpdateCutoverPolicy)
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/oracle/mappings", "oracle:config:read", h.handleListMappings)
 	ar.RegisterAdminRoute(http.MethodPut, "/api/v1/admin/oracle/mappings", "oracle:config:write", h.handleUpsertMapping)
 	ar.RegisterAdminRoute(http.MethodDelete, "/api/v1/admin/oracle/mappings/{id}", "oracle:config:write", h.handleDeleteMapping)
@@ -127,4 +131,70 @@ func (h *Handler) handleListObservations(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	httpx.WriteOK(w, r, map[string]any{"items": items})
+}
+
+func (h *Handler) handleListOverview(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := h.svc.ListSKUOracleOverview(r.Context(), r.URL.Query().Get("source_code"), r.URL.Query().Get("q"), limit)
+	if err != nil {
+		writeOracleError(w, r, err)
+		return
+	}
+	httpx.WriteOK(w, r, map[string]any{"items": items})
+}
+
+func (h *Handler) handleGetSKUHistory(w http.ResponseWriter, r *http.Request) {
+	skuID := strings.TrimSpace(r.PathValue("sku_id"))
+	q := r.URL.Query()
+	days, _ := strconv.Atoi(q.Get("days"))
+	page, _ := strconv.Atoi(q.Get("page"))
+	pageSize, _ := strconv.Atoi(q.Get("page_size"))
+	res, err := h.svc.GetSKUPriceHistory(r.Context(), skuID, SKUHistoryQuery{
+		Days:       days,
+		FromDate:   q.Get("from"),
+		ToDate:     q.Get("to"),
+		SourceCode: q.Get("source_code"),
+		Page:       page,
+		PageSize:   pageSize,
+	})
+	if err != nil {
+		writeOracleError(w, r, err)
+		return
+	}
+	httpx.WriteOK(w, r, res)
+}
+
+func (h *Handler) handleGetCutoverPolicy(w http.ResponseWriter, r *http.Request) {
+	pol, err := h.svc.GetCutoverPolicy(r.Context())
+	if err != nil {
+		writeOracleError(w, r, err)
+		return
+	}
+	httpx.WriteOK(w, r, pol)
+}
+
+func (h *Handler) handleUpdateCutoverPolicy(w http.ResponseWriter, r *http.Request) {
+	ac, ok := adminauth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "admin session required")
+		return
+	}
+	var body UpdateCutoverPolicyInput
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", err.Error())
+		return
+	}
+	before, _ := h.svc.GetCutoverPolicy(r.Context())
+	actor := "adm:" + ac.Operator.Username
+	updated, err := h.svc.UpdateCutoverPolicy(r.Context(), actor, body)
+	if err != nil {
+		writeOracleError(w, r, err)
+		return
+	}
+	if h.svc.adminAuth != nil {
+		_ = h.svc.adminAuth.RecordAudit(r.Context(), ac.Operator, "GLOBAL", "ORACLE_CUTOVER_POLICY_UPDATE", "sys_kill_switches", cutoverPolicySwitchKey, "", before, updated)
+	}
+	httpx.WriteOK(w, r, updated)
 }

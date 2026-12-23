@@ -22,6 +22,7 @@ export type AdminViewId =
   | 'cms-faq'
   | 'event-center'
   | 'pnl-wide'
+  | 'ops-oracle'
   | 'ops-jobs';
 
 export interface NavItemConfig {
@@ -352,14 +353,25 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
         requiredPerm: 'report:financial:read',
       },
       {
-        id: 'ops-jobs',
+        id: 'ops-oracle',
         label: {
-          'zh-Hans': '任务调度与行情观测',
-          'zh-Hant': '任務排程與行情觀測',
-          en: 'Jobs & Oracle',
+          'zh-Hans': '外部行情与比价',
+          'zh-Hant': '外部行情與比價',
+          en: 'External Quotes & Pricing',
         },
         status: 'live',
-        sliceTag: 'S8.1+S8.3',
+        sliceTag: 'S8.1+S8.2',
+        requiredPerm: 'oracle:config:read',
+      },
+      {
+        id: 'ops-jobs',
+        label: {
+          'zh-Hans': '后台任务调度',
+          'zh-Hant': '後台任務排程',
+          en: 'Background Job Scheduler',
+        },
+        status: 'live',
+        sliceTag: 'S8.3',
         requiredPerm: 'ops:jobs:read',
       },
     ],

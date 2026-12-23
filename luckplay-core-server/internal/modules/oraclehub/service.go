@@ -26,6 +26,7 @@ type Service struct {
 	idGen       *idgen.Generator
 	adminAuth   *adminauth.Service
 	hub         HubClient
+	packCutover PackCutoverPort
 	natsEnabled bool
 	clock       func() time.Time
 }

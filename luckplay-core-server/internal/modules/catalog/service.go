@@ -24,6 +24,7 @@ type Service struct {
 	idgen              *idgen.Generator
 	auth               *adminauth.Service
 	supplyLookup       SKUSupplyLookup
+	mediaRedactor      MediaRedactor
 	publicMediaBaseURL string
 	clock              func() time.Time
 }
@@ -54,6 +55,11 @@ func NewService(
 // SetSupplyLookup attaches the S2.2 warehouse supply checker for S2.5 Pack Studio SKU picker readiness.
 func (s *Service) SetSupplyLookup(lookup SKUSupplyLookup) {
 	s.supplyLookup = lookup
+}
+
+// SetMediaRedactor attaches the S8.2 Zone 3 in-memory EXIF-stripping & cert-barcode masking client.
+func (s *Service) SetMediaRedactor(r MediaRedactor) {
+	s.mediaRedactor = r
 }
 
 // ResolvePublicURL turns a stored relative key (perm/...) into a public URL using PUBLIC_MEDIA_BASE_URL.
@@ -122,6 +128,36 @@ func (s *Service) UploadMedia(
 	det, err := mediastore.ValidateAndSniff(filename, data)
 	if err != nil {
 		return PublicMedia{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+	normTag := strings.ToUpper(strings.TrimSpace(bizTag))
+	// S8.2: Route ALL SKU card images through Zone 3 in-memory redactor (zero EXIF/GPS, slab cert/barcode masking)
+	// whenever configured. Fails closed on unredacted image formats (e.g. WebP/AVIF) so metadata can never bypass stripping.
+	isSKUCardTag := normTag == "SKU_FRONT" || normTag == "SKU_BACK" ||
+		strings.HasPrefix(normTag, "SKU_FRONT_") ||
+		strings.HasPrefix(normTag, "SKU_BACK_") ||
+		strings.HasPrefix(normTag, "SKU_CARD_")
+	if s.mediaRedactor != nil && isSKUCardTag {
+		if det.MimeType != "image/jpeg" && det.MimeType != "image/png" {
+			return PublicMedia{}, fmt.Errorf("%w: SKU card photos require JPEG or PNG for mandatory EXIF/barcode redaction", ErrInvalidInput)
+		}
+		grader := ""
+		switch {
+		case strings.HasPrefix(normTag, "SKU_FRONT_"):
+			grader = strings.TrimPrefix(normTag, "SKU_FRONT_")
+		case strings.HasPrefix(normTag, "SKU_BACK_"):
+			grader = strings.TrimPrefix(normTag, "SKU_BACK_")
+		case strings.HasPrefix(normTag, "SKU_CARD_"):
+			grader = strings.TrimPrefix(normTag, "SKU_CARD_")
+		}
+		redacted, rErr := s.mediaRedactor.RedactImage(ctx, data, grader)
+		if rErr != nil {
+			return PublicMedia{}, fmt.Errorf("media redaction failed: %w", rErr)
+		}
+		data = redacted
+		det, err = mediastore.ValidateAndSniff(filename, data)
+		if err != nil {
+			return PublicMedia{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		}
 	}
 	id, err := s.idgen.NextID()
 	if err != nil {

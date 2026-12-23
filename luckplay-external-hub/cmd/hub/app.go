@@ -10,6 +10,7 @@ import (
 
 	"luckplay-external-hub/internal/captcha"
 	"luckplay-external-hub/internal/logistics"
+	"luckplay-external-hub/internal/media"
 	"luckplay-external-hub/internal/oracle"
 	"luckplay-external-hub/internal/otp"
 	"luckplay-external-hub/internal/payment"
@@ -43,6 +44,7 @@ type HubDeps struct {
 	Payout    *payment.PayoutHandler
 	Logistics *logistics.Handler
 	Oracle    *oracle.Handler
+	Media     *media.Handler
 	Nonces    s2s.NonceStore
 	Clock     func() time.Time
 }
@@ -72,6 +74,7 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 		Payout:    payment.NewPayoutHandler(payoutSvc, cfg.DevMock, clock),
 		Logistics: logistics.NewHandler(logiSvc, cfg.DevMock, clock),
 		Oracle:    oracle.NewHandler(oracleSvc, clock),
+		Media:     media.NewHandler(media.NewPureGoRedactor(), clock),
 		Nonces:    nonces,
 		Clock:     clock,
 	}
@@ -160,18 +163,27 @@ func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 	if deps == nil {
 		deps = NewHubDeps(cfg)
 	}
+	lookupKey := func(_ context.Context, keyID string) ([]byte, bool) {
+		if strings.TrimSpace(cfg.S2SKeyID) == "" || strings.TrimSpace(cfg.S2SSecret) == "" {
+			return nil, false
+		}
+		if keyID != cfg.S2SKeyID {
+			return nil, false
+		}
+		return []byte(cfg.S2SSecret), true
+	}
 	s2sMW := s2s.Middleware(s2s.VerifierConfig{
-		LookupKey: func(_ context.Context, keyID string) ([]byte, bool) {
-			if strings.TrimSpace(cfg.S2SKeyID) == "" || strings.TrimSpace(cfg.S2SSecret) == "" {
-				return nil, false
-			}
-			if keyID != cfg.S2SKeyID {
-				return nil, false
-			}
-			return []byte(cfg.S2SSecret), true
-		},
-		Nonces: deps.Nonces,
-		Clock:  deps.Clock,
+		LookupKey: lookupKey,
+		Nonces:    deps.Nonces,
+		Clock:     deps.Clock,
+	})
+	// Dedicated 16 MiB S2S verifier exclusively for /internal/v1/media/redact (10 MiB image + base64 JSON wrapper);
+	// all other internal JSON routes strictly keep the default 1 MiB cap.
+	s2sMediaMW := s2s.Middleware(s2s.VerifierConfig{
+		LookupKey:    lookupKey,
+		Nonces:       deps.Nonces,
+		Clock:        deps.Clock,
+		MaxBodyBytes: 16 << 20,
 	})
 
 	mux := http.NewServeMux()
@@ -192,6 +204,7 @@ func NewHubInternalHandler(cfg HubConfig, deps *HubDeps) http.Handler {
 	mux.Handle("GET /internal/v1/payout/query/{provider_request_no}", s2sMW(http.HandlerFunc(deps.Payout.HandleInternalQuery)))
 	mux.Handle("GET /internal/v1/oracle/sources", s2sMW(http.HandlerFunc(deps.Oracle.HandleInternalListSources)))
 	mux.Handle("POST /internal/v1/oracle/fetch", s2sMW(http.HandlerFunc(deps.Oracle.HandleInternalFetch)))
+	mux.Handle("POST /internal/v1/media/redact", s2sMediaMW(http.HandlerFunc(deps.Media.HandleInternalRedact)))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeHubJSON(w, deps.Clock, http.StatusNotFound, "NOT_FOUND", "internal route not found", nil)

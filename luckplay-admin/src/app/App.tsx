@@ -23,6 +23,7 @@ import { VouchersGrantsPage } from '../modules/marketing/VouchersGrantsPage';
 import { RedeemCodesPage } from '../modules/marketing/RedeemCodesPage';
 import { ReferralsPage } from '../modules/marketing/ReferralsPage';
 import { FaqsPage } from '../modules/cms/FaqsPage';
+import { ExternalOraclePage } from '../modules/ops/ExternalOraclePage';
 import { JobSchedulerPage } from '../modules/ops/JobSchedulerPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
@@ -162,6 +163,8 @@ export function App() {
         return <EventCenterPage operator={operator} perms={perms} activeSite={activeSite} />;
       case 'pnl-wide':
         return <FinancialsOverviewPage sites={sites} activeSite={activeSite} />;
+      case 'ops-oracle':
+        return <ExternalOraclePage operator={operator} perms={perms} />;
       case 'ops-jobs':
         return <JobSchedulerPage operator={operator} perms={perms} />;
       default:

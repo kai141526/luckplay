@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -114,5 +118,29 @@ func TestHubThreePortIsolationAndS2SFlow(t *testing.T) {
 	logistics.ServeHTTP(logRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if logRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on logistics /healthz, got %d", logRec.Code)
+	}
+
+	// 7. S8.2 Media redactor isolation (:18711 MUST return 404) & >1 MiB S2S payload on :18712 MUST succeed
+	pubMediaRec := httptest.NewRecorder()
+	pub.ServeHTTP(pubMediaRec, httptest.NewRequest(http.MethodPost, "/internal/v1/media/redact", bytes.NewReader([]byte(`{}`))))
+	if pubMediaRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for /internal/v1/media/redact on public :18711, got %d", pubMediaRec.Code)
+	}
+
+	// Build an incompressible random-pixel PNG whose base64 JSON body exceeds the default 1 MiB S2S limit (~1.4 MiB)
+	bigImg := image.NewRGBA(image.Rect(0, 0, 620, 620))
+	_, _ = rand.Read(bigImg.Pix)
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, bigImg); err != nil {
+		t.Fatalf("encode big png: %v", err)
+	}
+	mediaBody := []byte(`{"grader":"PSA","image_base64":"` + base64.StdEncoding.EncodeToString(pngBuf.Bytes()) + `"}`)
+	if len(mediaBody) <= 1<<20 {
+		t.Fatalf("expected >1 MiB media request body to verify P0-1 cap fix, got %d bytes", len(mediaBody))
+	}
+	mediaRec := httptest.NewRecorder()
+	internal.ServeHTTP(mediaRec, signReq("/internal/v1/media/redact", "n-media-big-1", mediaBody))
+	if mediaRec.Code != http.StatusOK || !strings.Contains(mediaRec.Body.String(), `"exif_stripped":true`) {
+		t.Fatalf("expected 200 OK for >1 MiB /internal/v1/media/redact on :18712, got %d body=%s", mediaRec.Code, mediaRec.Body.String())
 	}
 }

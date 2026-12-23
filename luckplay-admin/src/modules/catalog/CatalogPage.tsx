@@ -228,8 +228,16 @@ export function CatalogPage({ operator, perms, sites, activeSite }: CatalogPageP
     setUploadingSide(side);
     setToast(null);
     try {
+      const graderSuffix =
+        skuType === 'GRADED_CARD' && gradeEntity.trim() ? `_${gradeEntity.trim().toUpperCase()}` : '';
       const bizTag =
-        side === 'FRONT' ? 'SKU_FRONT' : side === 'BACK' ? 'SKU_BACK' : side === 'IP_ICON' ? 'IP_ICON' : 'IP_BACK';
+        side === 'FRONT'
+          ? `SKU_FRONT${graderSuffix}`
+          : side === 'BACK'
+            ? `SKU_BACK${graderSuffix}`
+            : side === 'IP_ICON'
+              ? 'IP_ICON'
+              : 'IP_BACK';
       const rec = await adminUploadMedia(activeSite, bizTag, file, true);
       if (side === 'FRONT') {
         setFrontKey(rec.storage_key);
