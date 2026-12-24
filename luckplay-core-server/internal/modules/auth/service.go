@@ -28,6 +28,16 @@ type Service struct {
 	signKeyCipher   *SignKeyCipher
 	captchaRequired bool
 	clock           func() time.Time
+	emailChecker    func(ctx context.Context, siteCode, email, riskIPHash string) error
+	onLogin         func(ctx context.Context, siteCode string, userID idgen.ID, publicUID, deviceID, riskIPHash, clientType string)
+}
+
+func (s *Service) SetEmailChecker(fn func(ctx context.Context, siteCode, email, riskIPHash string) error) {
+	s.emailChecker = fn
+}
+
+func (s *Service) SetOnLoginHook(fn func(ctx context.Context, siteCode string, userID idgen.ID, publicUID, deviceID, riskIPHash, clientType string)) {
+	s.onLogin = fn
 }
 
 func NewService(
@@ -105,6 +115,13 @@ func (s *Service) RequestOTP(ctx context.Context, in RequestOTPInput) (RequestOT
 	normalizedEmail, err := NormalizeEmail(in.Email)
 	if err != nil {
 		return RequestOTPOutput{}, err
+	}
+
+	// Step 0.5 (S8.6): Disposable email domain filter BEFORE wasting captcha/OTP credits
+	if s.emailChecker != nil {
+		if err := s.emailChecker(ctx, siteCode, normalizedEmail, strings.TrimSpace(in.RiskIPHash)); err != nil {
+			return RequestOTPOutput{}, ErrDisposableEmail
+		}
 	}
 
 	// Step 1: Captcha verification via Zone 3 (:18712) — Fail-Closed on upstream failure.
@@ -197,6 +214,7 @@ type VerifyOTPInput struct {
 	Code       string
 	ClientType string // WEB | IOS | ANDROID (default WEB)
 	DeviceID   string
+	RiskIPHash string
 }
 
 type VerifyOTPOutput struct {
@@ -350,6 +368,9 @@ func (s *Service) VerifyOTP(ctx context.Context, in VerifyOTPInput) (VerifyOTPOu
 	}
 	if err := s.repo.CreateSession(ctx, sess, "usr:"+user.PublicUID); err != nil {
 		return VerifyOTPOutput{}, err
+	}
+	if s.onLogin != nil {
+		s.onLogin(ctx, user.SiteCode, user.ID, user.PublicUID, sess.DeviceID, strings.TrimSpace(in.RiskIPHash), sess.ClientType)
 	}
 
 	return VerifyOTPOutput{

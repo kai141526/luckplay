@@ -90,6 +90,7 @@ var (
 	ErrVersionConflict           = errors.New("marketing: optimistic lock version conflict")
 	ErrUnsupportedStrategy       = errors.New("marketing: unsupported voucher or campaign strategy")
 	ErrVoucherCannotVoid         = errors.New("marketing: only AVAILABLE vouchers can be voided")
+	ErrPromoRiskRestricted       = errors.New("marketing: account is restricted from promotional rewards")
 )
 
 // ==================== Typed Strategy Specs (zero floats, pure integers) ====================

@@ -11,3 +11,4 @@
 3. [S8.3 后台任务与 Worker 运维调度台](S8.3-worker-scheduler-console.md)（`NORMAL`）
 4. [S8.4 Admin 固定顶栏与统一通知告警中心（含外部推送预留）](S8.4-admin-notification-center.md)（`NORMAL`）
 5. [S8.5 C 端玩家消息中心与运营公告弹窗（站内信铃铛 + 定向弹窗 + 异步事件驱动）](S8.5-player-notifications-and-popups.md)（`NORMAL`）
+6. [S8.6 防羊毛与反作弊风控闭环（手机强验门禁、一次性邮箱拦截与女巫聚类评分）](S8.6-anti-abuse-phone-gate-and-sybil.md)（`HIGH`）

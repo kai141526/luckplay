@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { adminFetch, hasPerm, type Operator, type Site, type SitePolicy } from '../../app/api';
 import { buildRecommendedCashoutTemplate } from '../cashout/cashoutUtils';
 
-const PURPOSES = ['TOPUP', 'FIRST_DEPOSIT', 'CASHOUT', 'SHIPPING', 'PACK_MARGIN', 'WRITEOFF'] as const;
+const PURPOSES = ['TOPUP', 'FIRST_DEPOSIT', 'CASHOUT', 'SHIPPING', 'PACK_MARGIN', 'WRITEOFF', 'ANTI_ABUSE'] as const;
 
 const PACK_MARGIN_RECOMMENDED_TEMPLATE = {
   max_deposit_fee_permille: 30,

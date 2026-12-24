@@ -117,7 +117,7 @@
 
 ---
 
-## 五、Phase 3 · 外部行情、任务调度与双端通知中心（`S8.1 ~ S8.5`）
+## 五、Phase 3 · 外部行情、任务调度、双端通知与防羊毛风控（`S8.1 ~ S8.6`）
 
 | 切片 | 测试文件 | 核心测试用例 | 重点验证的不变量与边界 |
 |---|---|---|---|
@@ -126,6 +126,7 @@
 | **S8.3** | `core-server/internal/modules/jobops/jobops_test.go`、`luckplay-admin/tests/jobops.test.ts` | `TestScheduleValidationAndTimezoneMath`、`TestMySQLJobOpsReadOnlyGuardScheduleAndAntiReentrancy` + Admin `CORE_READONLY` 只读保护单测 | 底层核心 Worker `403` 硬锁防误关、业务批处理 `>=60m` 安全调频、MySQL `GET_LOCK` 防重入手动触发 |
 | **S8.4** | `core-server/internal/modules/adminnotif/adminnotif_test.go`、`external-hub/internal/notify/notify_test.go`、`luckplay-admin/tests/notifications.test.ts` | `TestEmitAlertBestEffortNeverFailsOrPanicsCaller`、`TestMySQLAdminNotificationsEndToEnd`、`TestProbeMissingEnvVarsNeverLeaksValues`、`TestProbeAndDispatchLiveAdapterSuccessAndFailure`、`TestDispatchRejectsPlayerPIIAndSupportsMockSandbox` + Admin 4 个模板/深链/状态单测 | 独立短事务+panic 恢复绝不反噬主业务、个人已读与团队处置解耦、熔断模板硬锁、探活只报缺失变量名不漏密钥、外推零 PII 拦截与冷却防刷 |
 | **S8.5** | `core-server/internal/modules/playernotif/playernotif_test.go`、`luckplay-web/tests/notifications.test.ts`、`luckplay-admin/tests/cms-popups.test.ts` | `TestValidateWhitelistRoute`、`TestFlexibleTimestampBangkokAndUIDNorm`、`TestMySQLPlayerNotificationsEndToEnd` + Web 3 单测（白名单路由/无浮点模板/游客去重桶）+ Admin 3 单测（UID 解析/单人批量全站校验/四语缺项拦截） | 与 Admin `sys_*` 物理隔离、7 类事件消费幂等、跨用户防 IDOR、全逻辑软删 `is_delete=1`、`DAILY_ONCE` 按泰国自然日次日重弹、单人/批量/全站广播异步分片扇出 |
+| **S8.6** | `core-server/internal/modules/antiabuse/antiabuse_test.go`、`external-hub/internal/otp/provider_test.go`、`luckplay-web/tests/anti-abuse.test.ts`、`luckplay-admin/tests/anti-abuse.test.ts` | `TestDisposableEmailAndPhoneNormalization`、`TestFailClosedWriteAllowlist`、`TestMySQLAntiAbuseEndToEnd`、`TestMockPhoneOTPWhatsAppAndSMS` + Web 4 语手机验证/反作弊错误码齐平单测 + Admin 策略参数与规则标签单测 | 100+ 一次性邮箱拦截、Fail-Closed 写前强验唯一手机门禁、30m 绑卡二次验证、一机一号与收款账户跨号碰撞 `+50` 标红、拥挤设备留主限小与人工白名单不复发、折现强制 `2/2` 双签、`0001~0021` 往返通过 |
 
 ---
 
@@ -134,7 +135,7 @@
 | 红线 / 维度 | 现状结论 | 关键证据与待办备注 |
 |---|---|---|
 | **T0-1 全局锁序与零死锁** | ✅ 已在实库并发回归验证 | `cashier`/`warehouse`/`packstudio`/`draw`/`vault`/`cashout`/`shipping`/`fulfillment`/`marketing`/`referral` 均有 MySQL 8 多并发实测通过 |
-| **T0-2 零浮点账本、三桶隔离、`Cover>=110%`** | ✅ 全链路自动化守卫 | `0001~0020` 零 `FLOAT`/`DOUBLE` 静态门禁 + `*big.Int` 单测 + `solvency`/`ledger` 守卫 |
+| **T0-2 零浮点账本、三桶隔离、`Cover>=110%`** | ✅ 全链路自动化守卫 | `0001~0021` 零 `FLOAT`/`DOUBLE` 静态门禁 + `*big.Int` 单测 + `solvency`/`ledger` 守卫 |
 | **T0-3 原路退本与折现不可逆** | ✅ 完整闭环验证 | `cashout` 实库生命周期测试 + Admin/Web 门禁单测 |
 | **T0-4 五态库存守恒与唯一释库** | ✅ 完整闭环验证 | `supply` / `vaultdisp` / `draw` / `vault` / `cashout` / `fulfillment` 全覆盖 |
 | **T0-5 `1e8` 票权、5.5% 地板与离线验真** | ✅ 10 万次卡方 + 双端黄金向量一致 | `draw` 卡方检验 + `luckplay-web` WebCrypto 黄金向量字节级一致 |

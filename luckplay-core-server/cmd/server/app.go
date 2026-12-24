@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/adminnotif"
+	"luckplay-core-server/internal/modules/antiabuse"
 	"luckplay-core-server/internal/modules/auth"
 	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/cashout"
@@ -104,6 +106,7 @@ type AppDeps struct {
 	JobOps      *jobops.Service
 	AdminNotif  *adminnotif.Service
 	PlayerNotif *playernotif.Service
+	AntiAbuse   *antiabuse.Service
 	Nonces      signing.NonceStore
 }
 
@@ -542,6 +545,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var jobOpsSvc *jobops.Service
 	var adminNotifSvc *adminnotif.Service
 	var playerNotifSvc *playernotif.Service
+	var antiAbuseSvc *antiabuse.Service
 	if dbConn != nil {
 		// Pass raw configured secrets (no dev fallback in non-dev) so NewCryptoBox fails closed in prod (P0-5)
 		cryptoBox, cryptoErr := shipping.NewCryptoBox(cfg.Env, cfg.SessionKeyEncKey, cfg.PIIHMACKey, cfg.BlindX25519PubHex)
@@ -679,6 +683,21 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 			return map[string]any{"queued_deliveries": n}, nil
 		})
 
+		// Bind S8.6 Anti-Abuse phone gate, disposable email filter, collision & Sybil cluster scanner
+		antiAbuseSvc = antiabuse.NewService(dbConn, siteSvc, adminSvc, hubClient, otpStore, gen, []byte(piiKey), adminNotifSvc, clock)
+		playerSvc.SetEmailChecker(antiAbuseSvc.CheckEmailAllowed)
+		playerSvc.SetOnLoginHook(antiAbuseSvc.RecordLoginDevice)
+		if mysqlCashoutRepo, ok := cashoutRepo.(*cashout.MySQLRepository); ok {
+			mysqlCashoutRepo.SetOnDestCollision(antiAbuseSvc.RecordPayoutDestCollision)
+		}
+		if marketingSvc != nil {
+			marketingSvc.SetPromoGate(antiAbuseSvc.CheckPromoEligible)
+		}
+		if referralSvc != nil {
+			referralSvc.SetPromoGate(antiAbuseSvc.CheckPromoEligible)
+		}
+		jobOpsSvc.RegisterHandler(antiabuse.JobCodeSybilClusterScan, antiAbuseSvc.RunSybilClusterScan)
+
 		if drawSvc != nil && lobbySvc != nil {
 			drawSvc.SetOnDrawCommitted(func(ctx context.Context, siteCode string) {
 				lobbySvc.InvalidateSiteFeedCache(ctx, siteCode)
@@ -715,6 +734,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		JobOps:      jobOpsSvc,
 		AdminNotif:  adminNotifSvc,
 		PlayerNotif: playerNotifSvc,
+		AntiAbuse:   antiAbuseSvc,
 		Nonces:      nonceStore,
 	}, nil
 }
@@ -729,6 +749,24 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 		if len(allowedOrigins) == 0 && cfg.Env == "local" {
 			allowedOrigins = []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://127.0.0.1:8088"}
 		}
+		var writeGate func(ctx context.Context, p auth.Principal, method, path string) (string, string, bool)
+		if deps.AntiAbuse != nil {
+			aa := deps.AntiAbuse
+			writeGate = func(ctx context.Context, p auth.Principal, method, path string) (string, string, bool) {
+				err := aa.EnforcePlayerWriteGate(ctx, p.User.SiteCode, p.User.ID, method, path)
+				if err == nil {
+					return "", "", false
+				}
+				switch {
+				case errors.Is(err, antiabuse.ErrPhoneVerificationRequired):
+					return "PHONE_VERIFICATION_REQUIRED", "please verify your phone number before continuing", true
+				case errors.Is(err, antiabuse.ErrPhoneReauthRequired):
+					return "PHONE_REAUTH_REQUIRED", "please complete recent phone verification before managing payout accounts", true
+				default:
+					return "ANTI_ABUSE_CHECK_FAILED", "anti-abuse verification unavailable", true
+				}
+			}
+		}
 		playerHTTP = auth.NewHTTPHandler(deps.PlayerAuth, auth.HTTPConfig{
 			SecureCookie:   cfg.SecureCookie,
 			AllowedOrigins: allowedOrigins,
@@ -736,6 +774,7 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 			Clock:          cfg.Clock,
 			DefaultSite:    cfg.DefaultSite,
 			RiskIPFallback: []byte(cfg.RiskIPFallbackKey),
+			WriteGate:      writeGate,
 		})
 		playerMW = playerHTTP.PlayerAuthMiddleware
 	}
@@ -797,6 +836,9 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.PlayerNotif != nil {
 		playernotif.NewHandler(deps.PlayerNotif, cfg.DefaultSite).RegisterPublicRoutes(pr)
+	}
+	if deps != nil && deps.AntiAbuse != nil {
+		antiabuse.NewHTTPHandler(deps.AntiAbuse, deps.SiteConfig, cfg.DefaultSite).RegisterPublicRoutes(pr)
 	}
 	return pr.Handler()
 }
@@ -882,6 +924,9 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.PlayerNotif != nil {
 		playernotif.NewHandler(deps.PlayerNotif, cfg.DefaultSite).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.AntiAbuse != nil {
+		antiabuse.NewHTTPHandler(deps.AntiAbuse, deps.SiteConfig, cfg.DefaultSite).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

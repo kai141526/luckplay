@@ -5,7 +5,7 @@ import { t } from '../../i18n';
 import { PIXEL_AVATAR_PRESETS, renderPixelAvatarDataURI } from './pixelAvatars';
 
 export function ProfilePage() {
-  const { locale, user, accountEpoch, openAuthModal } = useApp();
+  const { locale, user, accountEpoch, openAuthModal, verificationStatus, openPhoneVerifyModal } = useApp();
 
   const [profile, setProfile] = useState<PlayerProfileDTO | null>(null);
   const [nickname, setNickname] = useState('');
@@ -347,6 +347,35 @@ export function ProfilePage() {
             </button>
           </form>
         )}
+      </section>
+
+      <section className="lp-card" style={{ marginTop: 18 }}>
+        <h2 style={{ marginTop: 0, fontSize: 18 }}>{t(locale, 'phone.profileSectionTitle')}</h2>
+        <p style={{ color: 'var(--ink-muted)', fontSize: 13, marginTop: 4 }}>
+          {t(locale, 'phone.profileSectionDesc')}
+        </p>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div style={{ fontSize: 14 }}>
+            {verificationStatus?.phone_verified ? (
+              <span>
+                ✅ <strong>{verificationStatus.phone_masked || '+** Verified'}</strong>
+              </span>
+            ) : (
+              <span style={{ color: '#f59e0b' }}>
+                ⚠️ {t(locale, 'phone.unverifiedStatus')}
+              </span>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="lp-btn-primary"
+              onClick={() => openPhoneVerifyModal(verificationStatus?.phone_verified ? 'reauth' : 'bind')}
+            >
+              {verificationStatus?.phone_verified ? t(locale, 'phone.reauthBtn') : t(locale, 'phone.verifyNowBtn')}
+            </button>
+          </div>
+        </div>
       </section>
     </div>
   );

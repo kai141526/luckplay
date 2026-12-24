@@ -362,6 +362,11 @@ type ClaimWeeklyCheckinInput struct {
 // and dispenses credits (FREE/FREE_LOCKED) or vouchers via the unified dispenser.
 func (s *Service) ClaimWeeklyCheckin(ctx context.Context, in ClaimWeeklyCheckinInput) (WeeklyLoginClaim, error) {
 	site := strings.ToUpper(strings.TrimSpace(in.SiteCode))
+	if s.promoGate != nil {
+		if err := s.promoGate(ctx, site, in.UserID); err != nil {
+			return WeeklyLoginClaim{}, ErrPromoRiskRestricted
+		}
+	}
 	st, err := s.siteRepo.GetSite(ctx, site)
 	if err != nil || !st.IsEnabled {
 		return WeeklyLoginClaim{}, ErrNotFound

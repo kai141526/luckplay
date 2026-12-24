@@ -9,6 +9,7 @@ export type AdminViewId =
   | 'tcg-stock'
   | 'pack-studio'
   | 'cashout-review'
+  | 'risk-anti-abuse'
   | 'anomaly-audit'
   | 'shipping-zones'
   | 'procurement'
@@ -162,6 +163,17 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
         status: 'live',
         sliceTag: 'S4.2',
         requiredPerm: 'cashout:read',
+      },
+      {
+        id: 'risk-anti-abuse',
+        label: {
+          'zh-Hans': '防羊毛与反作弊中心',
+          'zh-Hant': '防羊毛與反作弊中心',
+          en: 'Anti-Abuse & Sybil',
+        },
+        status: 'live',
+        sliceTag: 'S8.6',
+        requiredPerm: 'risk:anti_abuse:read',
       },
       {
         id: 'anomaly-audit',

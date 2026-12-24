@@ -59,6 +59,8 @@ func writeRefError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusConflict, "REFERRAL_AFTER_FIRST_DEPOSIT", err.Error())
 	case errors.Is(err, ErrAccountFrozen):
 		httpx.WriteError(w, r, http.StatusForbidden, "ACCOUNT_FROZEN", err.Error())
+	case errors.Is(err, ErrPromoRiskRestricted):
+		httpx.WriteError(w, r, http.StatusForbidden, "PROMO_RISK_RESTRICTED", err.Error())
 	case errors.Is(err, ErrNothingToClaim):
 		httpx.WriteError(w, r, http.StatusConflict, "NOTHING_TO_CLAIM", err.Error())
 	case errors.Is(err, ErrEscrowPoolInvalid), errors.Is(err, marketing.ErrEscrowBudgetInsufficient), errors.Is(err, marketing.ErrEscrowPoolNotFound):

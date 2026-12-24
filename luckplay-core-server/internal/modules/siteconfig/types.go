@@ -34,6 +34,7 @@ const (
 	PurposeShipping     PolicyPurpose = "SHIPPING"
 	PurposePackMargin   PolicyPurpose = "PACK_MARGIN"
 	PurposeWriteoff     PolicyPurpose = "WRITEOFF"
+	PurposeAntiAbuse    PolicyPurpose = "ANTI_ABUSE"
 )
 
 var AllPolicyPurposes = []PolicyPurpose{
@@ -43,6 +44,7 @@ var AllPolicyPurposes = []PolicyPurpose{
 	PurposeShipping,
 	PurposePackMargin,
 	PurposeWriteoff,
+	PurposeAntiAbuse,
 }
 
 func ValidPurpose(p PolicyPurpose) bool {

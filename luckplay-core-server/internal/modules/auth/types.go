@@ -52,6 +52,7 @@ var (
 	ErrCaptchaMissing     = errors.New("missing X-Captcha-Response header")
 	ErrCaptchaRejected    = errors.New("captcha verification rejected")
 	ErrCaptchaUpstream    = errors.New("captcha verification service unavailable")
+	ErrDisposableEmail    = errors.New("disposable or temporary email domains are not allowed")
 	ErrOTPCooldown        = errors.New("otp request cooldown active")
 	ErrRateLimited        = errors.New("otp request rate limit exceeded")
 	ErrOTPDeliveryFailed  = errors.New("otp delivery failed")

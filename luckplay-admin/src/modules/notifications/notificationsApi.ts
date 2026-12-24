@@ -171,6 +171,7 @@ const VALID_VIEWS = new Set<string>([
   'tcg-stock',
   'pack-studio',
   'cashout-review',
+  'risk-anti-abuse',
   'anomaly-audit',
   'shipping-zones',
   'procurement',

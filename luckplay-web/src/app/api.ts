@@ -488,7 +488,16 @@ export async function apiRequest<T>(pathWithQuery: string, opts: RequestOptions 
   }
 
   if (!res.ok || !env || env.code !== 'OK') {
-    throw new ApiError(res.status, env?.code ?? 'HTTP_ERROR', env?.message ?? res.statusText);
+    const errCode = env?.code ?? 'HTTP_ERROR';
+    const errMsg = env?.message ?? res.statusText;
+    if (
+      res.status === 403 &&
+      (errCode === 'PHONE_VERIFICATION_REQUIRED' || errCode === 'PHONE_REAUTH_REQUIRED') &&
+      typeof window !== 'undefined'
+    ) {
+      window.dispatchEvent(new CustomEvent('luckplay:phone-verify-required', { detail: { code: errCode, message: errMsg } }));
+    }
+    throw new ApiError(res.status, errCode, errMsg);
   }
 
   return env.data;
@@ -1153,6 +1162,24 @@ export const webApi = {
       method: 'POST',
       signed: true,
       body: payload,
+    }),
+
+  // S8.6 Anti-Abuse Phone Verification & Payout Reauth
+  getVerificationStatus: () =>
+    apiRequest<VerificationStatusDTO>('/api/v1/auth/verification-status'),
+
+  requestPhoneVerificationOTP: (phone: string, locale?: string) =>
+    apiRequest<PhoneOTPRequestResultDTO>('/api/v1/auth/verification/phone/request', {
+      method: 'POST',
+      signed: true,
+      body: { phone, ...(locale ? { locale } : {}) },
+    }),
+
+  verifyPhoneOTP: (phone: string, code: string) =>
+    apiRequest<VerificationStatusDTO>('/api/v1/auth/verification/phone/verify', {
+      method: 'POST',
+      signed: true,
+      body: { phone, code },
     }),
 
   listShippingParcels: (cursor?: string, limit = 20) => {
@@ -1833,4 +1860,29 @@ export interface PlayerProfileDTO {
   avatar_media_url?: string;
   has_inflight_cashout: boolean;
   version: number;
+}
+
+export interface VerificationStatusDTO {
+  site_code: string;
+  phone_gate_enabled: boolean;
+  phone_verified: boolean;
+  is_exempt: boolean;
+  verification_required: boolean;
+  phone_masked?: string;
+  phone_verified_at?: string;
+  phone_reauth_valid_until?: string;
+  phone_reauth_window_minutes: number;
+  phone_otp_channel: 'WHATSAPP_OTP' | 'PHONE_SMS_OTP' | string;
+  allowed_calling_codes: string[];
+  promo_restricted: boolean;
+  flagged_sybil: boolean;
+}
+
+export interface PhoneOTPRequestResultDTO {
+  site_code: string;
+  channel: string;
+  phone_masked: string;
+  expires_in_sec: number;
+  cooldown_sec: number;
+  retry_after_sec?: number;
 }

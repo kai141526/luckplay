@@ -22,8 +22,9 @@ import (
 )
 
 type MySQLRepository struct {
-	db   *sql.DB
-	disp *vaultdisp.Service
+	db              *sql.DB
+	disp            *vaultdisp.Service
+	onDestCollision func(ctx context.Context, siteCode string, userID idgen.ID, publicUID, destHMAC string, peerUserID idgen.ID)
 }
 
 func NewMySQLRepository(db *sql.DB, disp *vaultdisp.Service) *MySQLRepository {
@@ -31,6 +32,10 @@ func NewMySQLRepository(db *sql.DB, disp *vaultdisp.Service) *MySQLRepository {
 		disp = vaultdisp.NewService()
 	}
 	return &MySQLRepository{db: db, disp: disp}
+}
+
+func (r *MySQLRepository) SetOnDestCollision(fn func(ctx context.Context, siteCode string, userID idgen.ID, publicUID, destHMAC string, peerUserID idgen.ID)) {
+	r.onDestCollision = fn
 }
 
 func isMySQLDup(err error) bool {
@@ -151,6 +156,10 @@ func (r *MySQLRepository) BindPayoutAccountTx(ctx context.Context, acc PayoutAcc
 		var otherSite string
 		err := tx.QueryRowContext(ctx, `SELECT user_id, site_code FROM bd_user_payout_accounts WHERE dest_hmac = ? LIMIT 1`, acc.DestHMAC).Scan(&otherUserID, &otherSite)
 		if err == nil {
+			if r.onDestCollision != nil {
+				pubUID := strings.TrimPrefix(actor, "usr:")
+				r.onDestCollision(ctx, acc.SiteCode, acc.UserID, pubUID, acc.DestHMAC, otherUserID)
+			}
 			return PayoutAccount{}, ErrDuplicateDestAccount
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return PayoutAccount{}, err
@@ -755,6 +764,17 @@ func (r *MySQLRepository) CreateOrderTx(ctx context.Context, p CreateOrderParams
 	}
 	if firstDepInt == 0 {
 		return CreateOrderResult{}, ErrFirstDepositRequired
+	}
+	// [S8.6 Anti-Abuse T0-3 Guard]: Unreviewed flagged Sybil or auto-restricted accounts
+	// are NEVER eligible for AUTO instant payout and are elevated to RISK_WATCH (2/2 dual co-sign).
+	var sybFlagged, sybReviewed, sybAuto, sybExempt int
+	if rErr := tx.QueryRowContext(ctx, `
+		SELECT flagged_sybil, sybil_reviewed, auto_restricted, is_internal_exempt
+		FROM bd_user_risk_profiles WHERE user_id = ? AND is_delete = 0`, p.UserID).
+		Scan(&sybFlagged, &sybReviewed, &sybAuto, &sybExempt); rErr == nil && sybExempt == 0 {
+		if (sybFlagged == 1 && sybReviewed == 0) || sybAuto == 1 {
+			accountMode = "RISK_WATCH"
+		}
 	}
 
 	// Re-check idempotency inside user lock to handle concurrent duplicate submits cleanly

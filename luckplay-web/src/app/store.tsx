@@ -8,6 +8,7 @@ import {
   type PlayerRewardsHubDTO,
   type PlayerUser,
   type SiteBootstrap,
+  type VerificationStatusDTO,
   type VerifyOTPData,
   type WalletSummary,
 } from './api';
@@ -48,6 +49,12 @@ interface AppContextValue {
   authModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
+
+  verificationStatus: VerificationStatusDTO | null;
+  phoneModalMode: 'bind' | 'reauth' | null;
+  openPhoneVerifyModal: (mode?: 'bind' | 'reauth') => void;
+  closePhoneVerifyModal: () => void;
+  refreshVerificationStatus: () => Promise<void>;
 
   handleAuthSuccess: (data: VerifyOTPData) => Promise<void>;
   refreshWalletAndTopups: () => Promise<void>;
@@ -97,6 +104,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [accountEpoch, setAccountEpoch] = useState(0);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [verificationStatus, setVerificationStatus] = useState<VerificationStatusDTO | null>(null);
+  const [phoneModalMode, setPhoneModalMode] = useState<'bind' | 'reauth' | null>(null);
 
   // Sync theme attribute on <html> and subscribe to OS scheme changes when in 'auto' mode
   useEffect(() => {
@@ -135,6 +144,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTopups([]);
     setTopupNextCursor('');
     setActiveCashierAttempt(null);
+    setVerificationStatus(null);
+    setPhoneModalMode(null);
     setAccountEpoch((prev) => prev + 1);
     try {
       sessionStorage.removeItem(CASHIER_DRAFT_KEY);
@@ -231,6 +242,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshWalletAndTopups, wipeAccountClientState],
   );
 
+  const refreshVerificationStatus = useCallback(async () => {
+    try {
+      const st = await webApi.getVerificationStatus();
+      setVerificationStatus(st);
+    } catch {
+      // ignore if guest
+    }
+  }, []);
+
+  // Automatically intercept 403 PHONE_VERIFICATION_REQUIRED / PHONE_REAUTH_REQUIRED across all write calls
+  useEffect(() => {
+    const onGateRequired = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ code?: string }>).detail;
+      const mode: 'bind' | 'reauth' = detail?.code === 'PHONE_REAUTH_REQUIRED' ? 'reauth' : 'bind';
+      void refreshVerificationStatus();
+      setPhoneModalMode(mode);
+    };
+    window.addEventListener('luckplay:phone-verify-required', onGateRequired);
+    return () => window.removeEventListener('luckplay:phone-verify-required', onGateRequired);
+  }, [refreshVerificationStatus]);
+
+  useEffect(() => {
+    if (user) {
+      void refreshVerificationStatus();
+    } else {
+      setVerificationStatus(null);
+      setPhoneModalMode(null);
+    }
+  }, [user, refreshVerificationStatus]);
+
   const loadMoreTopups = useCallback(async () => {
     if (!topupNextCursor) return;
     const res = await webApi.listTopups(topupNextCursor, 20);
@@ -282,6 +323,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       authModalOpen,
       openAuthModal: () => setAuthModalOpen(true),
       closeAuthModal: () => setAuthModalOpen(false),
+      verificationStatus,
+      phoneModalMode,
+      openPhoneVerifyModal: (mode: 'bind' | 'reauth' = 'bind') => {
+        void refreshVerificationStatus();
+        setPhoneModalMode(mode);
+      },
+      closePhoneVerifyModal: () => setPhoneModalMode(null),
+      refreshVerificationStatus,
       handleAuthSuccess,
       refreshWalletAndTopups,
       refreshRewardsHub,
@@ -307,6 +356,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activeCashierAttempt,
       accountEpoch,
       authModalOpen,
+      verificationStatus,
+      phoneModalMode,
+      refreshVerificationStatus,
       handleAuthSuccess,
       refreshWalletAndTopups,
       refreshRewardsHub,

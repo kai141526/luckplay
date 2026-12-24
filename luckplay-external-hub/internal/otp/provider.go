@@ -82,7 +82,49 @@ func NormalizeDestination(channel, dest string) string {
 	if strings.EqualFold(channel, ChannelEmailOTP) {
 		return strings.ToLower(d)
 	}
+	// Strip spaces and dashes for E.164 phone numbers
+	d = strings.ReplaceAll(d, " ", "")
+	d = strings.ReplaceAll(d, "-", "")
 	return d
+}
+
+// MaskDestination masks an email or E.164 phone number before logging (zero plaintext PII in logs).
+func MaskDestination(channel, dest string) string {
+	if strings.EqualFold(channel, ChannelWhatsAppOTP) || strings.EqualFold(channel, ChannelPhoneSMSOTP) {
+		return MaskPhone(dest)
+	}
+	return MaskEmail(dest)
+}
+
+// MaskPhone masks an E.164 phone number keeping country prefix and last 4 digits (e.g. +66****5678).
+func MaskPhone(phone string) string {
+	p := NormalizeDestination(ChannelPhoneSMSOTP, phone)
+	if len(p) <= 6 {
+		return "***"
+	}
+	prefixLen := 3
+	if len(p) > 4 && p[0] == '+' && p[1] == '1' {
+		prefixLen = 2
+	}
+	if prefixLen >= len(p)-4 {
+		return "***" + p[len(p)-4:]
+	}
+	return p[:prefixLen] + "****" + p[len(p)-4:]
+}
+
+func isValidE164Phone(p string) bool {
+	if len(p) < 9 || len(p) > 16 || p[0] != '+' {
+		return false
+	}
+	if p[1] < '1' || p[1] > '9' {
+		return false
+	}
+	for i := 2; i < len(p); i++ {
+		if p[i] < '0' || p[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // MaskEmail masks an email before logging so plaintext PII is never emitted to standard logs.
@@ -104,12 +146,18 @@ func (m *MockSender) Send(_ context.Context, req SendRequest) (SendResult, error
 	if channel == "" {
 		channel = ChannelEmailOTP
 	}
-	if channel != ChannelEmailOTP {
-		return SendResult{}, ErrUnsupportedChannel
-	}
 	dest := NormalizeDestination(channel, req.Destination)
-	if dest == "" || !strings.Contains(dest, "@") {
-		return SendResult{}, ErrInvalidDestination
+	switch channel {
+	case ChannelEmailOTP:
+		if dest == "" || !strings.Contains(dest, "@") {
+			return SendResult{}, ErrInvalidDestination
+		}
+	case ChannelWhatsAppOTP, ChannelPhoneSMSOTP:
+		if !isValidE164Phone(dest) {
+			return SendResult{}, ErrInvalidDestination
+		}
+	default:
+		return SendResult{}, ErrUnsupportedChannel
 	}
 	code := strings.TrimSpace(req.Code)
 	if len(code) != 6 {
@@ -142,10 +190,10 @@ func (m *MockSender) Send(_ context.Context, req SendRequest) (SendResult, error
 
 	if m.devMock {
 		log.Printf("[luckplay-external-hub][MOCK OTP] site=%s channel=%s to=%s code=%s ttl=%ds",
-			strings.ToUpper(strings.TrimSpace(req.SiteCode)), channel, MaskEmail(dest), code, ttl)
+			strings.ToUpper(strings.TrimSpace(req.SiteCode)), channel, MaskDestination(channel, dest), code, ttl)
 	} else {
 		log.Printf("[luckplay-external-hub][OTP] site=%s channel=%s to=%s accepted msg=%s",
-			strings.ToUpper(strings.TrimSpace(req.SiteCode)), channel, MaskEmail(dest), msgID)
+			strings.ToUpper(strings.TrimSpace(req.SiteCode)), channel, MaskDestination(channel, dest), msgID)
 	}
 
 	return SendResult{
@@ -239,12 +287,32 @@ func (h *Handler) HandleMockLatest(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, http.StatusNotFound, "NOT_FOUND", "route not found", nil)
 		return
 	}
-	email := strings.TrimSpace(r.URL.Query().Get("email"))
-	if email == "" {
-		h.writeJSON(w, http.StatusBadRequest, "MISSING_EMAIL", "query parameter email is required", nil)
+	channel := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("channel")))
+	dest := strings.TrimSpace(r.URL.Query().Get("destination"))
+	if dest == "" {
+		if phone := strings.TrimSpace(r.URL.Query().Get("phone")); phone != "" {
+			dest = phone
+			if channel == "" {
+				channel = ChannelWhatsAppOTP
+			}
+		} else {
+			dest = strings.TrimSpace(r.URL.Query().Get("email"))
+			if channel == "" {
+				channel = ChannelEmailOTP
+			}
+		}
+	} else if channel == "" {
+		if strings.HasPrefix(dest, "+") {
+			channel = ChannelWhatsAppOTP
+		} else {
+			channel = ChannelEmailOTP
+		}
+	}
+	if dest == "" {
+		h.writeJSON(w, http.StatusBadRequest, "MISSING_DESTINATION", "query parameter email, phone, or destination is required", nil)
 		return
 	}
-	rec, ok := h.mock.Latest(ChannelEmailOTP, email)
+	rec, ok := h.mock.Latest(channel, dest)
 	if !ok {
 		h.writeJSON(w, http.StatusNotFound, "OTP_NOT_FOUND", "no active mock otp for destination", nil)
 		return

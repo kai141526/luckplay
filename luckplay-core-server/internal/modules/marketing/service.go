@@ -32,6 +32,11 @@ type Service struct {
 	codeHMACKey        string
 	allowDevDualCoSign bool
 	clock              func() time.Time
+	promoGate          func(ctx context.Context, siteCode string, userID idgen.ID) error
+}
+
+func (s *Service) SetPromoGate(fn func(ctx context.Context, siteCode string, userID idgen.ID) error) {
+	s.promoGate = fn
 }
 
 func NewService(

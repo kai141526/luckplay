@@ -415,6 +415,7 @@
     if(params.get('modal')==='ship' && state.isAuthenticated && state.view==='vault') state.vaultCheckoutMode='ship';
     renderApp();
     if (window.PV_PLAYER_NOTIFICATIONS) window.PV_PLAYER_NOTIFICATIONS.maybeAutoShowPopups(state, renderApp);
+    if (state.surface === 'player' && window.PV_PLAYER_PHONE_GATE) window.PV_PLAYER_PHONE_GATE.syncBanner();
     if (params.get('drawer') === '1') setAccountDrawer(true);
     const mp = params.get('modal');
     if (mp === 'nickname-risk' && state.surface === 'admin' && state.adminView === 'risk-users')

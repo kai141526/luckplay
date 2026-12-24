@@ -222,6 +222,11 @@ func (s *Service) PublishPolicy(ctx context.Context, op adminauth.Operator, site
 			return SitePolicy{}, err
 		}
 	}
+	if purpose == PurposeAntiAbuse {
+		if _, err := ParseAndValidateAntiAbusePolicy(req.ConfigJSON); err != nil {
+			return SitePolicy{}, err
+		}
+	}
 	site, err := s.repo.GetSite(ctx, code)
 	if err != nil {
 		return SitePolicy{}, err

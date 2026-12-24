@@ -3,6 +3,7 @@ import { formatMinorAmount } from '../../app/api';
 import { useApp, type ThemeMode } from '../../app/store';
 import { LOCALE_LABELS, t, type WebLocale } from '../../i18n';
 import { AuthModal } from '../auth/AuthModal';
+import { PhoneVerifyModal } from '../auth/PhoneVerifyModal';
 import { AnnouncementPopupModal } from '../notifications/AnnouncementPopupModal';
 import { NotificationBellDrawer } from '../notifications/NotificationBellDrawer';
 import { formatBpsPercent } from '../rewards/rewardsUtils';
@@ -21,7 +22,9 @@ export function ShellLayout() {
     user,
     wallet,
     rewardsHub,
+    verificationStatus,
     openAuthModal,
+    openPhoneVerifyModal,
     logout,
   } = useApp();
   const navigate = useNavigate();
@@ -160,6 +163,33 @@ export function ShellLayout() {
                 tz: bootstrap.iana_timezone,
               })}
             </div>
+            {user && verificationStatus?.verification_required && (
+              <div
+                style={{
+                  marginBottom: 14,
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  border: '1px solid rgba(245, 158, 11, 0.5)',
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  fontSize: 13,
+                }}
+              >
+                <strong>{t(locale, 'phone.bannerPrompt')}</strong>
+                <button
+                  type="button"
+                  className="lp-btn-primary"
+                  style={{ padding: '5px 12px', fontSize: 12 }}
+                  onClick={() => openPhoneVerifyModal('bind')}
+                >
+                  {t(locale, 'phone.verifyNowBtn')}
+                </button>
+              </div>
+            )}
             {bootstrap && rewardsHub?.first_deposit?.show_top_banner_hint && (
               <div
                 style={{
@@ -203,6 +233,7 @@ export function ShellLayout() {
       </main>
 
       <AuthModal />
+      <PhoneVerifyModal />
       <AnnouncementPopupModal />
     </div>
   );

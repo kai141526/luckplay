@@ -24,6 +24,7 @@ type HTTPConfig struct {
 	Clock          func() time.Time
 	DefaultSite    string
 	RiskIPFallback []byte // HMAC key when local dev runs without Zone 1 Edge Nginx X-Risk-IP-Hash-Curr
+	WriteGate      func(ctx context.Context, p Principal, method, path string) (code string, msg string, blocked bool)
 }
 
 type HTTPHandler struct {
@@ -34,6 +35,7 @@ type HTTPHandler struct {
 	clock          func() time.Time
 	defaultSite    string
 	riskIPFallback []byte
+	writeGate      func(ctx context.Context, p Principal, method, path string) (code string, msg string, blocked bool)
 }
 
 func NewHTTPHandler(svc *Service, cfg HTTPConfig) *HTTPHandler {
@@ -68,6 +70,7 @@ func NewHTTPHandler(svc *Service, cfg HTTPConfig) *HTTPHandler {
 		clock:          clock,
 		defaultSite:    defaultSite,
 		riskIPFallback: fallbackKey,
+		writeGate:      cfg.WriteGate,
 	}
 	h.writeSignerMW = signing.ClientWriteMiddleware(signing.ClientWriteConfig{
 		LookupSessionKey: func(ctx context.Context, _ *http.Request) (string, []byte, bool) {
@@ -168,8 +171,20 @@ func (h *HTTPHandler) PlayerAuthMiddleware(next http.Handler) http.Handler {
 		ctx := WithPrincipal(r.Context(), principal)
 		reqWithPrincipal := r.WithContext(ctx)
 
+		// S8.6: Fail-Closed phone verification / payout reauth gate on authenticated write routes
+		finalNext := next
+		if h.writeGate != nil {
+			finalNext = http.HandlerFunc(func(rw http.ResponseWriter, rr *http.Request) {
+				if code, msg, blocked := h.writeGate(rr.Context(), *principal, rr.Method, rr.URL.Path); blocked {
+					httpx.WriteError(rw, rr, http.StatusForbidden, code, msg)
+					return
+				}
+				next.ServeHTTP(rw, rr)
+			})
+		}
+
 		// Automatically apply per-session HMAC-SHA256 + ±60s + Nonce dedup on all AUTH_PLAYER write methods
-		h.writeSignerMW(next).ServeHTTP(w, reqWithPrincipal)
+		h.writeSignerMW(finalNext).ServeHTTP(w, reqWithPrincipal)
 	})
 }
 
@@ -258,6 +273,8 @@ func (h *HTTPHandler) handleOTPRequest(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, r, http.StatusServiceUnavailable, "SITE_UNAVAILABLE", "site is not active or unconfigured")
 		case errors.Is(err, ErrInvalidEmail):
 			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_EMAIL", "invalid email address")
+		case errors.Is(err, ErrDisposableEmail):
+			httpx.WriteError(w, r, http.StatusForbidden, "DISPOSABLE_EMAIL_NOT_ALLOWED", "disposable or temporary email addresses are not allowed")
 		case errors.Is(err, ErrCaptchaMissing):
 			httpx.WriteError(w, r, http.StatusBadRequest, "CAPTCHA_FAILED", "missing X-Captcha-Response header")
 		case errors.Is(err, ErrCaptchaRejected):
@@ -316,6 +333,7 @@ func (h *HTTPHandler) handleOTPVerify(w http.ResponseWriter, r *http.Request) {
 		Code:       body.Code,
 		ClientType: body.ClientType,
 		DeviceID:   deviceID,
+		RiskIPHash: h.resolveRiskIPHash(r),
 	})
 	if err != nil {
 		switch {
@@ -323,6 +341,8 @@ func (h *HTTPHandler) handleOTPVerify(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, r, http.StatusServiceUnavailable, "SITE_UNAVAILABLE", "site is not active or unconfigured")
 		case errors.Is(err, ErrInvalidEmail):
 			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_EMAIL", "invalid email address")
+		case errors.Is(err, ErrDisposableEmail):
+			httpx.WriteError(w, r, http.StatusForbidden, "DISPOSABLE_EMAIL_NOT_ALLOWED", "disposable or temporary email addresses are not allowed")
 		case errors.Is(err, ErrInvalidClientType):
 			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_CLIENT_TYPE", "client_type must be WEB, IOS, or ANDROID")
 		case errors.Is(err, ErrOTPExpired):

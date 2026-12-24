@@ -43,6 +43,7 @@ var (
 	ErrNothingToClaim       = errors.New("referral: no claimable referral rebate available")
 	ErrEscrowPoolInvalid    = errors.New("referral: escrow pool not found or inactive")
 	ErrFXUnavailable        = errors.New("referral: active FX rate unavailable")
+	ErrPromoRiskRestricted  = errors.New("referral: account is restricted from promotional rewards")
 )
 
 type Config struct {
@@ -143,6 +144,11 @@ type Service struct {
 	adminAuth *adminauth.Service
 	dispenser mktport.CreditDispenserPort
 	clock     func() time.Time
+	promoGate func(ctx context.Context, siteCode string, userID idgen.ID) error
+}
+
+func (s *Service) SetPromoGate(fn func(ctx context.Context, siteCode string, userID idgen.ID) error) {
+	s.promoGate = fn
 }
 
 func NewService(
@@ -288,6 +294,11 @@ func (s *Service) GetOrCreateMyCode(ctx context.Context, siteCode string, userID
 // BindReferralCode binds a one-time single-tier inviter within 5 minutes of registration and BEFORE first deposit.
 func (s *Service) BindReferralCode(ctx context.Context, siteCode string, inviteeID idgen.ID, inviteePublicUID, rawCode string) (string, error) {
 	site := strings.ToUpper(strings.TrimSpace(siteCode))
+	if s.promoGate != nil {
+		if err := s.promoGate(ctx, site, inviteeID); err != nil {
+			return "", ErrPromoRiskRestricted
+		}
+	}
 	code := strings.ToUpper(strings.TrimSpace(rawCode))
 	if len(code) < 4 || len(code) > 16 {
 		return "", ErrCodeNotFound
@@ -654,6 +665,11 @@ func (s *Service) GetMySummaryAndFriends(ctx context.Context, siteCode string, u
 // strictly respecting T0-1 lock order: L1 (bd_users -> br_wallet_accounts) -> L5d (mkt_referral_*) -> L5e (br_treasury_escrow_pools).
 func (s *Service) ClaimMyRebates(ctx context.Context, siteCode string, inviterID idgen.ID, inviterPublicUID string) (ClaimResult, error) {
 	site := strings.ToUpper(strings.TrimSpace(siteCode))
+	if s.promoGate != nil {
+		if err := s.promoGate(ctx, site, inviterID); err != nil {
+			return ClaimResult{}, ErrPromoRiskRestricted
+		}
+	}
 	st, err := s.siteRepo.GetSite(ctx, site)
 	if err != nil || !st.IsEnabled {
 		return ClaimResult{}, ErrNotFound

@@ -285,6 +285,11 @@ func scanRedeemClaims(rows *sql.Rows) ([]RedeemCodeClaim, error) {
 //   - Routes to FREE (if first_deposit_completed=1) or FREE_LOCKED (if 0); NEVER touches fresh_paid or rail watermarks.
 func (s *Service) RedeemCode(ctx context.Context, siteCode string, userID idgen.ID, publicUID, rawCode string) (RedeemCodeClaim, error) {
 	site := strings.ToUpper(strings.TrimSpace(siteCode))
+	if s.promoGate != nil {
+		if err := s.promoGate(ctx, site, userID); err != nil {
+			return RedeemCodeClaim{}, ErrPromoRiskRestricted
+		}
+	}
 	code := normalizeRedeemCode(rawCode)
 	if !isValidRedeemCodeFormat(code) {
 		return RedeemCodeClaim{}, ErrRedeemCodeInvalid

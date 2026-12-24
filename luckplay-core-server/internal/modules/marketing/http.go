@@ -113,6 +113,8 @@ func writeMarketingError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", err.Error())
 	case errors.Is(err, ErrAccountFrozen):
 		httpx.WriteError(w, r, http.StatusForbidden, "ACCOUNT_FROZEN", "account is frozen")
+	case errors.Is(err, ErrPromoRiskRestricted):
+		httpx.WriteError(w, r, http.StatusForbidden, "PROMO_RISK_RESTRICTED", "account is restricted from promotional rewards")
 	case errors.Is(err, ErrEscrowPoolNotFound):
 		httpx.WriteError(w, r, http.StatusBadRequest, "ESCROW_POOL_UNAVAILABLE", "escrow pool not found or inactive")
 	case errors.Is(err, ErrEscrowBudgetInsufficient):
