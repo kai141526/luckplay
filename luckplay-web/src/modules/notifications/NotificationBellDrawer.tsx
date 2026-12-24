@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { webApi, type PlayerNotificationDTO } from '../../app/api';
 import { useApp } from '../../app/store';
@@ -212,8 +213,10 @@ export function NotificationBellDrawer() {
         )}
       </button>
 
-      {open && (
-        <div className="lp-notif-scrim" onClick={() => setOpen(false)}>
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="lp-notif-scrim" onClick={() => setOpen(false)}>
           <aside className="lp-notif-drawer" role="dialog" aria-modal="true" aria-label={t(locale, 'notif.title')} onClick={(e) => e.stopPropagation()}>
             <div className="lp-notif-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -422,8 +425,9 @@ export function NotificationBellDrawer() {
               </div>
             )}
           </aside>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </>
   );
 }
