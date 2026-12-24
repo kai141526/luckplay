@@ -1,7 +1,7 @@
 # Luckplay 全切片核心测试用例与验收总览（终版目录 · `04-test-cases-and-qa-catalog.md`）
 
-> **覆盖范围**：截至 `S8.5` 收官（**`37 / 39`** 切片，含 `P0.1 ~ S8.5` 全部已实现功能；`S9.1`、`S9.2` 待真实第三方账号与生产主机到位后收口）。
-> **实盘统计**：全仓共 **`76` 个测试文件 / `204` 个自动化测试套件**（均已在本地实跑全绿，含本机 MySQL 8 `luckplay_local` 实库并发与 `0001~0020` 迁移往返验收）。
+> **覆盖范围**：截至 `S8.6` 收官（**`38 / 40`** 切片，含 `P0.1 ~ S8.6` 全部已实现功能及高并发全链路实库资金+边补货边抽卡压测；`S9.1`、`S9.2` 待真实第三方账号与生产主机到位后收口）。
+> **实盘统计**：全仓自动化测试套件均已在本地实跑全绿，含本机 MySQL 8 `0001~0021` 迁移往返验收、全流程浏览器 E2E 实点验收、以及 5 大高并发资金+边补库存边抽卡真库连续 3 轮零死锁压测。
 > **上级总入口**：[INDEX.md](INDEX.md) · [00-top0-invariants.md](00-top0-invariants.md) · [03-prod-env-and-third-party-config.md](03-prod-env-and-third-party-config.md)
 
 ---
@@ -134,7 +134,7 @@
 
 | 红线 / 维度 | 现状结论 | 关键证据与待办备注 |
 |---|---|---|
-| **T0-1 全局锁序与零死锁** | ✅ 已在实库并发回归验证 | `cashier`/`warehouse`/`packstudio`/`draw`/`vault`/`cashout`/`shipping`/`fulfillment`/`marketing`/`referral` 均有 MySQL 8 多并发实测通过 |
+| **T0-1 全局锁序与零死锁** | ✅ 已在实库高并发压测 3/3 轮全绿 | `cmd/server/stress_concurrency_mysql_test.go`（`TestMySQLFullFinancialAndRestockConcurrencyStress`：24 玩家并发抽卡+6 仓管并发补货同 SKU、20 玩家 60 重放充值+30 抽卡+40 卖回/折现双花竞态、20 并发抢 5 份兑换码、紧缺库存 `<=5` 低水位硬熔断+并发补货、单账号 20 线程透支攻击）连续 3 轮真库 MySQL 8 **0 死锁（1213）/ 0 锁超时（1205）/ 100% 账本+五态库存+偿付能力守恒**；且各模块均自带独立 MySQL 并发单测 |
 | **T0-2 零浮点账本、三桶隔离、`Cover>=110%`** | ✅ 全链路自动化守卫 | `0001~0021` 零 `FLOAT`/`DOUBLE` 静态门禁 + `*big.Int` 单测 + `solvency`/`ledger` 守卫 |
 | **T0-3 原路退本与折现不可逆** | ✅ 完整闭环验证 | `cashout` 实库生命周期测试 + Admin/Web 门禁单测 |
 | **T0-4 五态库存守恒与唯一释库** | ✅ 完整闭环验证 | `supply` / `vaultdisp` / `draw` / `vault` / `cashout` / `fulfillment` 全覆盖 |
