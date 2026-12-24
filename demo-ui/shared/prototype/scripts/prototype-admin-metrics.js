@@ -44,7 +44,29 @@ window.PV_ADMIN_METRICS = (function () {
     const freeOpens = Math.round((rv.freeOpens != null ? rv.freeOpens : 530) * f);
     const totOpens = paidOpens + freeOpens;
 
-    return `<div class="luka-kpi-3 luka-kpi-4">
+    const totalReserveRM = r2((T.fiatReserveRM || 0) + (T.usdtReserveRM || 0));
+    const totalReserveUSD = FX.sellRate > 0 ? r2(totalReserveRM / FX.sellRate) : 0;
+    const fiatReserveUSD = FX.sellRate > 0 ? r2((T.fiatReserveRM || 0) / FX.sellRate) : 0;
+    const usdtReserveUSD = FX.sellRate > 0 ? r2((T.usdtReserveRM || 0) / FX.sellRate) : 0;
+
+    return `<div class="luka-reserve-hero">
+      <div class="luka-reserve-tile is-primary">
+        <div style="font-size:0.75rem;color:#CBD5E1">平台实时总未质押储备（USD 等值）</div>
+        <div class="luka-reserve-amount">$${totalReserveUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+        <div style="font-size:12px;color:#94A3B8">约合 ${D.fmt(totalReserveRM, scKey)} · 全站 Cover ${W.globalCoverPct.toFixed(1)}%</div>
+      </div>
+      <div class="luka-reserve-tile is-fiat">
+        <div style="font-size:0.75rem;color:#475569">法币轨道储备（FIAT · 泰铢银行/PromptPay）</div>
+        <div class="luka-reserve-amount" style="color:#166534">$${fiatReserveUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+        <div style="font-size:12px;color:#525252">约合 ${D.fmt(T.fiatReserveRM, scKey)} · 法币轨 Cover ${W.fiatCoverPct.toFixed(1)}%</div>
+      </div>
+      <div class="luka-reserve-tile is-usdt">
+        <div style="font-size:0.75rem;color:#475569">USDT 轨道储备（CRYPTO_USDT · TRC20/BEP20）</div>
+        <div class="luka-reserve-amount" style="color:#1D4ED8">${usdtReserveUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT</div>
+        <div style="font-size:12px;color:#525252">约合 ${D.fmt(T.usdtReserveRM, scKey)} · USDT 轨 Cover ${W.usdtCoverPct.toFixed(1)}%</div>
+      </div>
+    </div>
+    <div class="luka-kpi-3 luka-kpi-4">
       <div>
         <div style="font-size:0.76rem;color:#525252">净营收（已扣卖回返还本金与折现）</div>
         <div class="num" style="font-size:1.22rem;font-weight:700;color:#166534">${D.fmt(netRev, scKey)}</div>
@@ -137,7 +159,29 @@ window.PV_ADMIN_METRICS = (function () {
   function renderAarrrTab(state) {
     const rc = D.REFERRAL_CONFIG, scope = state.adminScope || 'ALL';
     const scopeName = scope === 'ALL' ? '全部站点' : (scope === 'ID' ? '印尼站点' : '泰国站点');
-    return `<div class="luka-kpi-3 luka-kpi-4">
+    const totalReserveRM = r2((T.fiatReserveRM || 0) + (T.usdtReserveRM || 0));
+    const totalReserveUSD = FX.sellRate > 0 ? r2(totalReserveRM / FX.sellRate) : 0;
+    const fiatReserveUSD = FX.sellRate > 0 ? r2((T.fiatReserveRM || 0) / FX.sellRate) : 0;
+    const usdtReserveUSD = FX.sellRate > 0 ? r2((T.usdtReserveRM || 0) / FX.sellRate) : 0;
+
+    return `<div class="luka-reserve-hero">
+      <div class="luka-reserve-tile is-primary">
+        <div style="font-size:0.75rem;color:#CBD5E1">平台实时总未质押储备（USD 等值）</div>
+        <div class="luka-reserve-amount">$${totalReserveUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+        <div style="font-size:12px;color:#94A3B8">约合 ${D.fmt(totalReserveRM, scKey)} · 全站 Cover ${W.globalCoverPct.toFixed(1)}%</div>
+      </div>
+      <div class="luka-reserve-tile is-fiat">
+        <div style="font-size:0.75rem;color:#475569">法币轨道储备（FIAT · 泰铢银行/PromptPay）</div>
+        <div class="luka-reserve-amount" style="color:#166534">$${fiatReserveUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+        <div style="font-size:12px;color:#525252">约合 ${D.fmt(T.fiatReserveRM, scKey)} · 法币轨 Cover ${W.fiatCoverPct.toFixed(1)}%</div>
+      </div>
+      <div class="luka-reserve-tile is-usdt">
+        <div style="font-size:0.75rem;color:#475569">USDT 轨道储备（CRYPTO_USDT · TRC20/BEP20）</div>
+        <div class="luka-reserve-amount" style="color:#1D4ED8">${usdtReserveUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT</div>
+        <div style="font-size:12px;color:#525252">约合 ${D.fmt(T.usdtReserveRM, scKey)} · USDT 轨 Cover ${W.usdtCoverPct.toFixed(1)}%</div>
+      </div>
+    </div>
+    <div class="luka-kpi-3 luka-kpi-4">
       <div><div style="font-size:0.76rem;color:#525252">今日新注册用户首充率</div><div class="num" style="font-size:1.18rem;font-weight:700">29.4%</div><div style="font-size:var(--ui-caption, 12px);color:#525252;margin-top:2px">428 人注册，126 人当日首充</div></div>
       <div><div style="font-size:0.76rem;color:#525252">日活开包人数 / 人均抽次</div><div class="num" style="font-size:1.18rem;font-weight:700">1,340 人 / 3.14 抽</div></div>
       <div><div style="font-size:0.76rem;color:#525252">资金周转倍率（含 93% 卖回）</div><div class="num" style="font-size:1.18rem;font-weight:700;color:#166534">3.48 倍</div></div>

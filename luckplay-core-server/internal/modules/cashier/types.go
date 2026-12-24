@@ -231,6 +231,74 @@ type TreasurySeedResult struct {
 	RailBucket                solvency.RailCoverBucket
 }
 
+type TreasuryRailSummary struct {
+	Rail                        string `json:"rail"`
+	UnencumberedReserveMicroUSD int64  `json:"unencumbered_reserve_micro_usd"`
+	CommittedLiabilityMicroUSD  int64  `json:"committed_liability_micro_usd"`
+	CoverBps                    int64  `json:"cover_bps"`
+	Infinite                    bool   `json:"infinite"`
+	Healthy                     bool   `json:"healthy"`
+}
+
+type TreasurySiteBreakdown struct {
+	SiteCode                    string `json:"site_code"`
+	TotalReserveMicroUSD        int64  `json:"total_reserve_micro_usd"`
+	FiatReserveMicroUSD         int64  `json:"fiat_reserve_micro_usd"`
+	CryptoUSDTReserveMicroUSD   int64  `json:"crypto_usdt_reserve_micro_usd"`
+	TotalCashLiabilityMicroUSD  int64  `json:"total_cash_liability_micro_usd"`
+	ReconcileOnly               bool   `json:"reconcile_only"`
+	CoverBps                    int64  `json:"cover_bps"`
+	Infinite                    bool   `json:"infinite"`
+	Healthy                     bool   `json:"healthy"`
+}
+
+type TreasuryPlatformTotals struct {
+	TotalReserveMicroUSD       int64                   `json:"total_reserve_micro_usd"`
+	FiatReserveMicroUSD        int64                   `json:"fiat_reserve_micro_usd"`
+	CryptoUSDTReserveMicroUSD  int64                   `json:"crypto_usdt_reserve_micro_usd"`
+	TotalCashLiabilityMicroUSD int64                   `json:"total_cash_liability_micro_usd"`
+	SiteCount                  int                     `json:"site_count"`
+	BySite                     []TreasurySiteBreakdown `json:"by_site"`
+}
+
+type TreasurySummaryResponse struct {
+	SiteCode                          string                 `json:"site_code"`
+	Currency                          string                 `json:"currency"`
+	DisplaySymbol                     string                 `json:"display_symbol"`
+	DisplayDecimals                   uint8                  `json:"display_decimals"`
+	BuyRateMicro                      int64                  `json:"buy_rate_micro"`
+	SellRateMicro                     int64                  `json:"sell_rate_micro"`
+	UnencumberedReserveMicroUSD       int64                  `json:"unencumbered_reserve_micro_usd"`
+	TotalCashLiabilityMicroUSD        int64                  `json:"total_cash_liability_micro_usd"`
+	EligibleKeptCeilingMicroUSD       int64                  `json:"eligible_kept_ceiling_micro_usd"`
+	LockedPromoCeilingMicroUSD        int64                  `json:"locked_promo_ceiling_micro_usd"`
+	OrderPreReservedMicroUSD          int64                  `json:"order_pre_reserved_micro_usd"`
+	InflightPayoutsMicroUSD           int64                  `json:"inflight_payouts_micro_usd"`
+	HoldPayablesMicroUSD              int64                  `json:"hold_payables_micro_usd"`
+	UnprocuredFuturesExposureMicroUSD int64                  `json:"unprocured_futures_exposure_micro_usd"`
+	ReconcileOnly                     bool                   `json:"reconcile_only"`
+	SiteCoverBps                      int64                  `json:"site_cover_bps"`
+	Infinite                          bool                   `json:"infinite"`
+	Healthy                           bool                   `json:"healthy"`
+	Rails                             []TreasuryRailSummary  `json:"rails"`
+	PlatformTotals                    TreasuryPlatformTotals `json:"platform_totals"`
+}
+
+// ComputeTreasuryCoverBps computes floor(reserve * 10000 / liability) with zero float (T0-2).
+func ComputeTreasuryCoverBps(reserveMicroUSD, liabilityMicroUSD int64) (bps int64, infinite bool, healthy bool) {
+	if liabilityMicroUSD <= 0 {
+		return -1, true, true
+	}
+	if reserveMicroUSD <= 0 {
+		return 0, false, false
+	}
+	num := new(big.Int).Mul(big.NewInt(reserveMicroUSD), big.NewInt(10000))
+	bps = new(big.Int).Quo(num, big.NewInt(liabilityMicroUSD)).Int64()
+	lhs := new(big.Int).Mul(big.NewInt(10), big.NewInt(reserveMicroUSD))
+	rhs := new(big.Int).Mul(big.NewInt(11), big.NewInt(liabilityMicroUSD))
+	return bps, false, lhs.Cmp(rhs) >= 0
+}
+
 // pow10Big computes 10^exp as *big.Int (zero floats).
 func pow10Big(exp uint8) *big.Int {
 	res := big.NewInt(1)

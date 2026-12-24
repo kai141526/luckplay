@@ -554,3 +554,17 @@ func (m *MemoryRepository) GetTreasurySnapshot(siteCode string, rail ledger.Rail
 	}
 	return s, r
 }
+
+func (m *MemoryRepository) ListTreasurySnapshots(_ context.Context) ([]solvency.SiteState, []solvency.RailCoverBucket, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	sites := make([]solvency.SiteState, 0, len(m.solvencyMap))
+	for _, sv := range m.solvencyMap {
+		sites = append(sites, *sv)
+	}
+	rails := make([]solvency.RailCoverBucket, 0, len(m.railCovers))
+	for _, rv := range m.railCovers {
+		rails = append(rails, *rv)
+	}
+	return sites, rails, nil
+}

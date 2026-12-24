@@ -1238,3 +1238,242 @@ code, pre, .luka-mono {
   .luka-notif-row-actions { width: 100%; }
   .luka-notif-row-actions .luka-btn { flex: 1 1 auto; }
 }
+
+/* ============================================================================
+   HelpTip (?) Popover, Read-Only Edit Protection, Policy Form & Treasury Hero
+   ============================================================================ */
+.luka-help-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 5px;
+}
+
+.luka-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 140ms, border-color 140ms, color 140ms;
+}
+
+.luka-help-btn:hover,
+.luka-help-btn.is-open {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+  color: #FFFFFF;
+}
+
+.luka-help-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  width: 280px;
+  max-width: min(320px, 80vw);
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #171717;
+  color: #F8FAFC;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  text-align: left;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.28);
+  pointer-events: auto;
+}
+
+.luka-help-popover.is-align-center {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.luka-help-popover.is-align-right {
+  left: auto;
+  right: 0;
+}
+
+.luka-tab-item-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  border-radius: 7px;
+}
+
+.luka-tab-item-wrap.active {
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.luka-tab-item-wrap.active .luka-tab-btn {
+  background: transparent;
+  box-shadow: none;
+  color: #171717;
+}
+
+.luka-readonly-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  margin-bottom: 14px;
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+.luka-readonly-strip.is-editing {
+  background: #FFFBEB;
+  border-color: #FCD34D;
+  color: #92400E;
+}
+
+.luka-readonly-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.luka-readonly-cell {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #FAFAFA;
+  border: 1px solid #EFEFEF;
+}
+
+.luka-readonly-cell-label {
+  font-size: 12px;
+  color: #737373;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+}
+
+.luka-readonly-cell-val {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #171717;
+  word-break: break-word;
+}
+
+.luka-label-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.luka-policy-subcard {
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid #E5E5E5;
+  background: #FAFAFA;
+  margin-bottom: 12px;
+}
+
+.luka-policy-subcard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.luka-policy-subcard-title {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #171717;
+}
+
+.luka-reserve-hero {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.luka-reserve-tile {
+  padding: 14px 16px;
+  border-radius: 11px;
+  border: 1px solid #E5E5E5;
+  background: #FFFFFF;
+}
+
+.luka-reserve-tile.is-primary {
+  background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+  border-color: #0F172A;
+  color: #FFFFFF;
+}
+
+.luka-reserve-tile.is-primary .luka-kpi-label {
+  color: #CBD5E1;
+}
+
+.luka-reserve-tile.is-primary .luka-field-hint {
+  color: #94A3B8;
+}
+
+.luka-reserve-tile.is-fiat {
+  background: #F0FDF4;
+  border-color: #BBF7D0;
+}
+
+.luka-reserve-tile.is-usdt {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+}
+
+.luka-reserve-amount {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.2;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.luka-json-details {
+  margin-top: 12px;
+  border: 1px solid #E5E5E5;
+  border-radius: 8px;
+  background: #FAFAFA;
+  padding: 8px 12px;
+}
+
+.luka-json-details summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #525252;
+  user-select: none;
+}
+
+.luka-json-pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #171717;
+  color: #E2E8F0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-x: auto;
+  max-height: 280px;
+}

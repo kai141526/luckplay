@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"luckplay-core-server/internal/kernel/ledger"
+	"luckplay-core-server/internal/kernel/solvency"
 	"luckplay-core-server/internal/platform/idgen"
 )
 
@@ -44,8 +45,9 @@ type Repository interface {
 	// -> br_payment_attempts(id) -> br_treasury_solvency(site_code) -> br_rail_cover_buckets(site_code, rail)
 	SettlePayinCallbackTx(ctx context.Context, params SettleAttemptParams) (SettlementOutcome, error)
 
-	// Admin reserve seeding (:9443)
+	// Admin reserve seeding & inspection (:9443)
 	SeedTreasuryReserveTx(ctx context.Context, siteCode string, rail ledger.Rail, addMicroUSD int64, actor string, nowUTC time.Time) (TreasurySeedResult, error)
+	ListTreasurySnapshots(ctx context.Context) ([]solvency.SiteState, []solvency.RailCoverBucket, error)
 
 	// Inspection helpers for verification/tests
 	GetRailWatermark(ctx context.Context, userID idgen.ID, rail ledger.Rail) (ledger.RailWatermarkState, bool, error)

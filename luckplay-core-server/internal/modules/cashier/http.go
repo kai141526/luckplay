@@ -33,6 +33,7 @@ func (h *HTTPHandler) RegisterPublicRoutes(pr *httpx.PublicRouter) {
 }
 
 func (h *HTTPHandler) RegisterAdminRoutes(ar *httpx.AdminRouter) {
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/sites/{site}/treasury/summary", PermTreasuryReserveWrite, h.handleAdminTreasurySummary)
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/sites/{site}/treasury/seed", PermTreasuryReserveWrite, h.handleAdminSeedTreasury)
 }
 
@@ -199,6 +200,26 @@ func (h *HTTPHandler) handleCreateTopup(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	httpx.WriteJSON(w, r, http.StatusCreated, "OK", "", att)
+}
+
+func (h *HTTPHandler) handleAdminTreasurySummary(w http.ResponseWriter, r *http.Request) {
+	ac, ok := adminauth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "ADMIN_AUTH_REQUIRED", "admin authentication required")
+		return
+	}
+	op := ac.Operator
+	siteCode := strings.ToUpper(strings.TrimSpace(r.PathValue("site")))
+	if !op.CanAccessSite(siteCode) {
+		httpx.WriteError(w, r, http.StatusForbidden, "SITE_FORBIDDEN", "operator not authorized for site")
+		return
+	}
+	res, err := h.svc.GetTreasurySummary(r.Context(), siteCode, op.CanAccessSite)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load treasury summary")
+		return
+	}
+	httpx.WriteOK(w, r, res)
 }
 
 func (h *HTTPHandler) handleAdminSeedTreasury(w http.ResponseWriter, r *http.Request) {

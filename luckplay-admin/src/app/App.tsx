@@ -140,9 +140,9 @@ export function App() {
       case 'policies':
         return <PoliciesPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'fx-rates':
-        return <FxRatesPage operator={operator} perms={perms} activeSite={activeSite} />;
+        return <FxRatesPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'treasury':
-        return <TreasurySeedPage operator={operator} perms={perms} activeSite={activeSite} />;
+        return <TreasurySeedPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'tcg-catalog':
         return <CatalogPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'tcg-stock':

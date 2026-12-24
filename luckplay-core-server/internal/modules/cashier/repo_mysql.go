@@ -1063,6 +1063,77 @@ func (r *MySQLRepository) SeedTreasuryReserveTx(ctx context.Context, siteCode st
 	}, nil
 }
 
+func (r *MySQLRepository) ListTreasurySnapshots(ctx context.Context) ([]solvency.SiteState, []solvency.RailCoverBucket, error) {
+	sRows, err := r.db.QueryContext(ctx, `
+		SELECT site_code,
+		       unencumbered_reserve_micro_usd,
+		       eligible_kept_ceiling_micro_usd,
+		       locked_promo_ceiling_micro_usd,
+		       order_pre_reserved_micro_usd,
+		       inflight_payouts_micro_usd,
+		       hold_payables_micro_usd,
+		       unprocured_futures_exposure_micro_usd,
+		       reconcile_only,
+		       version
+		FROM br_treasury_solvency
+		WHERE is_delete = 0
+		ORDER BY site_code ASC`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = sRows.Close() }()
+
+	sites := make([]solvency.SiteState, 0)
+	for sRows.Next() {
+		var st solvency.SiteState
+		var recOnly int
+		if err := sRows.Scan(
+			&st.SiteCode,
+			&st.UnencumberedReserveMicroUSD,
+			&st.EligibleKeptCeilingMicroUSD,
+			&st.LockedPromoCeilingMicroUSD,
+			&st.OrderPreReservedMicroUSD,
+			&st.InflightPayoutsMicroUSD,
+			&st.HoldPayablesMicroUSD,
+			&st.UnprocuredFuturesExposureMicroUSD,
+			&recOnly,
+			&st.Version,
+		); err != nil {
+			return nil, nil, err
+		}
+		st.ReconcileOnly = recOnly == 1
+		sites = append(sites, st)
+	}
+	if err := sRows.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	rRows, err := r.db.QueryContext(ctx, `
+		SELECT site_code, rail, unencumbered_reserve_micro_usd, committed_liability_micro_usd, version
+		FROM br_rail_cover_buckets
+		WHERE is_delete = 0
+		ORDER BY site_code ASC, rail ASC`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rRows.Close() }()
+
+	rails := make([]solvency.RailCoverBucket, 0)
+	for rRows.Next() {
+		var rb solvency.RailCoverBucket
+		var railStr string
+		if err := rRows.Scan(&rb.SiteCode, &railStr, &rb.UnencumberedReserveMicroUSD, &rb.CommittedLiabilityMicroUSD, &rb.Version); err != nil {
+			return nil, nil, err
+		}
+		rb.Rail = solvency.Rail(railStr)
+		rails = append(rails, rb)
+	}
+	if err := rRows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return sites, rails, nil
+}
+
 func (r *MySQLRepository) GetRailWatermark(ctx context.Context, userID idgen.ID, rail ledger.Rail) (ledger.RailWatermarkState, bool, error) {
 	const q = `
 SELECT cooling_minor, settled_remaining_minor, settled_remaining_micro_usd,

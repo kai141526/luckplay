@@ -89,18 +89,20 @@ type AdminGuardFunc func(requiredPerm string, next http.Handler) http.Handler
 // AdminRouter enforces deny-by-default route registration on the internal :9443 listener.
 // Every business admin route MUST declare a non-empty requiredPerm or startup panics immediately.
 type AdminRouter struct {
-	mux        *http.ServeMux
-	registered map[string]bool
-	guard      AdminGuardFunc
-	clock      ClockFunc
+	mux         *http.ServeMux
+	registered  map[string]bool
+	guard       AdminGuardFunc
+	clock       ClockFunc
+	idempotency *IdempotencyStore
 }
 
 func NewAdminRouter(clock ClockFunc, guard AdminGuardFunc) *AdminRouter {
 	return &AdminRouter{
-		mux:        http.NewServeMux(),
-		registered: make(map[string]bool),
-		guard:      guard,
-		clock:      clock,
+		mux:         http.NewServeMux(),
+		registered:  make(map[string]bool),
+		guard:       guard,
+		clock:       clock,
+		idempotency: NewIdempotencyStore(clock, defaultIdempotencyTTL),
 	}
 }
 
@@ -163,5 +165,5 @@ func (ar *AdminRouter) Handler() http.Handler {
 	ar.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "admin route not found")
 	})
-	return Middleware(ar.clock)(RecoveryMiddleware(ar.mux))
+	return Middleware(ar.clock)(RecoveryMiddleware(ar.idempotency.Middleware(ar.mux)))
 }

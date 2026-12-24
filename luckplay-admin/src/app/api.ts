@@ -18,29 +18,97 @@ export class ApiError extends Error {
   }
 }
 
+const inFlightMutations = new Map<string, number>();
+const recentCompletedMutations = new Map<string, number>();
+const MUTATION_DEBOUNCE_MS = 450;
+
+function isMutatingMethod(method?: string): boolean {
+  const m = (method ?? 'GET').toUpperCase();
+  return m === 'POST' || m === 'PUT' || m === 'PATCH' || m === 'DELETE';
+}
+
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `adm-${crypto.randomUUID()}`;
+  }
+  return `adm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function normalizeHeaders(input?: HeadersInit): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!input) return out;
+  if (input instanceof Headers) {
+    input.forEach((v, k) => {
+      out[k] = v;
+    });
+  } else if (Array.isArray(input)) {
+    for (const [k, v] of input) {
+      out[k] = v;
+    }
+  } else {
+    Object.assign(out, input);
+  }
+  return out;
+}
+
 export async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: 'include',
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-  });
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const isMutation =
+    isMutatingMethod(method) &&
+    !path.startsWith('/api/v1/admin/auth/login') &&
+    !path.startsWith('/api/v1/admin/auth/logout');
 
-  const serverHeader = res.headers.get('X-Server-Time-Ms');
-  if (serverHeader) {
-    syncServerTime(Number(serverHeader));
+  const bodySig = typeof init?.body === 'string' ? init.body : '';
+  const flightKey = `${method}|${path}`;
+  const dedupeSig = `${flightKey}|${bodySig}`;
+
+  if (isMutation) {
+    if (inFlightMutations.has(flightKey)) {
+      throw new ApiError(409, 'DUPLICATE_SUBMIT_BLOCKED', '请求正在处理中，请勿重复点击提交');
+    }
+    const lastDone = recentCompletedMutations.get(dedupeSig);
+    if (lastDone && Date.now() - lastDone < MUTATION_DEBOUNCE_MS) {
+      throw new ApiError(409, 'DUPLICATE_SUBMIT_DEBOUNCED', '操作过于频繁，已自动拦截重复提交');
+    }
+    inFlightMutations.set(flightKey, Date.now());
   }
 
-  const env = (await res.json()) as ApiEnvelope<T>;
-  if (env?.server_time_ms) {
-    syncServerTime(env.server_time_ms);
+  const hdrs = normalizeHeaders(init?.headers);
+  if (!hdrs['Content-Type'] && !hdrs['content-type']) {
+    hdrs['Content-Type'] = 'application/json';
   }
-  if (!res.ok || env.code !== 'OK') {
-    throw new ApiError(res.status, env?.code ?? 'HTTP_ERROR', env?.message ?? res.statusText);
+  if (isMutation && !hdrs['Idempotency-Key'] && !hdrs['idempotency-key']) {
+    hdrs['Idempotency-Key'] = generateIdempotencyKey();
   }
-  return env.data;
+
+  try {
+    const res = await fetch(path, {
+      credentials: 'include',
+      ...init,
+      headers: hdrs,
+    });
+
+    const serverHeader = res.headers.get('X-Server-Time-Ms');
+    if (serverHeader) {
+      syncServerTime(Number(serverHeader));
+    }
+
+    const env = (await res.json()) as ApiEnvelope<T>;
+    if (env?.server_time_ms) {
+      syncServerTime(env.server_time_ms);
+    }
+    if (!res.ok || env.code !== 'OK') {
+      throw new ApiError(res.status, env?.code ?? 'HTTP_ERROR', env?.message ?? res.statusText);
+    }
+    if (isMutation) {
+      recentCompletedMutations.set(dedupeSig, Date.now());
+    }
+    return env.data;
+  } finally {
+    if (isMutation) {
+      inFlightMutations.delete(flightKey);
+    }
+  }
 }
 
 export interface Operator {
@@ -144,6 +212,57 @@ export interface TreasurySeedResponse {
   site_reserve_micro_usd: number;
   rail: 'FIAT' | 'CRYPTO_USDT';
   rail_reserve_micro_usd: number;
+}
+
+export interface TreasuryRailSummary {
+  rail: 'FIAT' | 'CRYPTO_USDT' | string;
+  unencumbered_reserve_micro_usd: number;
+  committed_liability_micro_usd: number;
+  cover_bps: number;
+  infinite: boolean;
+  healthy: boolean;
+}
+
+export interface TreasurySiteBreakdown {
+  site_code: string;
+  total_reserve_micro_usd: number;
+  fiat_reserve_micro_usd: number;
+  crypto_usdt_reserve_micro_usd: number;
+  total_cash_liability_micro_usd: number;
+  reconcile_only: boolean;
+  cover_bps: number;
+  infinite: boolean;
+  healthy: boolean;
+}
+
+export interface TreasurySummaryResponse {
+  site_code: string;
+  currency: string;
+  display_symbol: string;
+  display_decimals: number;
+  buy_rate_micro: number;
+  sell_rate_micro: number;
+  unencumbered_reserve_micro_usd: number;
+  total_cash_liability_micro_usd: number;
+  eligible_kept_ceiling_micro_usd: number;
+  locked_promo_ceiling_micro_usd: number;
+  order_pre_reserved_micro_usd: number;
+  inflight_payouts_micro_usd: number;
+  hold_payables_micro_usd: number;
+  unprocured_futures_exposure_micro_usd: number;
+  reconcile_only: boolean;
+  site_cover_bps: number;
+  infinite: boolean;
+  healthy: boolean;
+  rails: TreasuryRailSummary[];
+  platform_totals: {
+    total_reserve_micro_usd: number;
+    fiat_reserve_micro_usd: number;
+    crypto_usdt_reserve_micro_usd: number;
+    total_cash_liability_micro_usd: number;
+    site_count: number;
+    by_site: TreasurySiteBreakdown[];
+  };
 }
 
 export async function adminUploadMedia(

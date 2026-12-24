@@ -1509,7 +1509,7 @@ a {
 
 .lp-lobby-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 310px;
+  grid-template-columns: minmax(0, 1fr) 300px;
   gap: 20px;
   align-items: start;
 }
@@ -1518,7 +1518,21 @@ a {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
+}
+
+.lp-lobby-rail {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lp-lobby-lower {
+  margin-top: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 
 /* Hero Carousel */
@@ -1528,7 +1542,6 @@ a {
   overflow: hidden;
   border: 1px solid var(--glass-border);
   background: var(--bg-tile);
-  margin-bottom: 20px;
   box-shadow: var(--glass-shadow);
 }
 
@@ -1628,7 +1641,164 @@ a {
   font-size: 1.2rem;
 }
 
-/* Top Hits 24h */
+/* Top 24H Hits Right-Rail Trophy Showcase (aligned beside Hero Carousel, above Live Pulls) */
+.lp-top-hits-rail {
+  border-radius: 18px;
+  padding: 14px;
+  background: var(--glass-surface);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lp-trophy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lp-trophy-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lp-trophy-title-row h3 {
+  margin: 0;
+  font-size: 0.96rem;
+}
+
+.lp-trophy-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22);
+}
+
+.lp-trophy-ranks {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.lp-trophy-rank-btn {
+  height: 24px;
+  min-width: 28px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-tile);
+  color: var(--ink-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms, color 140ms, border-color 140ms;
+}
+
+.lp-trophy-rank-btn:hover {
+  color: var(--ink-primary);
+}
+
+.lp-trophy-rank-btn.is-active {
+  background: var(--accent-cobalt);
+  border-color: var(--accent-cobalt);
+  color: #ffffff;
+}
+
+.lp-trophy-card {
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--bg-tile);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.lp-trophy-art {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 138px;
+}
+
+.lp-trophy-art .lp-slab-root {
+  width: 108px;
+}
+
+.lp-trophy-flags {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lp-trophy-uid {
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+}
+
+.lp-trophy-name {
+  width: 100%;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lp-trophy-fmv {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--accent-link);
+}
+
+.lp-trophy-fmv small {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-right: 3px;
+}
+
+.lp-trophy-open-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  color: var(--accent-link);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 140ms, border-color 140ms;
+}
+
+.lp-trophy-open-btn span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-trophy-open-btn:hover {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(59, 130, 246, 0.48);
+}
+
+/* Legacy Top Hits Grid kept for narrow/modal fallback */
 .lp-top-hits-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));

@@ -126,11 +126,11 @@ export function PacksLobbyPage() {
 
   return (
     <div className="lp-lobby-page">
-      {/* S3.4 Hero Carousel (auto-hides gracefully when 0 banners configured) */}
-      <HomeCarousel banners={banners} />
-
       <div className="lp-lobby-layout">
         <div className="lp-lobby-main">
+          {/* S3.4 Hero Carousel inside left column so right rail Top 24H Hits aligns right beside it */}
+          <HomeCarousel banners={banners} />
+
           <div className="lp-lobby-hero">
             <div>
               <span className="lp-kicker">{t(locale, 'lobby.kicker')}</span>
@@ -240,19 +240,20 @@ export function PacksLobbyPage() {
               })}
             </div>
           )}
-
-          {/* S3.4 24h Top Hits (strictly tier_code <> 'BASE') */}
-          <TopHits24h hits={topHits} onInspect={setInspectFeedItem} />
-
-          {/* S3.4 3-Column How It Works Guide */}
-          <HowItWorks />
-
-          {/* S7.2 Dynamic Home FAQ (auto-hides gracefully when 0 home FAQs published) */}
-          <FaqListBlock placement="home" />
         </div>
 
-        {/* S3.4 Right Live Pulls Rail */}
-        <LivePullRail pulls={livePulls} onInspect={setInspectFeedItem} />
+        {/* Right Rail: Top 24H Hits right beside Hero Carousel, directly above Live Pulls */}
+        <div className="lp-lobby-rail">
+          <TopHits24h hits={topHits} onInspect={setInspectFeedItem} />
+          <LivePullRail pulls={livePulls} onInspect={setInspectFeedItem} />
+        </div>
+      </div>
+
+      {/* S3.4 3-Column How It Works Guide */}
+      <div className="lp-lobby-lower">
+        <HowItWorks />
+        {/* S7.2 Dynamic Home FAQ (auto-hides gracefully when 0 home FAQs published) */}
+        <FaqListBlock placement="home" />
       </div>
 
       {/* Readonly 3D Preview Modal for Top Hits / Live Pulls */}

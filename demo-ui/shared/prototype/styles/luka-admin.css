@@ -800,3 +800,83 @@ html.luka-modal-open {overflow:hidden;}
   .luka-notif-row-actions { width: 100%; }
   .luka-notif-row-actions .luka-btn { flex: 1 1 auto; }
 }
+
+/* HelpTip (?) Hover/Focus Popover & Platform Reserve Hero (synced with luckplay-admin) */
+.luka-help-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 5px;
+}
+.luka-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.luka-help-tip:hover .luka-help-btn,
+.luka-help-tip:focus-within .luka-help-btn {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+  color: #FFFFFF;
+}
+.luka-help-popover {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  width: 260px;
+  max-width: min(300px, 78vw);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #171717;
+  color: #F8FAFC;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.48;
+  white-space: normal;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.28);
+}
+.luka-help-tip:hover .luka-help-popover,
+.luka-help-tip:focus-within .luka-help-popover {
+  display: block;
+}
+
+.luka-reserve-hero {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.luka-reserve-tile {
+  padding: 13px 15px;
+  border-radius: 11px;
+  border: 1px solid #E5E5E5;
+  background: #FFFFFF;
+}
+.luka-reserve-tile.is-primary {
+  background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+  border-color: #0F172A;
+  color: #FFFFFF;
+}
+.luka-reserve-tile.is-fiat { background: #F0FDF4; border-color: #BBF7D0; }
+.luka-reserve-tile.is-usdt { background: #EFF6FF; border-color: #BFDBFE; }
+.luka-reserve-amount {
+  font-size: 1.32rem;
+  font-weight: 800;
+  line-height: 1.2;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}

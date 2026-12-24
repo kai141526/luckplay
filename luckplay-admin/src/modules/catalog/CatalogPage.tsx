@@ -10,6 +10,14 @@ import {
   type SKUType,
 } from '../../app/api';
 import { GRADING_AGENCIES, SlabCardView, getAllowedLabels } from '../../shared/renderKit';
+import { HelpTip } from '../../shared/HelpTip';
+import {
+  formatMicroToInput,
+  formatMinorMoney,
+  formatMinorToInput,
+  parseMajorToMinor,
+  parseUSDToMicro,
+} from '../../shared/moneyUnits';
 
 type CatalogTab = 'skus' | 'editor' | 'ips';
 
@@ -63,10 +71,11 @@ export function CatalogPage({ operator, perms, sites, activeSite }: CatalogPageP
   const [filterAgency, setFilterAgency] = useState('');
   const [filterKeyword, setFilterKeyword] = useState('');
 
-  // Quick price approval modal/card state
+  // Quick price approval modal/card state (human-readable major/USD inputs)
   const [pricingTarget, setPricingTarget] = useState<CatalogSKU | null>(null);
-  const [priceMinor, setPriceMinor] = useState('');
-  const [priceMicroUSD, setPriceMicroUSD] = useState('');
+  const [priceMajorInput, setPriceMajorInput] = useState('');
+  const [priceUsdInput, setPriceUsdInput] = useState('');
+  const [pricingSubmitting, setPricingSubmitting] = useState(false);
   const [validUntilLocal, setValidUntilLocal] = useState('2027-12-31 23:59:59');
 
   // IP form state
@@ -390,24 +399,45 @@ export function CatalogPage({ operator, perms, sites, activeSite }: CatalogPageP
 
   async function handleApprovePrice(e: FormEvent) {
     e.preventDefault();
-    if (!canApprovePrice || !pricingTarget || !activeSite) return;
+    if (!canApprovePrice || !pricingTarget || !activeSite || pricingSubmitting) return;
     setToast(null);
+    const dec = currentSite?.display_decimals ?? 2;
+    const cur = currentSite?.currency ?? 'THB';
+    const localParsed = parseMajorToMinor(priceMajorInput, dec, { allowZero: false, label: `核准本币价 (${cur})` });
+    if (!localParsed.ok) {
+      setToast({ kind: 'err', text: localParsed.error });
+      return;
+    }
+    const usdParsed = parseUSDToMicro(priceUsdInput, { allowZero: false, label: '基准美元价 (USD)' });
+    if (!usdParsed.ok) {
+      setToast({ kind: 'err', text: usdParsed.error });
+      return;
+    }
+    if (
+      !window.confirm(
+        `二次确认：确定保存 SKU ${pricingTarget.sku_code} 在 ${activeSite} 站的核价（${currentSite?.display_symbol ?? ''}${priceMajorInput} ${cur} / $${priceUsdInput} USD）吗？`,
+      )
+    ) {
+      return;
+    }
+    setPricingSubmitting(true);
     try {
-      const res = await adminFetch(`/api/v1/admin/skus/${pricingTarget.id}/prices`, {
+      await adminFetch(`/api/v1/admin/skus/${pricingTarget.id}/prices`, {
         method: 'POST',
         body: JSON.stringify({
           site_code: activeSite,
-          approved_fmv_minor: Number(priceMinor),
-          approved_fmv_micro_usd: Number(priceMicroUSD),
+          approved_fmv_minor: localParsed.value,
+          approved_fmv_micro_usd: usdParsed.value,
           valid_until_local: validUntilLocal.trim(),
         }),
       });
       setToast({ kind: 'ok', text: `SKU ${pricingTarget.sku_code} 站点核价已生效（${activeSite} · 核价不等于上架）` });
       setPricingTarget(null);
-      void res;
       await loadSKUs();
     } catch (err) {
       setToast({ kind: 'err', text: `核价失败：${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setPricingSubmitting(false);
     }
   }
 
@@ -517,22 +547,28 @@ export function CatalogPage({ operator, perms, sites, activeSite }: CatalogPageP
               </div>
               <form onSubmit={handleApprovePrice} className="luka-form-grid luka-form-grid-4">
                 <label>
-                  <span>核准本币价 (minor 整数)</span>
+                  <span className="luka-label-row">
+                    核准本币价 ({currentSite?.display_symbol ?? '฿'}{currentSite?.currency ?? 'THB'})
+                    <HelpTip text="直接填正常本币金额（如 3500.00），保存时自动换算底层最小单位整数。" />
+                  </span>
                   <input
                     className="luka-input luka-mono"
-                    value={priceMinor}
-                    onChange={(e) => setPriceMinor(e.target.value)}
-                    placeholder="如 350000 (= 3,500.00)"
+                    value={priceMajorInput}
+                    onChange={(e) => setPriceMajorInput(e.target.value)}
+                    placeholder="如 3500.00"
                     required
                   />
                 </label>
                 <label>
-                  <span>基准美元价 (micro_usd)</span>
+                  <span className="luka-label-row">
+                    基准美元价 (USD)
+                    <HelpTip text="直接填正常美元金额（如 100.00），用于跨国比价与偿付负债核算。" />
+                  </span>
                   <input
                     className="luka-input luka-mono"
-                    value={priceMicroUSD}
-                    onChange={(e) => setPriceMicroUSD(e.target.value)}
-                    placeholder="如 100000000 (= $100)"
+                    value={priceUsdInput}
+                    onChange={(e) => setPriceUsdInput(e.target.value)}
+                    placeholder="如 100.00"
                     required
                   />
                 </label>
@@ -546,8 +582,8 @@ export function CatalogPage({ operator, perms, sites, activeSite }: CatalogPageP
                   />
                 </label>
                 <div>
-                  <button type="submit" className="luka-btn primary" style={{ width: '100%' }}>
-                    保存站点核价
+                  <button type="submit" className="luka-btn primary" style={{ width: '100%' }} disabled={pricingSubmitting}>
+                    {pricingSubmitting ? '保存中...' : '保存站点核价'}
                   </button>
                 </div>
               </form>
@@ -635,7 +671,13 @@ export function CatalogPage({ operator, perms, sites, activeSite }: CatalogPageP
                           </span>
                           {s.site_price && (
                             <div className="luka-field-hint luka-mono">
-                              {s.site_price.approved_fmv_minor} {s.site_price.currency} · v{s.site_price.valuation_version}
+                              {formatMinorMoney(
+                                s.site_price.approved_fmv_minor,
+                                currentSite?.display_decimals ?? 2,
+                                currentSite?.display_symbol ?? '',
+                                s.site_price.currency,
+                              )}{' '}
+                              · v{s.site_price.valuation_version}
                             </div>
                           )}
                         </td>
@@ -652,8 +694,15 @@ export function CatalogPage({ operator, perms, sites, activeSite }: CatalogPageP
                                 className="luka-btn sm primary"
                                 onClick={() => {
                                   setPricingTarget(s);
-                                  setPriceMinor(String(s.site_price?.approved_fmv_minor ?? '350000'));
-                                  setPriceMicroUSD(String(s.site_price?.approved_fmv_micro_usd ?? '100000000'));
+                                  setPriceMajorInput(
+                                    formatMinorToInput(
+                                      s.site_price?.approved_fmv_minor ?? 350000,
+                                      currentSite?.display_decimals ?? 2,
+                                    ),
+                                  );
+                                  setPriceUsdInput(
+                                    formatMicroToInput(s.site_price?.approved_fmv_micro_usd ?? 100_000_000, 2),
+                                  );
                                 }}
                               >
                                 核价

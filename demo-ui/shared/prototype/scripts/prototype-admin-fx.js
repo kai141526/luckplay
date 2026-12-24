@@ -18,8 +18,13 @@ window.PV_ADMIN_FX = (function () {
     return `每笔最低 THB ${v.minFiat.toFixed(2)} / ${v.minUsdt.toFixed(2)} USDT · 本地费 THB ${v.fiat.toFixed(2)} · TRC20 / BEP20 ${v.trc.toFixed(2)} / ${v.bep.toFixed(2)} USDT`;
   }
 
+  function helpTip(text) {
+    return `<span class="luka-help-tip"><button type="button" class="luka-help-btn" aria-label="参数说明">?</button><span role="tooltip" class="luka-help-popover">${D.esc(text)}</span></span>`;
+  }
+
   function renderFxPage(byScope, state) {
     const FX = D.FX_CONFIG, thaiSite = D.SITES.th;
+    const isEditing = !!state.fxEditing;
     if(!state._fxHasDraft)resetDraft(state);
     const conflict=outdated(state);
     const spreadPct = FX.buyRate > 0 ? (((FX.sellRate - FX.buyRate) / FX.buyRate) * 100).toFixed(2) : '0.00';
@@ -75,7 +80,9 @@ window.PV_ADMIN_FX = (function () {
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
             <span class="l-badge ${FX.usdtPausedByDev ? 'red' : 'green'}">演示 ${D.esc(FX.version)} · ${FX.usdtPausedByDev ? '偏离 ' + FX.extDeviationPct.toFixed(4) + '% · USDT 已熔断' : '偏离 ' + FX.extDeviationPct.toFixed(4) + '% · 正常'}</span>
             <span class="l-badge gray">24 小时累计调幅 ${LP_TH_PAY.rolling().toFixed(2)}% / 5.00%</span>
-            ${hasFxDraft ? '<span class="l-badge amber">未发布草稿</span>' : ''}
+            ${isEditing
+              ? '<span class="l-badge amber">编辑中（保存前二次确认）</span>'
+              : '<span class="l-badge gray">只读保护态</span><button type="button" class="luka-btn primary sm" id="fx-enter-edit">编辑汇率</button>'}
           </div>
         </div>
         ${state.fxReceipt?`<div id="fx-receipt" role="status">上次提交回执 · ${D.esc(state.fxReceipt)}</div>`:''}
@@ -84,34 +91,37 @@ window.PV_ADMIN_FX = (function () {
       </div>
 
       <div class="luka-form-grid luka-form-grid-5" style="margin-bottom:6px;align-items:start">
-        <label>买入价（充 USDT 换 THB）
-          <input type="number" step="0.01" class="luka-input num" id="fx-buy-in" value="${D.esc(buyVal)}">
+        <label><span>买入价（充 USDT 换 THB）${helpTip('直接填正常汇率数字（如 35.00），后端自动换算底层 1,000,000 倍整数。')}</span>
+          <input type="number" step="0.01" class="luka-input num" id="fx-buy-in" value="${D.esc(buyVal)}" ${isEditing ? '' : 'disabled'}>
         </label>
-        <label>卖出价（折现换 USDT）
-          <input type="number" step="0.01" class="luka-input num ${state.fxErr ? 'is-err' : ''}" id="fx-sell-in" value="${D.esc(sellVal)}">
+        <label><span>卖出价（折现换 USDT）${helpTip('本币折现换算 USDT 汇率，硬约束卖出价不得低于买入价。')}</span>
+          <input type="number" step="0.01" class="luka-input num ${state.fxErr ? 'is-err' : ''}" id="fx-sell-in" value="${D.esc(sellVal)}" ${isEditing ? '' : 'disabled'}>
           <div class="luka-field-err" role="alert" style="min-height:18px">${state.fxErr ? D.esc(state.fxErr) : ''}</div>
         </label>
-        <label>TRC20 链上费 (USDT)
-          <input type="number" step="0.01" min="0" class="luka-input num ${trcErr ? 'is-err' : ''}" id="fx-trc-in" value="${D.esc(trcVal)}">
+        <label><span>TRC20 链上费 (USDT)${helpTip('每笔 USDT TRC20 出金固定链上代付费，直接填正常 USDT 金额。')}</span>
+          <input type="number" step="0.01" min="0" class="luka-input num ${trcErr ? 'is-err' : ''}" id="fx-trc-in" value="${D.esc(trcVal)}" ${isEditing ? '' : 'disabled'}>
           <div class="luka-field-err" role="alert" style="min-height:18px">${trcErr ? D.esc(trcErr) : ''}</div>
         </label>
-        <label>BEP20 链上费 (USDT)
-          <input type="number" step="0.01" min="0" class="luka-input num ${bepErr ? 'is-err' : ''}" id="fx-bep-in" value="${D.esc(bepVal)}">
+        <label><span>BEP20 链上费 (USDT)${helpTip('每笔 USDT BEP20 出金固定链上代付费，直接填正常 USDT 金额。')}</span>
+          <input type="number" step="0.01" min="0" class="luka-input num ${bepErr ? 'is-err' : ''}" id="fx-bep-in" value="${D.esc(bepVal)}" ${isEditing ? '' : 'disabled'}>
           <div class="luka-field-err" role="alert" style="min-height:18px">${bepErr ? D.esc(bepErr) : ''}</div>
         </label>
-        <label>法币折现定额费 (THB)
-          <input type="number" step="0.01" min="0" class="luka-input num ${fiatErr ? 'is-err' : ''}" id="fx-fiat-in" value="${D.esc(fiatVal)}">
+        <label><span>法币折现定额费 (THB)${helpTip('每笔泰铢银行/PromptPay 折现扣除的定额手续费，直接填正常泰铢金额。')}</span>
+          <input type="number" step="0.01" min="0" class="luka-input num ${fiatErr ? 'is-err' : ''}" id="fx-fiat-in" value="${D.esc(fiatVal)}" ${isEditing ? '' : 'disabled'}>
           <div class="luka-field-err" role="alert" style="min-height:18px">${fiatErr ? D.esc(fiatErr) : ''}</div>
         </label>
       </div>
       <div class="luka-form-grid" style="margin-bottom:8px;align-items:start">
         ${[['fiat','银行卡或电子钱包 · 每笔最低毛额（THB）',minFiat],['usdt','USDT · 每笔最低毛额（USDT）',minUsdt]].map(([key,label,value])=>`
-          <label>${label}<input type="text" inputmode="decimal" class="luka-input num ${isBadFee(value)?'is-err':''}" id="fx-min-${key}-in" value="${D.esc(value)}">
+          <label><span>${label}${helpTip('按扣费前折现毛额判断，直接填正常金额。')}</span><input type="text" inputmode="decimal" class="luka-input num ${isBadFee(value)?'is-err':''}" id="fx-min-${key}-in" value="${D.esc(value)}" ${isEditing ? '' : 'disabled'}>
           <span class="luka-field-err" role="alert">${isBadFee(value)?'0–1,000,000，最多两位小数':''}</span></label>`).join('')}
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
         <span style="font-size:0.78rem;color:#525252">最低毛额按扣费前金额判断，设为 0 仍须实收大于零。卖出价不得低于买入价。单次或 24 小时累计调幅超过 5% 需要双签。</span>
-        <button type="button" class="luka-btn primary" id="fx-save-btn" ${(conflict || fxInvalid || !hasFxDraft) ? 'disabled' : ''}>保存并发布新汇率版本</button>
+        ${isEditing ? `<div style="display:flex;gap:8px">
+          <button type="button" class="luka-btn" id="fx-cancel-edit">取消编辑</button>
+          <button type="button" class="luka-btn primary" id="fx-save-btn" ${(conflict || fxInvalid || !hasFxDraft) ? 'disabled' : ''}>保存并发布新汇率版本</button>
+        </div>` : ''}
       </div>
 
       <div class="luka-table-wrap"><table class="luka-table">
@@ -244,6 +254,10 @@ window.PV_ADMIN_FX = (function () {
       if(channelVersion===LP_TH_PAY.terms.revision)return true;
       state.opsToastType='err';state.opsToast='通道已变更，请核对后重试。';rerender();return false;
     };
+    const enterEditBtn = document.getElementById('fx-enter-edit');
+    if (enterEditBtn) enterEditBtn.onclick = function () { state.fxEditing = true; state.opsToast = ''; rerender(); };
+    const cancelEditBtn = document.getElementById('fx-cancel-edit');
+    if (cancelEditBtn) cancelEditBtn.onclick = function () { state.fxEditing = false; resetDraft(state); rerender(); };
     const reload=document.getElementById('fx-reload');
     if(reload)reload.onclick=()=>{resetDraft(state);rerender();};
     const syncAllDrafts = function () {
@@ -311,6 +325,8 @@ window.PV_ADMIN_FX = (function () {
         openFxCosignModal(vals, curDeltaRaw, cum24hRaw, state, rerender);
         return;
       }
+      if (!window.confirm(`二次确认：发布新汇率版本（买入 ${vals.buy.toFixed(2)} / 卖出 ${vals.sell.toFixed(2)}）？`)) return;
+      state.fxEditing = false;
       applyFxChange(vals, curDeltaRaw, '管理员-A', state, rerender);
     });
 

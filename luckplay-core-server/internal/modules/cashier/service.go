@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"luckplay-core-server/internal/kernel/ledger"
+	"luckplay-core-server/internal/kernel/solvency"
 	"luckplay-core-server/internal/modules/marketing/mktport"
 	"luckplay-core-server/internal/platform/idgen"
 )
@@ -430,6 +431,145 @@ func (s *Service) SeedTreasuryReserve(ctx context.Context, siteCode string, rail
 		return TreasurySeedResult{}, ErrSiteUnavailable
 	}
 	return s.repo.SeedTreasuryReserveTx(ctx, code, rail, addMicroUSD, strings.TrimSpace(actor), s.clock().UTC())
+}
+
+// GetTreasurySummary returns real-time site & platform-wide reserve breakdown across FIAT and CRYPTO_USDT rails.
+func (s *Service) GetTreasurySummary(ctx context.Context, siteCode string, canAccessSite func(string) bool) (TreasurySummaryResponse, error) {
+	code := strings.ToUpper(strings.TrimSpace(siteCode))
+	siteMeta, err := s.cfg.GetActiveSite(ctx, code)
+	if err != nil {
+		// Allow viewing treasury even if site is disabled; fill sensible defaults
+		siteMeta = SiteContext{
+			SiteCode:        code,
+			Currency:        "USD",
+			DisplaySymbol:   "$",
+			DisplayDecimals: 2,
+		}
+	}
+	fx, fxOK, _ := s.cfg.GetActiveFXRate(ctx, code, s.clock().UTC())
+
+	allSites, allRails, err := s.repo.ListTreasurySnapshots(ctx)
+	if err != nil {
+		return TreasurySummaryResponse{}, err
+	}
+
+	siteMap := make(map[string]solvency.SiteState, len(allSites))
+	for _, st := range allSites {
+		sc := strings.ToUpper(strings.TrimSpace(st.SiteCode))
+		siteMap[sc] = st
+	}
+	railMap := make(map[string]map[string]solvency.RailCoverBucket)
+	for _, rb := range allRails {
+		sc := strings.ToUpper(strings.TrimSpace(rb.SiteCode))
+		if railMap[sc] == nil {
+			railMap[sc] = make(map[string]solvency.RailCoverBucket)
+		}
+		railMap[sc][strings.ToUpper(string(rb.Rail))] = rb
+	}
+
+	curSite := siteMap[code]
+	curLiab, _ := curSite.TotalCashLiabilityMicroUSD()
+	siteBps, siteInf, siteHealthy := ComputeTreasuryCoverBps(curSite.UnencumberedReserveMicroUSD, curLiab)
+
+	buildRailView := func(sc string, rName string) TreasuryRailSummary {
+		rb := railMap[sc][rName]
+		bps, inf, ok := ComputeTreasuryCoverBps(rb.UnencumberedReserveMicroUSD, rb.CommittedLiabilityMicroUSD)
+		return TreasuryRailSummary{
+			Rail:                        rName,
+			UnencumberedReserveMicroUSD: rb.UnencumberedReserveMicroUSD,
+			CommittedLiabilityMicroUSD:  rb.CommittedLiabilityMicroUSD,
+			CoverBps:                    bps,
+			Infinite:                    inf,
+			Healthy:                     ok,
+		}
+	}
+
+	curRails := []TreasuryRailSummary{
+		buildRailView(code, string(ledger.RailFiat)),
+		buildRailView(code, string(ledger.RailCryptoUSDT)),
+	}
+
+	// Aggregate platform totals across all sites this operator is authorized to view
+	seenSites := make(map[string]bool)
+	siteCodes := make([]string, 0, len(siteMap)+1)
+	for sc := range siteMap {
+		if !seenSites[sc] && (canAccessSite == nil || canAccessSite(sc)) {
+			seenSites[sc] = true
+			siteCodes = append(siteCodes, sc)
+		}
+	}
+	for sc := range railMap {
+		if !seenSites[sc] && (canAccessSite == nil || canAccessSite(sc)) {
+			seenSites[sc] = true
+			siteCodes = append(siteCodes, sc)
+		}
+	}
+	if !seenSites[code] && (canAccessSite == nil || canAccessSite(code)) {
+		seenSites[code] = true
+		siteCodes = append(siteCodes, code)
+	}
+	// Deterministic sort
+	for i := 0; i < len(siteCodes); i++ {
+		for j := i + 1; j < len(siteCodes); j++ {
+			if siteCodes[j] < siteCodes[i] {
+				siteCodes[i], siteCodes[j] = siteCodes[j], siteCodes[i]
+			}
+		}
+	}
+
+	platform := TreasuryPlatformTotals{
+		BySite: make([]TreasurySiteBreakdown, 0, len(siteCodes)),
+	}
+	for _, sc := range siteCodes {
+		st := siteMap[sc]
+		liab, _ := st.TotalCashLiabilityMicroUSD()
+		fiatRes := railMap[sc][string(ledger.RailFiat)].UnencumberedReserveMicroUSD
+		usdtRes := railMap[sc][string(ledger.RailCryptoUSDT)].UnencumberedReserveMicroUSD
+		bps, inf, ok := ComputeTreasuryCoverBps(st.UnencumberedReserveMicroUSD, liab)
+
+		platform.TotalReserveMicroUSD += st.UnencumberedReserveMicroUSD
+		platform.FiatReserveMicroUSD += fiatRes
+		platform.CryptoUSDTReserveMicroUSD += usdtRes
+		platform.TotalCashLiabilityMicroUSD += liab
+		platform.BySite = append(platform.BySite, TreasurySiteBreakdown{
+			SiteCode:                   sc,
+			TotalReserveMicroUSD:       st.UnencumberedReserveMicroUSD,
+			FiatReserveMicroUSD:        fiatRes,
+			CryptoUSDTReserveMicroUSD:  usdtRes,
+			TotalCashLiabilityMicroUSD: liab,
+			ReconcileOnly:              st.ReconcileOnly,
+			CoverBps:                   bps,
+			Infinite:                   inf,
+			Healthy:                    ok,
+		})
+	}
+	platform.SiteCount = len(platform.BySite)
+
+	resp := TreasurySummaryResponse{
+		SiteCode:                          code,
+		Currency:                          siteMeta.Currency,
+		DisplaySymbol:                     siteMeta.DisplaySymbol,
+		DisplayDecimals:                   siteMeta.DisplayDecimals,
+		UnencumberedReserveMicroUSD:       curSite.UnencumberedReserveMicroUSD,
+		TotalCashLiabilityMicroUSD:        curLiab,
+		EligibleKeptCeilingMicroUSD:       curSite.EligibleKeptCeilingMicroUSD,
+		LockedPromoCeilingMicroUSD:        curSite.LockedPromoCeilingMicroUSD,
+		OrderPreReservedMicroUSD:          curSite.OrderPreReservedMicroUSD,
+		InflightPayoutsMicroUSD:           curSite.InflightPayoutsMicroUSD,
+		HoldPayablesMicroUSD:              curSite.HoldPayablesMicroUSD,
+		UnprocuredFuturesExposureMicroUSD: curSite.UnprocuredFuturesExposureMicroUSD,
+		ReconcileOnly:                     curSite.ReconcileOnly,
+		SiteCoverBps:                      siteBps,
+		Infinite:                          siteInf,
+		Healthy:                           siteHealthy,
+		Rails:                             curRails,
+		PlatformTotals:                    platform,
+	}
+	if fxOK {
+		resp.BuyRateMicro = fx.BuyRateMicro
+		resp.SellRateMicro = fx.SellRateMicro
+	}
+	return resp, nil
 }
 
 // Helper for verifying errors outside package
