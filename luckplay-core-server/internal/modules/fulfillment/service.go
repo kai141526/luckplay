@@ -691,6 +691,19 @@ func (s *Service) ReportTaskShortage(ctx context.Context, siteCode string, taskI
 		return CompensationPayableView{}, err
 	}
 
+	// Emit S8.5 light outbox event for player urgent inbox notification (zero PII, async consumer never blocks TX)
+	if err := s.insertOutboxTx(ctx, tx, siteCode, "COMPENSATION_PAYABLE", payableNo, "SHORTAGE_CHOICE_REQUIRED", "outbox:shortage_choice:"+payableID.String(), map[string]any{
+		"site_code":    siteCode,
+		"user_id":      userID.String(),
+		"parcel_id":    parcelID.String(),
+		"payable_id":   payableID.String(),
+		"payable_no":   payableNo,
+		"amount_minor": compMinor,
+		"currency":     vIt.Currency,
+	}, actor, now); err != nil {
+		return CompensationPayableView{}, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return CompensationPayableView{}, err
 	}

@@ -2228,3 +2228,307 @@ a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+
+/* ============================================================================
+ * S8.5: C-End Player Notification Bell, Drawer & Announcement Popups
+ * ============================================================================ */
+.lp-notif-bell-btn {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--glass-surface);
+  color: var(--ink-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.lp-notif-bell-btn.has-urgent {
+  border-color: rgba(239, 68, 68, 0.65);
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
+}
+
+.lp-notif-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-cobalt);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+
+.lp-notif-badge.is-urgent {
+  background: #ef4444;
+}
+
+.lp-notif-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(4, 9, 17, 0.56);
+  backdrop-filter: blur(8px);
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px;
+}
+
+.lp-notif-drawer {
+  width: min(440px, 100%);
+  height: 100%;
+  border-radius: 18px;
+  border: 1px solid var(--glass-border);
+  background: var(--bg-panel);
+  box-shadow: var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.lp-notif-head {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lp-notif-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(47, 91, 249, 0.16);
+  color: var(--accent-link);
+}
+
+.lp-notif-pill.is-urgent {
+  background: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+}
+
+.lp-notif-toolbar {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lp-notif-cats {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.lp-notif-chip {
+  flex-shrink: 0;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-tile);
+  color: var(--ink-secondary);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lp-notif-chip.active {
+  background: var(--accent-cobalt);
+  border-color: var(--accent-cobalt);
+  color: #fff;
+}
+
+.lp-notif-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+.lp-notif-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.lp-notif-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent-link);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.lp-notif-link.danger {
+  color: #ef4444;
+}
+
+.lp-notif-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lp-notif-clear-box {
+  margin: 10px 14px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: var(--err-bg);
+  color: var(--err-ink);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lp-notif-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lp-notif-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lp-notif-card {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-tile);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lp-notif-card.is-unread {
+  border-color: rgba(47, 91, 249, 0.48);
+}
+
+.lp-notif-card.is-urgent.is-unread {
+  border-color: rgba(239, 68, 68, 0.58);
+}
+
+.lp-notif-card.is-selected {
+  box-shadow: 0 0 0 2px rgba(47, 91, 249, 0.32);
+}
+
+.lp-notif-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lp-notif-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.lp-notif-tag.urgent {
+  background: var(--err-bg);
+  color: var(--err-ink);
+}
+
+.lp-notif-del-x {
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+
+.lp-notif-del-x:hover {
+  background: var(--err-bg);
+  color: var(--err-ink);
+}
+
+.lp-notif-batch-bar {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-tile);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lp-notif-empty {
+  padding: 36px 12px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.lp-popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(4, 9, 17, 0.66);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.lp-popup-card {
+  width: min(460px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
+  border-radius: 20px;
+  border: 1px solid var(--glass-border);
+  background: var(--bg-panel);
+  box-shadow: var(--glass-shadow);
+}
+
+.lp-popup-hero {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.lp-popup-hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lp-popup-body {
+  padding: 18px 20px 20px;
+}

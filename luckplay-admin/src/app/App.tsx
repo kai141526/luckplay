@@ -23,6 +23,7 @@ import { VouchersGrantsPage } from '../modules/marketing/VouchersGrantsPage';
 import { RedeemCodesPage } from '../modules/marketing/RedeemCodesPage';
 import { ReferralsPage } from '../modules/marketing/ReferralsPage';
 import { FaqsPage } from '../modules/cms/FaqsPage';
+import { CmsPopupsPage } from '../modules/cms/CmsPopupsPage';
 import { ExternalOraclePage } from '../modules/ops/ExternalOraclePage';
 import { JobSchedulerPage } from '../modules/ops/JobSchedulerPage';
 import { NotificationsPage } from '../modules/notifications/NotificationsPage';
@@ -161,6 +162,8 @@ export function App() {
         return <BannersPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cms-faq':
         return <FaqsPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'cms-popups':
+        return <CmsPopupsPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cashout-review':
         return <CashoutReviewPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'shipping-zones':

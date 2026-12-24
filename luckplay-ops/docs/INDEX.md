@@ -1,16 +1,16 @@
 # Luckplay 工作流总览与快速检索地图（`INDEX.md`）
 
 > **每次新开会话或修改某个小功能，先看本页 + [PROGRESS.md（当前断点日志）](PROGRESS.md)，3 秒定位进度与唯一小切片。**
-> 必读常驻文档：[Top-0 红线](00-top0-invariants.md) · [5-Zone 架构与审查规范](01-architecture-and-repos.md) · [DB 与多语言蓝图](02-schema-and-i18n-blueprint.md)
+> 必读常驻文档：[Top-0 红线](00-top0-invariants.md) · [5-Zone 架构与审查规范](01-architecture-and-repos.md) · [DB 与多语言蓝图](02-schema-and-i18n-blueprint.md) · **[生产环境变量与第三方对接配置总目录](03-prod-env-and-third-party-config.md)**
 
 ---
 
 ## 当前进度断点（一秒捡起）
 
 - **当前进行中**：`无` → **下一片待启动**：[S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)（`Risk: HIGH` · S9 第 1 批）
-- **最近已完成**：`S8.4（Admin 固定顶栏铃铛、左侧菜单滚动保持、统一告警通知中心、9 套超管三语模板与角色+多选人配置、Zone 3 WhatsApp/TG/Slack 外部通道探活降级与异步零反噬隔离，迁移 0019）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **最近已完成**：`S8.5（C 端玩家消息中心与运营公告弹窗：Web 顶栏 🔔 铃铛抽屉+单删/批量已读/批量删/一键清空+公告弹窗队列、7 类异步事件通知、Admin 单人/批量/全站广播主动发信中心与弹窗同步发信，迁移 0020）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 4/6`（总计 `36/38`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 5/7`（总计 `37/39`）
 
 ---
 
@@ -73,11 +73,12 @@
 ### Phase 3 · 真实第三方接入与生产硬化
 | 切片 | 风险 | 模块 | 新建表/迁移 | 说明 | 状态 |
 |---|---|---|---|---|---|
-| **[S8 总览](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/README.md)** | — | hub / core / admin | `0017`~`0019` | 外部行情采集与比价 + 策略 A 三档自动切版 + 内存脱敏图床 + 任务调度 + Admin 统一通知告警中心 | `✅ 已完成` |
+| **[S8 总览](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/README.md)** | — | hub / core / web / admin | `0017`~`0020` | 外部行情采集与比价 + 策略 A 三档自动切版 + 内存脱敏图床 + 任务调度 + Admin 告警中心 + C 端玩家消息中心 | `✅ 已完成` |
 | [S8.1 五源夜间采集接入](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) | `NORMAL` | hub / core / admin | `0017`: `br_oracle_*` | 五源插件化底座 + 独立行情流 + 裁决引擎（待后续插拔 5 源实网 Adapter，见文档 §7） | `✅ 已完成（底座）` |
 | [S8.2 策略 A 自动切版与 `libvips` 内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) | `HIGH` | hub / core / admin | `0018`: 历史行情索引 | 三档安全控制（默认仅告警）、暴跌/期货暴涨硬停池、SKU 多源历史走势图、证书/条码内存脱敏 | `✅ 已完成` |
 | [S8.3 后台任务与 Worker 运维调度台](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.3-worker-scheduler-console.md) | `NORMAL` | core / hub / admin | `0017`: `sys_job_schedules`, `sys_job_runs` | 底层核心 Worker 严格只读健康态 + 业务批处理（抓价/切版/回补）安全调时、启停与防重入手动触发 | `✅ 已完成` |
 | [S8.4 Admin 固定顶栏与统一通知告警中心（含外部推送预留）](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.4-admin-notification-center.md) | `NORMAL` | core / hub / admin | `0019`: 扩展 `sys_risk_alerts` + `sys_notification_*` | 吸顶顶栏铃铛、个人已读/团队处置、深链跳业务页、超管 9 套三语模板、WhatsApp/TG/Slack 外部通道预留与冷却防刷 | `✅ 已完成` |
+| [S8.5 C 端玩家消息中心与运营公告弹窗（站内信铃铛 + 定向弹窗）](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.5-player-notifications-and-popups.md) | `NORMAL` | core / web / admin | `0020`: `br_user_notifications`, `mkt_cms_popups*`, `mkt_player_message_batches` | Web 顶栏铃铛抽屉（批量已读/删除清空）、7 类异步业务通知、四语全站/定向弹窗与 Admin 单人/批量/全站广播主动发信 | `✅ 已完成` |
 | **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
 | [S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core / web | 无 | 替换 Mock OTP / Captcha（Turnstile）与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
 | [S9.2 真 YubiKey 双签与 5-Zone 生产硬化部署](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) | `HIGH` | 全部 5 仓 | 无 | 关闭 Dev 开关、拆出 Zone 4 物流节点、气隙防火墙与压测 | `⬜ 待开工` |
@@ -88,6 +89,7 @@
 
 | 你要改什么业务 / 表 | 直接打开这 1 份小切片 |
 |---|---|
+| **生产上线环境变量 / 密钥示例 / 第三方对接总目录（TopPay 泰国支付、USDT、邮件 OTP、Turnstile、R2 图床、五源行情、WhatsApp/TG/Slack 告警、X25519 盲发）** | **[03-prod-env-and-third-party-config.md](03-prod-env-and-third-party-config.md)** |
 | 防死锁锁序 / 5.5% 地板 / Cover 110% | [00-top0-invariants.md](00-top0-invariants.md) |
 | 管理员账号/菜单权限 / 站点开关 / 汇率（`sys_*`, `cnf_sites/policies/fx`） | [S1.1](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md) |
 | 玩家 Mock OTP 登录 / 会话（`bd_users`, `bd_user_identities`） | [S1.2](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) |
@@ -118,3 +120,4 @@
 | C2C 一级邀请返佣 / 四语动态 FAQ / 个人资料头像与双步换邮（`mkt_referral_*`, `mkt_cms_faqs`, `bd_user_profiles`） | [S7.2](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.2-referral-and-faq.md) · [S7.3](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.3-profile-and-account-security.md) |
 | 五源夜间抓价 / 策略 A 自动切版 / 实拍图内存脱敏 / 分级 Worker 运维调度台（`br_oracle_*`, `sys_job_*`） | [S8.1](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) · [S8.2](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) · [S8.3](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.3-worker-scheduler-console.md) |
 | Admin 固定顶栏铃铛 / 统一告警通知中心 / 三语模板 / WhatsApp 等外推通道预留（`sys_risk_alerts`, `sys_notification_*`） | [S8.4](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.4-admin-notification-center.md) |
+| C 端玩家站内信铃铛 / 缺货与打款异步提醒 / 四语全站与定向公告弹窗（`br_user_notifications`, `mkt_cms_popups*`） | [S8.5](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.5-player-notifications-and-popups.md) |

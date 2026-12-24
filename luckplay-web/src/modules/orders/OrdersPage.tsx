@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   ApiError,
   formatMinorAmount,
@@ -36,7 +37,12 @@ function resolveMediaUrl(raw?: string | null): string {
 
 export function OrdersPage() {
   const { bootstrap, locale, user, openAuthModal } = useApp();
-  const [activeTab, setActiveTab] = useState<OrderTab>('buyback');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = (() => {
+    const q = searchParams.get('tab');
+    return q && (ORDER_TABS as string[]).includes(q) ? (q as OrderTab) : 'buyback';
+  })();
+  const [activeTab, setActiveTab] = useState<OrderTab>(initialTab);
   const [rows, setRows] = useState<unknown[]>([]);
   const [slotStatus, setSlotStatus] = useState<string>('');
   const [nextCursor, setNextCursor] = useState('');
@@ -110,6 +116,27 @@ export function OrdersPage() {
     },
     [user],
   );
+
+  useEffect(() => {
+    const qTab = searchParams.get('tab');
+    if (qTab && (ORDER_TABS as string[]).includes(qTab) && qTab !== activeTab) {
+      setActiveTab(qTab as OrderTab);
+    }
+    const shortagePid = searchParams.get('shortage_parcel_id');
+    const orderId = searchParams.get('order_id');
+    if (user && shortagePid) {
+      setActiveTab('shipping');
+      setShortageParcelId(shortagePid);
+      const next = new URLSearchParams(searchParams);
+      next.delete('shortage_parcel_id');
+      setSearchParams(next, { replace: true });
+    } else if (user && orderId && qTab === 'cashout') {
+      void openCashoutDetail(orderId);
+      const next = new URLSearchParams(searchParams);
+      next.delete('order_id');
+      setSearchParams(next, { replace: true });
+    }
+  }, [user, searchParams]);
 
   useEffect(() => {
     if (user) {

@@ -414,6 +414,29 @@ func (r *MySQLRepository) ApplyAttemptCallbackTx(ctx context.Context, cb PayoutC
 			WHERE id = ? AND latest_attempt_id = ?`, strings.TrimSpace(cb.FailureReason), actor, nowUTC, targetLeg.ID, attID); err != nil {
 			return CallbackApplyResult{}, err
 		}
+		// Emit S8.5 light outbox event for player urgent inbox notification (zero PII)
+		if obID, idErr := newID(); idErr == nil {
+			failPayload, _ := json.Marshal(map[string]any{
+				"order_id":     order.ID.String(),
+				"order_no":     order.OrderNo,
+				"leg_id":       targetLeg.ID.String(),
+				"attempt_id":   attID.String(),
+				"site_code":    order.SiteCode,
+				"user_id":      order.UserID.String(),
+				"rail":         string(targetLeg.Rail),
+				"net_minor":    targetLeg.NetMinor,
+				"currency":     order.Currency,
+				"failure_code": strings.TrimSpace(cb.FailureCode),
+			})
+			_, _ = tx.ExecContext(ctx, `
+				INSERT IGNORE INTO br_outbox_events (
+					id, site_code, aggregate_type, aggregate_id, event_type,
+					idempotency_key, payload_json, occurred_at, dispatched_at,
+					is_delete, create_by, update_by, created_at, updated_at
+				) VALUES (?, ?, 'BUYBACK_ORDER', ?, 'CASHOUT_LEG_FAILED', ?, ?, ?, NULL, 0, ?, ?, ?, ?)`,
+				obID, order.SiteCode, order.ID.String(), "outbox:cashout_leg_failed:"+attID.String(),
+				string(failPayload), nowUTC, actor, actor, nowUTC, nowUTC)
+		}
 		if err := tx.Commit(); err != nil {
 			return CallbackApplyResult{}, err
 		}

@@ -131,7 +131,6 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 | `0007` | `S3.1` | `bd_user_fairness_seeds`, `br_pack_draw_orders`, `br_vault_items` |
 | `0007a` | `S3.3` | `br_sellback_orders`, `br_sellback_order_items` |
 | `0007b` | `S3.4` | `br_public_pull_feed`, `mkt_cms_banners` |
-| `0007b` | `S3.4` | `br_public_pull_feed`, `mkt_cms_banners` |
 | `0008` | `S4.1` | `bd_user_payout_accounts` |
 | `0009` | `S4.2` | `br_buyback_orders`, `br_buyback_order_items`, `br_payout_legs`, `br_payout_attempts`, `br_payout_velocity_locks`, `br_payout_velocity_events` |
 | `0010` | `S5.1` | `cnf_shipping_zones`, `bd_user_addresses` |
@@ -144,3 +143,4 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 | `0017` | `S8.1 + S8.3` | `br_oracle_sku_mappings`, `br_oracle_source_quotes`, `br_oracle_adjudications`, `sys_job_schedules`, `sys_job_runs` |
 | `0018` | `S8.2` | `br_oracle_observations` 历史行情倒序复合索引（`idx_br_oracle_obs_sku_obs_id`） |
 | `0019` | `S8.4` | 扩展 `sys_risk_alerts` + `sys_notification_templates`, `sys_notification_reads`, `sys_notification_channels`, `sys_notification_dispatches` |
+| `0020` | `S8.5` | `br_user_notifications`, `mkt_cms_popups`, `mkt_cms_popup_targets`, `mkt_cms_popup_dismissals`, `mkt_player_message_batches` |

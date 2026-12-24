@@ -20,7 +20,7 @@ test('S7.1 splits Admin sidebar into independent Marketing Center and Content CM
   );
   assert.deepEqual(
     cmsGroup.items.filter((i) => i.status === 'live').map((i) => i.id),
-    ['cms-banners', 'cms-faq'],
+    ['cms-banners', 'cms-faq', 'cms-popups'],
   );
 });
 

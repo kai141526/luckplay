@@ -29,6 +29,7 @@ import (
 	"luckplay-core-server/internal/modules/marketing"
 	"luckplay-core-server/internal/modules/oraclehub"
 	"luckplay-core-server/internal/modules/packstudio"
+	"luckplay-core-server/internal/modules/playernotif"
 	"luckplay-core-server/internal/modules/profile"
 	"luckplay-core-server/internal/modules/referral"
 	"luckplay-core-server/internal/modules/reporting"
@@ -102,6 +103,7 @@ type AppDeps struct {
 	OracleHub   *oraclehub.Service
 	JobOps      *jobops.Service
 	AdminNotif  *adminnotif.Service
+	PlayerNotif *playernotif.Service
 	Nonces      signing.NonceStore
 }
 
@@ -539,6 +541,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	var oracleSvc *oraclehub.Service
 	var jobOpsSvc *jobops.Service
 	var adminNotifSvc *adminnotif.Service
+	var playerNotifSvc *playernotif.Service
 	if dbConn != nil {
 		// Pass raw configured secrets (no dev fallback in non-dev) so NewCryptoBox fails closed in prod (P0-5)
 		cryptoBox, cryptoErr := shipping.NewCryptoBox(cfg.Env, cfg.SessionKeyEncKey, cfg.PIIHMACKey, cfg.BlindX25519PubHex)
@@ -582,6 +585,11 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		notifHubCli := adminnotif.NewHTTPHubClient(hubURL, s2sKeyID, s2sSecret, adminnotif.DefaultHubTimeout, clock)
 		adminNotifSvc = adminnotif.NewService(dbConn, gen, adminSvc, notifHubCli, eventBus, cfg.AdminBaseURL, clock)
 		if regErr := adminNotifSvc.RegisterConsumers(eventBus); regErr != nil {
+			return nil, regErr
+		}
+
+		playerNotifSvc = playernotif.NewService(dbConn, gen, siteRepo, adminSvc, eventBus, cfg.PublicMediaBaseURL, clock)
+		if regErr := playerNotifSvc.RegisterConsumers(eventBus); regErr != nil {
 			return nil, regErr
 		}
 
@@ -706,6 +714,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		OracleHub:   oracleSvc,
 		JobOps:      jobOpsSvc,
 		AdminNotif:  adminNotifSvc,
+		PlayerNotif: playerNotifSvc,
 		Nonces:      nonceStore,
 	}, nil
 }
@@ -785,6 +794,9 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.Profile != nil {
 		profile.NewHandler(deps.Profile).RegisterPublicRoutes(pr)
+	}
+	if deps != nil && deps.PlayerNotif != nil {
+		playernotif.NewHandler(deps.PlayerNotif, cfg.DefaultSite).RegisterPublicRoutes(pr)
 	}
 	return pr.Handler()
 }
@@ -867,6 +879,9 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	}
 	if deps != nil && deps.AdminNotif != nil {
 		adminnotif.NewHandler(deps.AdminNotif).RegisterAdminRoutes(ar)
+	}
+	if deps != nil && deps.PlayerNotif != nil {
+		playernotif.NewHandler(deps.PlayerNotif, cfg.DefaultSite).RegisterAdminRoutes(ar)
 	}
 	return ar.Handler()
 }

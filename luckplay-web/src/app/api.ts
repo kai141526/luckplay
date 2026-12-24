@@ -1186,7 +1186,144 @@ export const webApi = {
         body: payload,
       },
     ),
+
+  // S8.5 C-End Player Notification Center & Announcement Popups
+  listPublicPopups: (locale?: string) => {
+    const qs = locale ? `?locale=${encodeURIComponent(locale)}` : '';
+    return apiRequest<PublicPopupsResponseDTO>(`/api/v1/public/popups${qs}`);
+  },
+
+  listUserPopups: (locale?: string) => {
+    const qs = locale ? `?locale=${encodeURIComponent(locale)}` : '';
+    return apiRequest<PublicPopupsResponseDTO>(`/api/v1/user/popups${qs}`);
+  },
+
+  dismissPopup: (popupId: string) =>
+    apiRequest<{ dismissed: boolean; dismiss_bucket: string }>(
+      `/api/v1/user/popups/${encodeURIComponent(popupId)}/dismiss`,
+      { method: 'POST', signed: true, body: {} },
+    ),
+
+  getNotificationSummary: () =>
+    apiRequest<PlayerNotificationSummaryDTO>('/api/v1/user/notifications/summary'),
+
+  listNotifications: (params: {
+    category?: string;
+    unread_only?: boolean;
+    locale?: string;
+    cursor?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.category && params.category !== 'ALL') qs.set('category', params.category);
+    if (params.unread_only) qs.set('unread_only', '1');
+    if (params.locale) qs.set('locale', params.locale);
+    if (params.cursor) qs.set('cursor', params.cursor);
+    if (params.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<PlayerNotificationListDTO>(`/api/v1/user/notifications${suffix}`);
+  },
+
+  markNotificationRead: (id: string) =>
+    apiRequest<{ updated: boolean }>(`/api/v1/user/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+      signed: true,
+      body: {},
+    }),
+
+  batchMarkNotificationsRead: (ids: string[]) =>
+    apiRequest<{ updated_count: number }>('/api/v1/user/notifications/batch-read', {
+      method: 'POST',
+      signed: true,
+      body: { ids },
+    }),
+
+  markAllNotificationsRead: (category?: string) =>
+    apiRequest<{ updated_count: number }>('/api/v1/user/notifications/read-all', {
+      method: 'POST',
+      signed: true,
+      body: category && category !== 'ALL' ? { category } : {},
+    }),
+
+  deleteNotification: (id: string) =>
+    apiRequest<{ deleted: boolean }>(`/api/v1/user/notifications/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      signed: true,
+    }),
+
+  batchDeleteNotifications: (ids: string[]) =>
+    apiRequest<{ deleted_count: number }>('/api/v1/user/notifications/batch-delete', {
+      method: 'POST',
+      signed: true,
+      body: { ids },
+    }),
+
+  clearNotifications: (scope: 'READ_ONLY' | 'ALL', category?: string) =>
+    apiRequest<{ deleted_count: number }>('/api/v1/user/notifications/clear', {
+      method: 'POST',
+      signed: true,
+      body: { scope, ...(category && category !== 'ALL' ? { category } : {}) },
+    }),
 };
+
+export interface PlayerNotificationDTO {
+  id: string;
+  site_code: string;
+  category: 'ACTION_REQUIRED' | 'ORDER' | 'WALLET' | 'REWARD' | 'SYSTEM';
+  notif_type: string;
+  priority: 'URGENT' | 'NORMAL';
+  title_key?: string;
+  body_key?: string;
+  params: Record<string, unknown>;
+  title?: string;
+  body?: string;
+  title_i18n?: Record<string, string>;
+  body_i18n?: Record<string, string>;
+  action_route?: string;
+  action_params?: Record<string, unknown>;
+  ref_type?: string;
+  ref_id?: string;
+  is_read: boolean;
+  read_at?: string;
+  created_at: string;
+}
+
+export interface PlayerNotificationSummaryDTO {
+  unread_count: number;
+  urgent_unread_count: number;
+  latest_urgent?: PlayerNotificationDTO;
+}
+
+export interface PlayerNotificationListDTO {
+  items: PlayerNotificationDTO[];
+  next_cursor?: string;
+  has_more: boolean;
+  unread_count: number;
+  urgent_unread_count: number;
+}
+
+export interface PublicPopupDTO {
+  id: string;
+  popup_code: string;
+  popup_kind: 'ANNOUNCEMENT' | 'CAMPAIGN_POSTER' | 'MAINTENANCE';
+  target_scope: 'ALL_USERS' | 'LOGGED_IN' | 'TARGETED';
+  title: string;
+  body: string;
+  cta_label?: string;
+  image_url?: string;
+  redirect_route?: string;
+  display_frequency: 'ONCE' | 'DAILY_ONCE';
+  priority: number;
+  starts_at: string;
+  ends_at: string;
+}
+
+export interface PublicPopupsResponseDTO {
+  items: PublicPopupDTO[];
+  site_code: string;
+  site_local_date: string;
+  server_time_utc: string;
+}
 
 export interface PayoutAccountDTO {
   id: string;

@@ -20,6 +20,7 @@ export type AdminViewId =
   | 'growth-c2c'
   | 'cms-banners'
   | 'cms-faq'
+  | 'cms-popups'
   | 'event-center'
   | 'pnl-wide'
   | 'ops-notifications'
@@ -319,6 +320,17 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
         status: 'live',
         sliceTag: 'S7.2',
         requiredPerm: 'cms:faq:read',
+      },
+      {
+        id: 'cms-popups',
+        label: {
+          'zh-Hans': 'C 端公告与玩家消息',
+          'zh-Hant': 'C 端公告與玩家消息',
+          en: 'Player Popups & Inbox',
+        },
+        status: 'live',
+        sliceTag: 'S8.5',
+        requiredPerm: 'cms:popup:read',
       },
     ],
   },

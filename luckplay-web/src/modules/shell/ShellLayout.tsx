@@ -3,6 +3,8 @@ import { formatMinorAmount } from '../../app/api';
 import { useApp, type ThemeMode } from '../../app/store';
 import { LOCALE_LABELS, t, type WebLocale } from '../../i18n';
 import { AuthModal } from '../auth/AuthModal';
+import { AnnouncementPopupModal } from '../notifications/AnnouncementPopupModal';
+import { NotificationBellDrawer } from '../notifications/NotificationBellDrawer';
 import { formatBpsPercent } from '../rewards/rewardsUtils';
 
 export function ShellLayout() {
@@ -115,6 +117,7 @@ export function ShellLayout() {
                     + {t(locale, 'wallet.topUp')}
                   </button>
                 </div>
+                <NotificationBellDrawer />
                 <button
                   type="button"
                   className="lp-pill mono"
@@ -200,6 +203,7 @@ export function ShellLayout() {
       </main>
 
       <AuthModal />
+      <AnnouncementPopupModal />
     </div>
   );
 }
