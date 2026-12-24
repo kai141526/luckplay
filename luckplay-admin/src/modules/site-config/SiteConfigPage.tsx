@@ -580,7 +580,6 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
     buildRecommendedPolicyDraft('TOPUP', activeSite || 'TH', currency),
   );
   const [isEditing, setIsEditing] = useState(false);
-  const [effectiveLocal, setEffectiveLocal] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -589,7 +588,6 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
     let cancelled = false;
     setPolicyState(null);
     setIsEditing(false);
-    setEffectiveLocal('');
     setToast(null);
     if (!activeSite) return;
     setLoading(true);
@@ -625,7 +623,6 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
 
   function cancelEdit() {
     setDraft(policyJsonToDraft(purpose, policyState?.active?.config_json, activeSite, currency, decimals));
-    setEffectiveLocal('');
     setIsEditing(false);
     setToast(null);
   }
@@ -667,14 +664,12 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
         body: JSON.stringify({
           expected_version: expectedVersion,
           config_json: compiled.config,
-          effective_at_local: effectiveLocal.trim() || undefined,
         }),
       });
       setToast({ kind: 'ok', text: `策略 ${activeSite} / ${meta.label} v${created.version} 发布成功（ID: ${created.id}）` });
       const next = await adminFetch<PolicyStateResponse>(`/api/v1/admin/sites/${activeSite}/policies/${purpose}`);
       setPolicyState(next);
       setDraft(policyJsonToDraft(purpose, next.active?.config_json, activeSite, currency, decimals));
-      setEffectiveLocal('');
       setIsEditing(false);
     } catch (err) {
       setToast({ kind: 'err', text: `发布失败：${err instanceof Error ? err.message : String(err)}` });
@@ -768,20 +763,11 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
         ) : (
           <form onSubmit={publishPolicy}>
             {isEditing && (
-              <div className="luka-form-grid" style={{ marginBottom: 12 }}>
-                <label>
-                  <span className="luka-label-row">
-                    生效时间（按站点时区 {current?.iana_timezone ?? 'UTC'}，留空即刻生效）
-                    <HelpTip text="默认留空表示发布后立即生效；不支持填写未来预约时间，避免提前放开未审核配置。" />
-                  </span>
-                  <input
-                    className="luka-input luka-mono"
-                    value={effectiveLocal}
-                    onChange={(e) => setEffectiveLocal(e.target.value)}
-                    placeholder="留空即刻生效，或 YYYY-MM-DD HH:MM:SS"
-                    disabled={!canWrite || !isEditing}
-                  />
-                </label>
+              <div className="luka-readonly-strip is-editing">
+                <span>
+                  <strong>即时切流提醒：</strong>当前业务策略无二审队列，点击「发布新版本」并二次确认后将<strong>立即切流生效</strong>；旧版本会永久保留在下方历史表中，随时可点「载入编辑」一键回滚。
+                </span>
+                <HelpTip text="生效时间默认由后端按发布时刻自动写入（遵循 T0-6 不允许未来预约放开未审配置）；若未来需要策略双人审批或定时切换，可在后续迭代扩展。" />
               </div>
             )}
 

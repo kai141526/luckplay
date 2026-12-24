@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
-import { adminFetch, hasPerm, type Operator, type Site } from '../../app/api';
+import { adminFetch, hasPerm, type Operator, type Site, type SKUInventorySummary } from '../../app/api';
+import { HelpTip } from '../../shared/HelpTip';
 import {
   CUSTOM_MEDIA_TEMPLATE_CODE,
   DEFAULT_SAFE_TEMPLATE_CODE,
@@ -65,8 +66,17 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
   const [ips, setIps] = useState<CatalogIP[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseItem[]>([]);
   const [packs, setPacks] = useState<PackRecord[]>([]);
+  const [skuStockMap, setSkuStockMap] = useState<Record<string, number>>({});
+  const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
+  const [isEditingForm, setIsEditingForm] = useState(false);
   const [selectedPackId, setSelectedPackId] = useState<string>('');
   const [isCreating, setIsCreating] = useState(false);
+
+  // List filters
+  const [listKeyword, setListKeyword] = useState('');
+  const [listIpFilter, setListIpFilter] = useState('ALL');
+  const [listStatusFilter, setListStatusFilter] = useState('ALL');
+  const [listModeFilter, setListModeFilter] = useState('ALL');
 
   // Form state
   const [packCode, setPackCode] = useState('');
@@ -161,13 +171,29 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
       if (whList.length > 0 && !selectedWarehouseId) {
         setSelectedWarehouseId(whList[0].id);
       }
+      // Best-effort fetch active warehouse SKU available quantities for list table stock overview
+      const activeWhId = selectedWarehouseId || whList[0]?.id;
+      if (activeWhId) {
+        adminFetch<{ items: SKUInventorySummary[] }>(`/api/v1/admin/warehouses/${activeWhId}/intakes`)
+          .then((invRes) => {
+            const nextMap: Record<string, number> = {};
+            for (const row of invRes.items ?? []) {
+              let avail = row.ledger.pool_allocated_available;
+              if (row.state.selected_source === 'PREORDER_QUOTA') {
+                const q = row.quotas.find((x) => x.supply_revision === row.state.active_quota_revision);
+                avail = q ? q.quota_available : 0;
+              }
+              nextMap[row.sku_id] = avail;
+            }
+            setSkuStockMap(nextMap);
+          })
+          .catch(() => {
+            setSkuStockMap({});
+          });
+      }
       if (keepPackId && packList.some((p) => p.id === keepPackId)) {
         const target = packList.find((p) => p.id === keepPackId)!;
         applyPackToForm(target, whList[0]?.id ?? '');
-      } else if (packList.length > 0 && !isCreating) {
-        applyPackToForm(packList[0], whList[0]?.id ?? '');
-      } else if (packList.length === 0) {
-        startNewDraft(ipList[0]?.ip_code ?? '', whList[0]?.id ?? '');
       }
     } catch (err) {
       setToast({ kind: 'err', text: `加载 Pack Studio 数据失败：${err instanceof Error ? err.message : String(err)}` });
@@ -178,11 +204,45 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
 
   useEffect(() => {
     setSelectedPackId('');
+    setViewMode('list');
+    setIsEditingForm(false);
     setCompileResult(null);
     setToast(null);
     void refreshBaseData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSite]);
+
+  const filteredPacks = useMemo(() => {
+    const kw = listKeyword.trim().toLowerCase();
+    return packs.filter((p) => {
+      if (listIpFilter !== 'ALL' && p.ip_code !== listIpFilter) return false;
+      if (listStatusFilter !== 'ALL' && p.status !== listStatusFilter) return false;
+      if (listModeFilter !== 'ALL' && p.pack_mode !== listModeFilter) return false;
+      if (kw) {
+        const hit =
+          p.pack_code.toLowerCase().includes(kw) ||
+          p.display_name.toLowerCase().includes(kw) ||
+          (p.tag_label || '').toLowerCase().includes(kw);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [packs, listKeyword, listIpFilter, listStatusFilter, listModeFilter]);
+
+  function openPackDetail(p: PackRecord, editable: boolean) {
+    applyPackToForm(p, selectedWarehouseId || warehouses[0]?.id || '');
+    setIsEditingForm(editable && canWrite);
+    setViewMode('editor');
+    setToast(null);
+  }
+
+  function openCreateNewPack() {
+    if (!canWrite) return;
+    startNewDraft(ips[0]?.ip_code ?? '', selectedWarehouseId || warehouses[0]?.id || '');
+    setIsEditingForm(true);
+    setViewMode('editor');
+    setToast(null);
+  }
 
   function applyPackToForm(p: PackRecord, fallbackWhId: string) {
     setIsCreating(false);
@@ -560,6 +620,8 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
       await adminFetch(`/api/v1/admin/packs/${selectedPack.id}`, { method: 'DELETE' });
       setToast({ kind: 'ok', text: `草稿卡包 ${selectedPack.pack_code} 已删除。` });
       setSelectedPackId('');
+      setViewMode('list');
+      setIsEditingForm(false);
       await refreshBaseData();
     } catch (err) {
       setToast({ kind: 'err', text: `删除被拒：${err instanceof Error ? err.message : String(err)}` });
@@ -568,11 +630,13 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     }
   }
 
-  async function openVersionsModal() {
-    if (!selectedPack) return;
+  async function openVersionsModal(target?: PackRecord) {
+    const p = target ?? selectedPack;
+    if (!p) return;
+    setSelectedPackId(p.id);
     try {
       const res = await adminFetch<{ items: PoolVersion[] }>(
-        `/api/v1/admin/packs/${selectedPack.id}/versions`,
+        `/api/v1/admin/packs/${p.id}/versions`,
       );
       setVersions(res.items ?? []);
       setVersionsOpen(true);
@@ -596,6 +660,11 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
   const manualWeightSum = poolItems.reduce((acc, it) => acc + (Number(it.manual_weight) || 0), 0);
   const currentIpName = ips.find((x) => x.ip_code === ipCode)?.name_en || ipCode;
 
+  const formEditable = canWrite && isEditingForm;
+  const publishedCount = packs.filter((p) => p.status === 'PUBLISHED').length;
+  const draftCount = packs.filter((p) => p.status === 'DRAFT').length;
+  const totalDraws = packs.reduce((sum, p) => sum + (p.draw_count || 0), 0);
+
   if (!activeSite) {
     return (
       <div className="luka-card">
@@ -608,98 +677,419 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     <div>
       <div className="luka-page-head">
         <div>
-          <h1>Pack Studio 概率组包与发布（{activeSite}）</h1>
+          <h1>Pack Studio 卡包管理与组包发布（{activeSite}）</h1>
           <p>
-            1 亿整数票权（<code>1e8</code>）唯一真相、逐国精确 <code>&gt;= 5.5%</code> 净毛利门禁、Steam 式区服上架与不可变历史版本审计。
+            默认展示当前站点卡包总览表（支持搜索、IP/状态筛选、实时库存与累计抽数透传）；点击「+ 新建卡包」或行内「查看 / 编辑」进入组包工作台。
           </p>
         </div>
         <div className="luka-actions-row">
-          {canWrite && (
+          {viewMode === 'editor' && (
             <button
               type="button"
-              className="luka-btn primary"
-              onClick={() => startNewDraft()}
+              className="luka-btn"
+              onClick={() => {
+                setViewMode('list');
+                setIsEditingForm(false);
+                setToast(null);
+              }}
             >
-              + 新建草稿卡包
+              ← 返回卡包列表
             </button>
           )}
           <button
             type="button"
+            className="luka-btn primary"
+            disabled={!canWrite}
+            title={!canWrite ? '缺少 pack:studio:write 权限' : undefined}
+            onClick={openCreateNewPack}
+          >
+            + 新建卡包
+          </button>
+          <button
+            type="button"
             className="luka-btn"
             disabled={loading}
-            onClick={() => void refreshBaseData(selectedPackId)}
+            onClick={() => void refreshBaseData(viewMode === 'editor' ? selectedPackId : undefined)}
           >
-            刷新列表
+            {loading ? '刷新中...' : '刷新列表'}
           </button>
         </div>
       </div>
 
       {toast && <div className={`luka-toast ${toast.kind === 'ok' ? 'is-ok' : 'is-err'}`}>{toast.text}</div>}
 
-      {/* Pack Switcher Bar */}
-      <div className="luka-card" style={{ marginBottom: 14 }}>
-        <div className="luka-card-head">
-          <h2 className="luka-card-title">当前站点卡包列表（{packs.length}）</h2>
-          {selectedPack && (
-            <div className="luka-actions-row">
-              <span className="l-badge gray">历史最高版本：v{selectedPack.latest_version_no}</span>
-              <span className="l-badge gray">累计抽数：{selectedPack.draw_count}</span>
-              <button type="button" className="luka-btn sm" onClick={() => void openVersionsModal()}>
-                历史版本与 Hash
-              </button>
-              {canUnpublish && (selectedPack.status === 'PUBLISHED' || selectedPack.listings.some((l) => l.is_published)) && (
+      {viewMode === 'list' ? (
+        <>
+          <div className="luka-kpi-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+            <div>
+              <div className="luka-kpi-label">本站卡包总数</div>
+              <div className="luka-kpi-val">{packs.length} 款</div>
+            </div>
+            <div>
+              <div className="luka-kpi-label">在售中 (PUBLISHED)</div>
+              <div className="luka-kpi-val" style={{ color: '#166534' }}>
+                {publishedCount} 款
+              </div>
+            </div>
+            <div>
+              <div className="luka-kpi-label">草稿 / 已停售</div>
+              <div className="luka-kpi-val">
+                {draftCount} 草稿 · {packs.length - publishedCount - draftCount} 停售/风控
+              </div>
+            </div>
+            <div>
+              <div className="luka-kpi-label">累计售出总抽数</div>
+              <div className="luka-kpi-val">{totalDraws.toLocaleString()} 抽</div>
+            </div>
+          </div>
+
+          <div className="luka-card">
+            <div className="luka-card-head">
+              <h2 className="luka-card-title">
+                卡包列表（当前展示 {filteredPacks.length} / {packs.length} 款）
+              </h2>
+              <span className="l-badge gray">只读列表态 · 点击行操作进入详情或编辑</span>
+            </div>
+
+            <div className="luka-filter-bar">
+              <label style={{ minWidth: 220, flex: '1 1 220px' }}>
+                <span>关键词搜索（名称 / 编码 / 角标）</span>
+                <input
+                  className="luka-input"
+                  value={listKeyword}
+                  onChange={(e) => setListKeyword(e.target.value)}
+                  placeholder="搜索卡包名或 pack_code..."
+                />
+              </label>
+              <label style={{ minWidth: 140 }}>
+                <span>归属 IP</span>
+                <select
+                  className="luka-select"
+                  value={listIpFilter}
+                  onChange={(e) => setListIpFilter(e.target.value)}
+                >
+                  <option value="ALL">全部 IP</option>
+                  {ips.map((ip) => (
+                    <option key={ip.id} value={ip.ip_code}>
+                      {ip.name_en} ({ip.ip_code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ minWidth: 150 }}>
+                <span>上架状态</span>
+                <select
+                  className="luka-select"
+                  value={listStatusFilter}
+                  onChange={(e) => setListStatusFilter(e.target.value)}
+                >
+                  <option value="ALL">全部状态</option>
+                  <option value="PUBLISHED">在售中 (PUBLISHED)</option>
+                  <option value="DRAFT">草稿 (DRAFT)</option>
+                  <option value="UNPUBLISHED">已停售 (UNPUBLISHED)</option>
+                  <option value="DISABLED_RISK">风控熔断 (DISABLED_RISK)</option>
+                </select>
+              </label>
+              <label style={{ minWidth: 140 }}>
+                <span>卡包模式</span>
+                <select
+                  className="luka-select"
+                  value={listModeFilter}
+                  onChange={(e) => setListModeFilter(e.target.value)}
+                >
+                  <option value="ALL">全部模式</option>
+                  <option value="VENDING">常驻 VENDING</option>
+                  <option value="ORIPA">限量 ORIPA</option>
+                </select>
+              </label>
+              {(listKeyword || listIpFilter !== 'ALL' || listStatusFilter !== 'ALL' || listModeFilter !== 'ALL') && (
                 <button
                   type="button"
-                  className="luka-btn sm danger-ghost"
-                  onClick={() => setUnpublishOpen(true)}
+                  className="luka-btn sm"
+                  onClick={() => {
+                    setListKeyword('');
+                    setListIpFilter('ALL');
+                    setListStatusFilter('ALL');
+                    setListModeFilter('ALL');
+                  }}
                 >
-                  下架 / 紧急停售
-                </button>
-              )}
-              {canWrite && selectedPack.draw_count === 0 && selectedPack.latest_version_no === 0 && (
-                <button
-                  type="button"
-                  className="luka-btn sm danger-ghost"
-                  disabled={busy}
-                  onClick={() => void deleteDraftPack()}
-                >
-                  删除纯草稿
+                  重置筛选
                 </button>
               )}
             </div>
-          )}
-        </div>
-        <div className="luka-actions-row" style={{ flexWrap: 'wrap' }}>
-          {packs.map((p) => {
-            const active = !isCreating && p.id === selectedPackId;
-            const tone =
-              p.status === 'PUBLISHED'
-                ? 'green'
-                : p.status === 'DISABLED_RISK'
-                  ? 'red'
-                  : p.status === 'UNPUBLISHED'
-                    ? 'amber'
-                    : 'gray';
-            return (
-              <button
-                key={p.id}
-                type="button"
-                className={`luka-btn${active ? ' primary' : ''}`}
-                onClick={() => applyPackToForm(p, selectedWarehouseId || warehouses[0]?.id || '')}
-              >
-                <span>{p.pack_code}</span>
-                <span className={`l-badge ${tone}`}>{p.status}</span>
-                {p.latest_version_no > 0 && <span className="luka-mono">v{p.latest_version_no}</span>}
-              </button>
-            );
-          })}
-          {packs.length === 0 && !loading && (
-            <span style={{ fontSize: 13, color: '#525252' }}>暂无卡包，正在编辑新草稿。</span>
-          )}
-        </div>
-      </div>
 
-      <div className="luka-studio-grid">
+            <div className="luka-table-wrap">
+              <table className="luka-table">
+                <thead>
+                  <tr>
+                    <th>封面与卡包名称</th>
+                    <th>IP / 模式</th>
+                    <th>状态 / 池版本</th>
+                    <th>
+                      单抽售价 & 目标毛利
+                      <HelpTip text="展示当前站点单抽本币售价、美元基准参考价与目标净毛利（硬地板 ≥ 5.5%）。" />
+                    </th>
+                    <th>
+                      卡池 SKU 数
+                      <HelpTip text="该卡包草稿/在售卡池中包含的 SKU 种类数与分票方式。" />
+                    </th>
+                    <th>
+                      累计售出 / 剩余可抽库存
+                      <HelpTip text="累计售出为该卡包历史总抽数；剩余可抽库存汇总主仓中该卡池关联 SKU 的当前可用数量与单卡最低余量。" />
+                    </th>
+                    <th>排序</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={8} className="luka-empty">
+                        正在加载卡包列表...
+                      </td>
+                    </tr>
+                  ) : filteredPacks.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="luka-empty">
+                        {packs.length === 0
+                          ? '当前站点暂无卡包，点击右上角「+ 新建卡包」开始创建。'
+                          : '没有符合当前筛选条件的卡包。'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredPacks.map((p) => {
+                      const tone =
+                        p.status === 'PUBLISHED'
+                          ? 'green'
+                          : p.status === 'DISABLED_RISK'
+                            ? 'red'
+                            : p.status === 'UNPUBLISHED'
+                              ? 'amber'
+                              : 'gray';
+                      const statusLabel =
+                        p.status === 'PUBLISHED'
+                          ? '在售中'
+                          : p.status === 'DISABLED_RISK'
+                            ? '风控熔断'
+                            : p.status === 'UNPUBLISHED'
+                              ? '已停售'
+                              : '草稿';
+                      const listing =
+                        (p.listings ?? []).find((l) => l.site_code === activeSite) ?? p.listings?.[0];
+                      const items = p.draft_pool_json?.items ?? [];
+                      const knownStocks = items
+                        .map((it) => skuStockMap[it.sku_id])
+                        .filter((v): v is number => typeof v === 'number');
+                      const totalAvail = knownStocks.reduce((a, b) => a + b, 0);
+                      const minAvail = knownStocks.length > 0 ? Math.min(...knownStocks) : null;
+                      const isPublished =
+                        p.status === 'PUBLISHED' || (p.listings ?? []).some((l) => l.is_published);
+
+                      return (
+                        <tr key={p.id}>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <div className="luka-pack-thumb">
+                                {p.cover_image_url ? (
+                                  <img src={p.cover_image_url} alt={p.display_name} />
+                                ) : (
+                                  <div style={{ transform: 'scale(0.22)', transformOrigin: 'center', width: 200 }}>
+                                    <PackCoverView
+                                      config={{
+                                        templateCode: p.template_code || DEFAULT_SAFE_TEMPLATE_CODE,
+                                        title: p.display_name || p.pack_code,
+                                        showTitleOnCover: false,
+                                        layers: [],
+                                      }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                              <div>
+                                <div style={{ fontWeight: 700 }}>
+                                  {p.display_name || p.pack_code}
+                                  {p.tag_label && (
+                                    <span className="l-badge blue" style={{ marginLeft: 6 }}>
+                                      {p.tag_label}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="luka-field-hint luka-mono">{p.pack_code}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <span className="l-badge blue">{p.ip_code}</span>{' '}
+                            <span className="l-badge gray">{p.pack_mode}</span>
+                          </td>
+                          <td>
+                            <span className={`l-badge ${tone}`}>{statusLabel}</span>
+                            <div className="luka-field-hint luka-mono">
+                              {p.latest_version_no > 0 ? `池版本 v${p.latest_version_no}` : '未发布版本'}
+                            </div>
+                          </td>
+                          <td className="luka-num-nowrap">
+                            <div>
+                              <strong>
+                                {listing
+                                  ? `${currentSite?.display_symbol ?? ''}${formatMinor(listing.local_price_minor, decimals)} ${listing.currency}`
+                                  : '未配本币价'}
+                              </strong>
+                            </div>
+                            <div className="luka-field-hint luka-mono">
+                              ${(p.base_price_micro_usd / 1_000_000).toFixed(2)} · 毛利{' '}
+                              {(p.target_margin_permille / 10).toFixed(1)}%
+                            </div>
+                          </td>
+                          <td className="luka-num-nowrap">
+                            <strong>{items.length} 张</strong>
+                            <div className="luka-field-hint">
+                              {p.draft_pool_json?.weight_mode === 'MANUAL' ? '手工票权' : '倒数自动分票'}
+                            </div>
+                          </td>
+                          <td className="luka-num-nowrap">
+                            <div>
+                              已售 <strong>{(p.draw_count || 0).toLocaleString()}</strong> 抽
+                            </div>
+                            <div className="luka-field-hint">
+                              {knownStocks.length > 0 ? (
+                                <span style={{ color: minAvail !== null && minAvail <= 5 ? '#B45309' : '#166534' }}>
+                                  池余 {totalAvail} 件（单卡最低 {minAvail}）
+                                </span>
+                              ) : (
+                                '—'
+                              )}
+                            </div>
+                          </td>
+                          <td className="luka-num-nowrap luka-mono">{listing?.sort_order ?? 100}</td>
+                          <td>
+                            <div className="luka-actions-row">
+                              <button
+                                type="button"
+                                className="luka-btn sm"
+                                onClick={() => openPackDetail(p, false)}
+                              >
+                                查看
+                              </button>
+                              <button
+                                type="button"
+                                className="luka-btn sm primary"
+                                disabled={!canWrite}
+                                title={!canWrite ? '缺少 pack:studio:write 权限' : undefined}
+                                onClick={() => openPackDetail(p, true)}
+                              >
+                                编辑
+                              </button>
+                              {p.latest_version_no > 0 && (
+                                <button
+                                  type="button"
+                                  className="luka-btn sm"
+                                  onClick={() => void openVersionsModal(p)}
+                                >
+                                  版本
+                                </button>
+                              )}
+                              {isPublished && (
+                                <button
+                                  type="button"
+                                  className="luka-btn sm danger-ghost"
+                                  disabled={!canUnpublish}
+                                  title={!canUnpublish ? '缺少 pack:studio:unpublish 权限' : undefined}
+                                  onClick={() => {
+                                    setSelectedPackId(p.id);
+                                    setUnpublishOpen(true);
+                                  }}
+                                >
+                                  下架
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Editor Top Status & Protection Strip */}
+          <div className={`luka-readonly-strip${formEditable ? ' is-editing' : ''}`}>
+            <div className="luka-actions-row">
+              <strong>
+                {isCreating
+                  ? '正在新建卡包草稿'
+                  : `${selectedPack?.display_name || selectedPack?.pack_code || ''}`}
+              </strong>
+              {selectedPack && (
+                <>
+                  <span className="l-badge gray">状态：{selectedPack.status}</span>
+                  <span className="l-badge gray">池版本：v{selectedPack.latest_version_no}</span>
+                  <span className="l-badge gray">累计抽数：{selectedPack.draw_count}</span>
+                </>
+              )}
+              <span className={`l-badge ${formEditable ? 'amber' : 'gray'}`}>
+                {formEditable ? '编辑中' : '只读保护态'}
+              </span>
+            </div>
+            <div className="luka-actions-row">
+              {!isCreating && !formEditable && (
+                <button
+                  type="button"
+                  className="luka-btn primary sm"
+                  disabled={!canWrite}
+                  title={!canWrite ? '缺少 pack:studio:write 权限' : undefined}
+                  onClick={() => setIsEditingForm(true)}
+                >
+                  解锁进入编辑
+                </button>
+              )}
+              {!isCreating && formEditable && selectedPack && (
+                <button
+                  type="button"
+                  className="luka-btn sm"
+                  onClick={() => {
+                    applyPackToForm(selectedPack, selectedWarehouseId || warehouses[0]?.id || '');
+                    setIsEditingForm(false);
+                  }}
+                >
+                  取消编辑（恢复只读）
+                </button>
+              )}
+              {selectedPack && (
+                <>
+                  <button type="button" className="luka-btn sm" onClick={() => void openVersionsModal(selectedPack)}>
+                    历史版本与 Hash
+                  </button>
+                  {(selectedPack.status === 'PUBLISHED' || selectedPack.listings.some((l) => l.is_published)) && (
+                    <button
+                      type="button"
+                      className="luka-btn sm danger-ghost"
+                      disabled={!canUnpublish}
+                      onClick={() => setUnpublishOpen(true)}
+                    >
+                      下架 / 紧急停售
+                    </button>
+                  )}
+                  {selectedPack.draw_count === 0 && selectedPack.latest_version_no === 0 && (
+                    <button
+                      type="button"
+                      className="luka-btn sm danger-ghost"
+                      disabled={!canWrite || busy}
+                      onClick={() => void deleteDraftPack()}
+                    >
+                      删除纯草稿
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="luka-studio-grid">
         {/* Left: Core Config + Pool Items */}
         <div style={{ display: 'grid', gap: 14 }}>
           <section className="luka-card">
@@ -716,7 +1106,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   className="luka-input luka-mono"
                   value={packCode}
                   onChange={(e) => setPackCode(e.target.value)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 />
               </label>
               <label>
@@ -726,7 +1116,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Crown Chase Series"
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 />
               </label>
               <label>
@@ -735,7 +1125,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   className="luka-select"
                   value={ipCode}
                   onChange={(e) => handleChangeIpCode(e.target.value)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 >
                   {ips.map((ip) => (
                     <option key={ip.id} value={ip.ip_code}>
@@ -750,7 +1140,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   className="luka-select"
                   value={selectedWarehouseId}
                   onChange={(e) => setSelectedWarehouseId(e.target.value)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 >
                   {warehouses.map((w) => (
                     <option key={w.id} value={w.id}>
@@ -765,7 +1155,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   className="luka-select"
                   value={pricingMode}
                   onChange={(e) => setPricingMode(e.target.value as PricingMode)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 >
                   <option value="FIXED_LOCAL">FIXED_LOCAL · 站点固定本币售价</option>
                   <option value="FX_FROM_USD">FX_FROM_USD · 按 USD 基准 × 汇率派生</option>
@@ -780,7 +1170,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   className="luka-input luka-num-nowrap"
                   value={localPriceDisplay}
                   onChange={(e) => setLocalPriceDisplay(e.target.value)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 />
               </label>
               <label>
@@ -792,11 +1182,14 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   className="luka-input luka-num-nowrap"
                   value={basePriceUSD}
                   onChange={(e) => setBasePriceUSD(e.target.value)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 />
               </label>
               <label>
-                <span>目标净毛利千分比（&gt;= 55 即 5.5%）</span>
+                <span className="luka-label-row">
+                  目标净毛利千分比（≥ 55 即 5.5%）
+                  <HelpTip text="55 代表 5.5% 净毛利底线，例如想设 10% 毛利则填 100；系统强制不可低于站点 PACK_MARGIN 毛利地板。" />
+                </span>
                 <input
                   type="number"
                   min={55}
@@ -804,7 +1197,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   className="luka-input luka-num-nowrap"
                   value={targetMarginPermille}
                   onChange={(e) => setTargetMarginPermille(Number(e.target.value))}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 />
               </label>
               <label>
@@ -813,7 +1206,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   className="luka-select"
                   value={containerType}
                   onChange={(e) => setContainerType(e.target.value as UnboxContainerType)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 >
                   {containerOptions.map((c) => (
                     <option key={c.type} value={c.type}>
@@ -831,7 +1224,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                     value={tagLabel}
                     onChange={(e) => setTagLabel(e.target.value)}
                     placeholder="HOT / CHASE"
-                    disabled={!canWrite}
+                    disabled={!formEditable}
                   />
                   <input
                     type="number"
@@ -839,7 +1232,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                     style={{ width: 88 }}
                     value={sortOrder}
                     onChange={(e) => setSortOrder(Number(e.target.value))}
-                    disabled={!canWrite}
+                    disabled={!formEditable}
                   />
                 </div>
               </label>
@@ -856,12 +1249,12 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   style={{ height: 30, fontSize: 12 }}
                   value={weightMode}
                   onChange={(e) => setWeightMode(e.target.value as WeightMode)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 >
                   <option value="INVERSE_VALUE">INVERSE_VALUE（默认 1/C_max 自动分票）</option>
                   <option value="MANUAL">MANUAL（单卡手工精调 1e8 票权）</option>
                 </select>
-                {canWrite && (
+                {formEditable && (
                   <>
                     <button
                       type="button"
@@ -946,7 +1339,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                             const val = e.target.value.toUpperCase();
                             setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, tier_code: val } : x)));
                           }}
-                          disabled={!canWrite}
+                          disabled={!formEditable}
                         />
                       </td>
                       <td>
@@ -958,7 +1351,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                             const val = e.target.value;
                             setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, label: val } : x)));
                           }}
-                          disabled={!canWrite}
+                          disabled={!formEditable}
                         />
                       </td>
                       <td>
@@ -967,7 +1360,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                           className="luka-input luka-num-nowrap"
                           style={{ height: 28, width: 130 }}
                           value={tier.target_weight}
-                          disabled={!canWrite || weightMode === 'MANUAL'}
+                          disabled={!formEditable || weightMode === 'MANUAL'}
                           onChange={(e) => {
                             const val = Math.max(1, Number(e.target.value) || 0);
                             setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, target_weight: val } : x)));
@@ -976,7 +1369,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                       </td>
                       <td className="luka-num-nowrap">{formatPctFromWeight(tier.target_weight)}</td>
                       <td>
-                        {canWrite && tiers.length > 3 && (
+                        {formEditable && tiers.length > 3 && (
                           <button
                             type="button"
                             className="luka-btn sm danger-ghost"
@@ -997,7 +1390,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   ? `档位票权合计：${tierWeightSum.toLocaleString()} / 100,000,000`
                   : `手工单卡票权合计：${manualWeightSum.toLocaleString()} / 100,000,000`}
               </span>
-              {canWrite && tiers.length < 6 && (
+              {formEditable && tiers.length < 6 && (
                 <button
                   type="button"
                   className="luka-btn sm"
@@ -1051,7 +1444,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                             className="luka-select"
                             style={{ height: 28, fontSize: 12 }}
                             value={it.tier_code}
-                            disabled={!canWrite}
+                            disabled={!formEditable}
                             onChange={(e) => {
                               const tc = e.target.value;
                               setPoolItems((prev) => prev.map((x, i) => (i === idx ? { ...x, tier_code: tc } : x)));
@@ -1072,7 +1465,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                               className="luka-input luka-num-nowrap"
                               style={{ height: 28, width: 120 }}
                               value={it.manual_weight ?? 0}
-                              disabled={!canWrite}
+                              disabled={!formEditable}
                               onChange={(e) => {
                                 const w = Math.max(0, Number(e.target.value) || 0);
                                 setPoolItems((prev) =>
@@ -1083,7 +1476,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                           </td>
                         )}
                         <td>
-                          {it.front_image_url && coverLayers.length < 3 && canWrite ? (
+                          {it.front_image_url && coverLayers.length < 3 && formEditable ? (
                             <button
                               type="button"
                               className="luka-btn sm"
@@ -1096,7 +1489,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                           )}
                         </td>
                         <td>
-                          {canWrite && (
+                          {formEditable && (
                             <button
                               type="button"
                               className="luka-btn sm danger-ghost"
@@ -1114,17 +1507,17 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
             </div>
 
             <div className="luka-actions-row" style={{ marginTop: 14 }}>
-              {canWrite && (
+              {formEditable && (
                 <button type="button" className="luka-btn primary" disabled={busy} onClick={() => void saveDraft()}>
                   {busy ? '处理中...' : isCreating ? '保存新草稿' : '保存草稿改动'}
                 </button>
               )}
-              {canWrite && selectedPack && (
+              {formEditable && selectedPack && (
                 <button type="button" className="luka-btn" disabled={busy} onClick={() => void runPreviewCompile()}>
                   预演 1e8 票表与 5.5% 毛利
                 </button>
               )}
-              {canPublish && selectedPack && selectedPack.latest_version_no === 0 && (
+              {formEditable && canPublish && selectedPack && selectedPack.latest_version_no === 0 && (
                 <button
                   type="button"
                   className="luka-btn primary"
@@ -1134,7 +1527,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   原子校验并发布上架 (v1)
                 </button>
               )}
-              {canPublish && selectedPack && selectedPack.latest_version_no > 0 && (
+              {formEditable && canPublish && selectedPack && selectedPack.latest_version_no > 0 && (
                 <button
                   type="button"
                   className="luka-btn primary"
@@ -1208,7 +1601,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                                 {sp.suggested_price_minor && sp.suggested_price_minor > 0 ? (
                                   <div className="luka-actions-row">
                                     <strong>{sp.currency} {formatMinor(sp.suggested_price_minor, spDec)}</strong>
-                                    {canWrite && sp.site_code === activeSite && (
+                                    {formEditable && sp.site_code === activeSite && (
                                       <button
                                         type="button"
                                         className="luka-btn sm"
@@ -1283,7 +1676,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
               <div style={{ width: 224 }}>
                 <PackCoverView
                   config={coverConfig}
-                  editable={canWrite}
+                  editable={formEditable}
                   selectedLayerIdx={selectedLayerIdx}
                   onSelectLayer={setSelectedLayerIdx}
                   onChangeLayers={setCoverLayers}
@@ -1297,11 +1690,11 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   type="checkbox"
                   checked={showTitleOnCover}
                   onChange={(e) => setShowTitleOnCover(e.target.checked)}
-                  disabled={!canWrite}
+                  disabled={!formEditable}
                 />
                 <span>封面叠印标题</span>
               </label>
-              {canWrite && coverLayers.length > 0 && (
+              {formEditable && coverLayers.length > 0 && (
                 <button
                   type="button"
                   className="luka-btn sm danger-ghost"
@@ -1312,7 +1705,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
               )}
             </div>
 
-            {canWrite && (
+            {formEditable && (
               <div style={{ display: 'grid', gap: 8 }}>
                 <label className="luka-btn" style={{ cursor: 'pointer', width: 'fit-content' }}>
                   上传自定义封面（CUSTOM_MEDIA）
@@ -1407,6 +1800,8 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
           </section>
         </div>
       </div>
+        </>
+      )}
 
       {/* S2.6 Read-Only Draft Autofill Helper Modal */}
       <PackDraftAutofillModal

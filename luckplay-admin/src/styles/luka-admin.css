@@ -1477,3 +1477,243 @@ code, pre, .luka-mono {
   overflow-x: auto;
   max-height: 280px;
 }
+
+/* Portal-mounted HelpTip popover (never clipped by table overflow or sticky headers) */
+.luka-help-popover-portal {
+  position: fixed;
+  z-index: 9999;
+  width: 290px;
+  max-width: calc(100vw - 24px);
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #171717;
+  color: #F8FAFC;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.52;
+  white-space: normal;
+  text-align: left;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* ============================================================================
+   Unified Global Aliases (fixes native-looking .l-btn / .l-input / .l-select /
+   .l-table / .luka-tabs / .luka-field / .luka-alert across ALL 25 Admin pages)
+   ============================================================================ */
+.l-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: 1px solid #D4D4D4;
+  background: #FFFFFF;
+  color: #171717;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background 140ms, border-color 140ms;
+}
+.l-btn:hover:not(:disabled) { background: #F5F5F5; }
+.l-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.l-btn.primary { background: #171717; border-color: #171717; color: #FFFFFF; }
+.l-btn.primary:hover:not(:disabled) { background: #2E2E2E; }
+.l-btn.danger,
+.l-btn.danger-ghost { background: #FFFFFF; border-color: #FCA5A5; color: #B91C1C; }
+.l-btn.danger:hover:not(:disabled),
+.l-btn.danger-ghost:hover:not(:disabled) { background: #FEF2F2; }
+.l-btn.sm { height: 28px; padding: 0 9px; font-size: 0.75rem; }
+
+.l-input,
+.l-select {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #D4D4D4;
+  background: #FFFFFF;
+  color: #171717;
+  font-size: 0.83rem;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 140ms, box-shadow 140ms;
+}
+.l-input:focus,
+.l-select:focus {
+  border-color: #2563EB;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.l-input:disabled,
+.l-select:disabled {
+  background: #F5F5F5;
+  color: #737373;
+  cursor: not-allowed;
+}
+
+.l-table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.l-table th {
+  text-align: left;
+  padding: 9px 10px;
+  color: #525252;
+  font-weight: 600;
+  background: #FAFAFA;
+  border-bottom: 1px solid #E5E5E5;
+  white-space: nowrap;
+  line-height: 1.35;
+}
+.l-table td {
+  padding: 9px 10px;
+  color: #171717;
+  border-bottom: 1px solid #F0F0F0;
+  vertical-align: middle;
+  line-height: 1.35;
+}
+.l-table tbody tr:hover { background: #FAFAFA; }
+
+.luka-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 9px;
+  background: #F3F4F6;
+  margin-bottom: 14px;
+}
+.luka-tab {
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 0.81rem;
+  font-weight: 600;
+  font-family: inherit;
+  color: #525252;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.luka-tab:hover { color: #171717; }
+.luka-tab.active {
+  background: #FFFFFF;
+  color: #171717;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.luka-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #404040;
+}
+.luka-field > input:not([type='checkbox']):not([type='radio']):not([type='file']),
+.luka-field > select,
+.luka-field > textarea {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #D4D4D4;
+  background: #FFFFFF;
+  color: #171717;
+  font-size: 0.83rem;
+  font-family: inherit;
+  outline: none;
+}
+.luka-field > input:focus,
+.luka-field > select:focus,
+.luka-field > textarea:focus {
+  border-color: #2563EB;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.luka-field > input:disabled,
+.luka-field > select:disabled,
+.luka-field > textarea:disabled {
+  background: #F5F5F5;
+  color: #737373;
+  cursor: not-allowed;
+}
+.luka-field-label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #525252;
+  margin-bottom: 4px;
+}
+
+.luka-alert {
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px solid #D4D4D4;
+  background: #FAFAFA;
+  color: #171717;
+  font-size: 0.83rem;
+  line-height: 1.45;
+}
+.luka-alert.success {
+  border-color: #86EFAC;
+  background: #F0FDF4;
+  color: #166534;
+}
+.luka-alert.error {
+  border-color: #FCA5A5;
+  background: #FEF2F2;
+  color: #991B1B;
+}
+
+.luka-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.luka-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #E5E5E5;
+  background: #FAFAFA;
+  margin-bottom: 14px;
+}
+.luka-filter-bar > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #525252;
+}
+
+.luka-pack-thumb {
+  width: 44px;
+  height: 58px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid #E5E5E5;
+  background: #0F172A;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.luka-pack-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

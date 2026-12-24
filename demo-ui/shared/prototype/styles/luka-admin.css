@@ -836,7 +836,7 @@ html.luka-modal-open {overflow:hidden;}
   position: absolute;
   bottom: calc(100% + 8px);
   left: 0;
-  z-index: 60;
+  z-index: 9999;
   width: 260px;
   max-width: min(300px, 78vw);
   padding: 8px 10px;
@@ -847,7 +847,7 @@ html.luka-modal-open {overflow:hidden;}
   font-weight: 400;
   line-height: 1.48;
   white-space: normal;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.34);
 }
 .luka-help-tip:hover .luka-help-popover,
 .luka-help-tip:focus-within .luka-help-popover {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { adminFetch, ApiError, hasPerm, type Operator, type Site } from '../../app/api';
+import { HelpTip } from '../../shared/HelpTip';
 import {
   ALLOWED_INTERNAL_ROUTES,
   MAX_ENABLED_BANNERS,
@@ -44,7 +45,8 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Form state
+  // List-first: editor modal/drawer only opens when clicking "+ 新增轮播图" or row "编辑"
+  const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AdminBanner | null>(null);
   const [title, setTitle] = useState('');
   const [titleEn, setTitleEn] = useState('');
@@ -92,10 +94,18 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
   }, [activeSite]);
 
   useEffect(() => {
+    setModalOpen(false);
+    setEditing(null);
     void loadBanners();
   }, [loadBanners]);
 
-  function resetForm() {
+  function closeEditor() {
+    setModalOpen(false);
+    setEditing(null);
+  }
+
+  function openCreateModal() {
+    if (!canWrite) return;
     setEditing(null);
     setTitle('');
     setTitleEn('');
@@ -113,10 +123,14 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
     setSortOrder('10');
     setStartsAt('');
     setEndsAt('');
-    setIsEnabled(true);
+    setIsEnabled(enabledCount < MAX_ENABLED_BANNERS);
+    setError(null);
+    setNotice(null);
+    setModalOpen(true);
   }
 
   function startEdit(b: AdminBanner) {
+    if (!canWrite) return;
     setEditing(b);
     setTitle(b.title);
     setTitleEn(b.title_i18n?.en ?? b.title ?? '');
@@ -137,6 +151,7 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
     setIsEnabled(b.is_enabled);
     setNotice(null);
     setError(null);
+    setModalOpen(true);
   }
 
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
@@ -160,7 +175,7 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
       }
       setImageKey(env.data.storage_key);
       setImagePreviewUrl(env.data.preview_url || env.data.public_url || '');
-      setNotice('横幅已上传至临时区（保存时自动转正为 perm/ 持久路径）');
+      setNotice('横幅已上传至临时区（点击保存时自动转正为 perm/ 持久路径）');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -190,6 +205,14 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
     });
     if (validationErr) {
       setError(validationErr);
+      return;
+    }
+
+    if (
+      !window.confirm(
+        `二次确认：确定${editing ? `更新轮播图「${title.trim()}」` : `新增轮播图「${title.trim()}」`}（状态：${isEnabled ? '启用' : '停用'}）？`,
+      )
+    ) {
       return;
     }
 
@@ -232,7 +255,7 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
         );
         setNotice(`已新增轮播图「${payload.title}」并转正图片至 perm/。`);
       }
-      resetForm();
+      closeEditor();
       await loadBanners();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
@@ -242,27 +265,30 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
   }
 
   async function handleDelete(b: AdminBanner) {
-    if (!canWrite || !activeSite) return;
-    if (!window.confirm(`确认删除轮播图「${b.title}」吗？`)) return;
+    if (!canWrite || !activeSite || saving) return;
+    if (!window.confirm(`二次确认：删除轮播图「${b.title}」吗？删除后将立即从前台移除。`)) return;
     setError(null);
     setNotice(null);
+    setSaving(true);
     try {
       await adminFetch(
         `/api/v1/admin/sites/${encodeURIComponent(activeSite)}/cms/banners/${encodeURIComponent(b.id)}`,
         { method: 'DELETE' },
       );
       setNotice(`已删除轮播图「${b.title}」。`);
-      if (editing?.id === b.id) resetForm();
+      if (editing?.id === b.id) closeEditor();
       await loadBanners();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setSaving(false);
     }
   }
 
   if (!activeSite) {
     return (
-      <div className="luka-card" style={{ padding: 24 }}>
-        请先在顶栏选择一个已授权的站点。
+      <div className="luka-card">
+        <div className="luka-empty">请先在顶栏选择一个已授权的站点。</div>
       </div>
     );
   }
@@ -271,252 +297,370 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
     <div>
       <div className="luka-page-head">
         <div>
-          <h1>首页轮播图配置（CMS Banners）</h1>
+          <h1>首页轮播图配置（{activeSite}）</h1>
           <p>
-            当前站点：<strong>{activeSite}</strong>
-            {currentSiteObj ? ` · ${currentSiteObj.currency} (${currentSiteObj.iana_timezone})` : ''}
-            {' · '}复用媒体库 `tmp/ → perm/` 转正，单站最多同时启用 {MAX_ENABLED_BANNERS} 张。
+            管理 C 端首页 Hero 横幅轮播（{currentSiteObj ? `${currentSiteObj.currency} · ${currentSiteObj.iana_timezone}` : activeSite}），单站最多同时启用 {MAX_ENABLED_BANNERS} 张；默认只读展示现有配置，点击新增或编辑才弹出表单。
           </p>
         </div>
-        <span className={`l-badge ${enabledCount >= MAX_ENABLED_BANNERS ? 'amber' : 'blue'}`}>
-          已启用 {enabledCount} / {MAX_ENABLED_BANNERS} 张
-        </span>
+        <div className="luka-actions-row">
+          <span className={`l-badge ${enabledCount >= MAX_ENABLED_BANNERS ? 'amber' : 'blue'}`}>
+            已启用 {enabledCount} / {MAX_ENABLED_BANNERS} 张
+          </span>
+          <button
+            type="button"
+            className="luka-btn primary"
+            disabled={!canWrite}
+            title={!canWrite ? '缺少 cms:banner:write 权限' : undefined}
+            onClick={openCreateModal}
+          >
+            + 新增轮播图
+          </button>
+          <button type="button" className="luka-btn" disabled={loading} onClick={() => void loadBanners()}>
+            {loading ? '刷新中...' : '刷新'}
+          </button>
+        </div>
       </div>
 
-      {notice && (
-        <div className="luka-alert success" style={{ marginBottom: 14 }}>
-          {notice}
+      {notice && <div className="luka-toast is-ok">{notice}</div>}
+      {error && !modalOpen && <div className="luka-toast is-err">{error}</div>}
+
+      {/* List-First Banners Table */}
+      <div className="luka-card">
+        <div className="luka-card-head">
+          <h2 className="luka-card-title">当前站点轮播图列表（{banners.length}）</h2>
+          <span className="l-badge gray">只读列表态 · 按排序权重升序展示</span>
         </div>
-      )}
-      {error && (
-        <div className="luka-alert error" style={{ marginBottom: 14 }}>
-          {error}
-        </div>
-      )}
 
-      {canWrite && (
-        <form className="luka-card" style={{ padding: 20, marginBottom: 18 }} onSubmit={handleSubmit}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>
-              {editing ? `编辑轮播图 #${editing.id}` : '新增首页轮播图'}
-            </h2>
-            {editing && (
-              <button type="button" className="l-btn" onClick={resetForm}>
-                取消编辑
-              </button>
-            )}
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-            <label className="luka-field">
-              <span>英文主标题（运营识别）*</span>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Crown Vault Live Now"
-                required
-              />
-            </label>
-            <label className="luka-field">
-              <span>排序权重（越小越靠前）</span>
-              <input
-                type="number"
-                value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value)}
-              />
-            </label>
-            <label className="luka-field">
-              <span>点击跳转类型</span>
-              <select
-                value={linkType}
-                onChange={(e) => {
-                  const next = e.target.value as BannerLinkType;
-                  setLinkType(next);
-                  if (next === 'NONE') setLinkTarget('');
-                  else if (next === 'CASHIER') setLinkTarget('/cashier');
-                  else if (next === 'ROUTE' && !(ALLOWED_INTERNAL_ROUTES as readonly string[]).includes(linkTarget)) {
-                    setLinkTarget('/packs');
-                  }
-                }}
-              >
-                <option value="NONE">NONE · 无跳转</option>
-                <option value="PACK">PACK · 指定卡包详情</option>
-                <option value="CASHIER">CASHIER · 充值收银台</option>
-                <option value="ROUTE">ROUTE · 站内白名单路由</option>
-                <option value="EXTERNAL">EXTERNAL · HTTPS 外链</option>
-              </select>
-            </label>
-            <label className="luka-field">
-              <span>跳转目标</span>
-              {linkType === 'ROUTE' ? (
-                <select value={linkTarget} onChange={(e) => setLinkTarget(e.target.value)}>
-                  {ALLOWED_INTERNAL_ROUTES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  disabled={linkType === 'NONE' || linkType === 'CASHIER'}
-                  value={linkType === 'CASHIER' ? '/cashier' : linkTarget}
-                  onChange={(e) => setLinkTarget(e.target.value)}
-                  placeholder={
-                    linkType === 'PACK'
-                      ? '输入雪花 Pack ID'
-                      : linkType === 'EXTERNAL'
-                        ? 'https://...'
-                        : '无需填写'
-                  }
-                />
-              )}
-            </label>
-          </div>
-
-          {/* 4-Lang Titles & Subtitles */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 12 }}>
-            <label className="luka-field">
-              <span>标题 (EN)</span>
-              <input type="text" value={titleEn} onChange={(e) => setTitleEn(e.target.value)} placeholder="English Title" />
-            </label>
-            <label className="luka-field">
-              <span>标题 (TH)</span>
-              <input type="text" value={titleTh} onChange={(e) => setTitleTh(e.target.value)} placeholder="หัวข้อภาษาไทย" />
-            </label>
-            <label className="luka-field">
-              <span>标题 (简中)</span>
-              <input type="text" value={titleZhHans} onChange={(e) => setTitleZhHans(e.target.value)} placeholder="简体中文标题" />
-            </label>
-            <label className="luka-field">
-              <span>标题 (繁中)</span>
-              <input type="text" value={titleZhHant} onChange={(e) => setTitleZhHant(e.target.value)} placeholder="繁體中文標題" />
-            </label>
-            <label className="luka-field">
-              <span>副标题 (EN)</span>
-              <input type="text" value={subEn} onChange={(e) => setSubEn(e.target.value)} placeholder="Optional subtitle" />
-            </label>
-            <label className="luka-field">
-              <span>副标题 (TH)</span>
-              <input type="text" value={subTh} onChange={(e) => setSubTh(e.target.value)} />
-            </label>
-            <label className="luka-field">
-              <span>副标题 (简中)</span>
-              <input type="text" value={subZhHans} onChange={(e) => setSubZhHans(e.target.value)} />
-            </label>
-            <label className="luka-field">
-              <span>副标题 (繁中)</span>
-              <input type="text" value={subZhHant} onChange={(e) => setSubZhHant(e.target.value)} />
-            </label>
-          </div>
-
-          {/* Image Upload + Schedule + Enable */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginTop: 12, alignItems: 'end' }}>
-            <label className="luka-field">
-              <span>横幅图片（推荐 16:5 PNG/WebP/JPG）*</span>
-              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading} onChange={(e) => void handleFileUpload(e)} />
-              {imageKey && <span className="luka-field-hint mono">{imageKey}</span>}
-            </label>
-            <label className="luka-field">
-              <span>定时上架 (UTC，留空立即生效)</span>
-              <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
-            </label>
-            <label className="luka-field">
-              <span>定时下架 (UTC，留空长期有效)</span>
-              <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, paddingBottom: 8 }}>
-              <input type="checkbox" checked={isEnabled} onChange={(e) => setIsEnabled(e.target.checked)} />
-              <span>启用展示（上线生效）</span>
-            </label>
-          </div>
-
-          {imagePreviewUrl && (
-            <div style={{ marginTop: 12 }}>
-              <img
-                src={imagePreviewUrl}
-                alt="Banner preview"
-                style={{ width: '100%', maxWidth: 560, maxHeight: 180, objectFit: 'cover', borderRadius: 10, border: '1px solid #e5e7eb' }}
-              />
-            </div>
-          )}
-
-          <div style={{ marginTop: 14, display: 'flex', gap: 10 }}>
-            <button type="submit" className="l-btn primary" disabled={saving || uploading}>
-              {saving ? '保存中...' : editing ? '保存修改' : '新增轮播图'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Banners Table */}
-      <div className="luka-card" style={{ padding: 16 }}>
-        <h2 style={{ margin: '0 0 12px', fontSize: 15 }}>当前站点轮播图列表</h2>
-        {loading ? (
-          <div style={{ padding: 20, color: '#6b7280' }}>加载中...</div>
-        ) : banners.length === 0 ? (
-          <div style={{ padding: 20, color: '#6b7280' }}>暂无轮播图配置，Web 首页将优雅隐藏轮播区块不占空位。</div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="luka-table">
-              <thead>
+        <div className="luka-table-wrap">
+          <table className="luka-table">
+            <thead>
+              <tr>
+                <th>横幅预览</th>
+                <th>标题（识别名 / 中文）</th>
+                <th>
+                  点击跳转
+                  <HelpTip text="支持跳转至指定卡包详情、收银台充值页、站内白名单路由或 HTTPS 外链。" />
+                </th>
+                <th>
+                  排序权重
+                  <HelpTip text="数字越小在 C 端轮播越靠前展示。" />
+                </th>
+                <th>生效排期 (UTC)</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
                 <tr>
-                  <th>预览</th>
-                  <th>标题</th>
-                  <th>跳转</th>
-                  <th>排序</th>
-                  <th>排期 (UTC)</th>
-                  <th>状态</th>
-                  {canWrite && <th>操作</th>}
+                  <td colSpan={7} className="luka-empty">
+                    正在加载轮播图配置...
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {banners.map((b) => (
+              ) : banners.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="luka-empty">
+                    暂无轮播图配置（Web 首页会自动隐藏轮播区不留白）。点击右上角「+ 新增轮播图」添加。
+                  </td>
+                </tr>
+              ) : (
+                banners.map((b) => (
                   <tr key={b.id}>
                     <td>
                       <img
                         src={b.image_url}
                         alt={b.title}
-                        style={{ width: 112, height: 40, objectFit: 'cover', borderRadius: 6 }}
+                        style={{
+                          width: 140,
+                          height: 48,
+                          objectFit: 'cover',
+                          borderRadius: 7,
+                          border: '1px solid #E5E5E5',
+                          display: 'block',
+                        }}
                       />
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{b.title}</div>
-                      <div style={{ fontSize: 12, color: '#6b7280' }}>{b.title_i18n?.['zh-Hans'] || ''}</div>
+                      <div style={{ fontWeight: 700 }}>{b.title}</div>
+                      <div className="luka-field-hint">
+                        {b.title_i18n?.['zh-Hans'] || b.title_i18n?.en || '—'}
+                      </div>
                     </td>
                     <td>
                       <span className="l-badge gray">{b.link_type}</span>
-                      {b.link_target && <div className="mono" style={{ fontSize: 11, marginTop: 2 }}>{b.link_target}</div>}
+                      {b.link_target && (
+                        <div className="luka-field-hint luka-mono" style={{ marginTop: 2 }}>
+                          {b.link_target}
+                        </div>
+                      )}
                     </td>
-                    <td className="mono">{b.sort_order}</td>
-                    <td style={{ fontSize: 12 }}>
-                      {b.starts_at ? b.starts_at.slice(0, 16) : '立即'} ~ {b.ends_at ? b.ends_at.slice(0, 16) : '长期'}
+                    <td className="luka-num-nowrap luka-mono">{b.sort_order}</td>
+                    <td className="luka-num-nowrap" style={{ fontSize: 12 }}>
+                      {b.starts_at ? b.starts_at.slice(0, 16).replace('T', ' ') : '立即'} ～{' '}
+                      {b.ends_at ? b.ends_at.slice(0, 16).replace('T', ' ') : '长期'}
                     </td>
                     <td>
                       <span className={`l-badge ${b.is_enabled ? 'green' : 'gray'}`}>
                         {b.is_enabled ? '已启用' : '已停用'}
                       </span>
                     </td>
-                    {canWrite && (
-                      <td>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button type="button" className="l-btn" onClick={() => startEdit(b)}>
-                            编辑
-                          </button>
-                          <button type="button" className="l-btn danger" onClick={() => void handleDelete(b)}>
-                            删除
-                          </button>
-                        </div>
-                      </td>
-                    )}
+                    <td>
+                      <div className="luka-actions-row">
+                        <button
+                          type="button"
+                          className="luka-btn sm primary"
+                          disabled={!canWrite}
+                          title={!canWrite ? '缺少 cms:banner:write 权限' : undefined}
+                          onClick={() => startEdit(b)}
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          className="luka-btn sm danger-ghost"
+                          disabled={!canWrite || saving}
+                          title={!canWrite ? '缺少 cms:banner:write 权限' : undefined}
+                          onClick={() => void handleDelete(b)}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {/* Create / Edit Modal Dialog */}
+      {modalOpen && canWrite && (
+        <div
+          className="luka-dialog-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !saving) closeEditor();
+          }}
+        >
+          <div className="luka-dialog" style={{ maxWidth: 860, maxHeight: '90vh', overflowY: 'auto' }}>
+            <div className="luka-sku-picker-head">
+              <div className="luka-actions-row">
+                <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
+                  {editing ? `编辑首页轮播图 #${editing.id}` : '新增首页轮播图'}
+                </h2>
+                <span className="l-badge amber">保存前二次确认</span>
+              </div>
+              <button type="button" className="luka-btn sm" disabled={saving} onClick={closeEditor}>
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} style={{ padding: 18 }}>
+              {error && <div className="luka-toast is-err">{error}</div>}
+
+              <div className="luka-policy-subcard">
+                <div className="luka-policy-subcard-head">
+                  <h3 className="luka-policy-subcard-title">1. 基础设置与跳转规则</h3>
+                </div>
+                <div className="luka-form-grid luka-form-grid-2">
+                  <label>
+                    <span>内部识别主标题 (EN) *</span>
+                    <input
+                      className="luka-input"
+                      type="text"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="例如 Crown Vault Live Now"
+                      required
+                    />
+                  </label>
+                  <label>
+                    <span className="luka-label-row">
+                      排序权重
+                      <HelpTip text="数字越小越靠前展示，建议按 10、20、30 间隔填写便于插队。" />
+                    </span>
+                    <input
+                      className="luka-input luka-mono"
+                      type="number"
+                      value={sortOrder}
+                      onChange={(e) => setSortOrder(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span>点击跳转类型</span>
+                    <select
+                      className="luka-select"
+                      value={linkType}
+                      onChange={(e) => {
+                        const next = e.target.value as BannerLinkType;
+                        setLinkType(next);
+                        if (next === 'NONE') setLinkTarget('');
+                        else if (next === 'CASHIER') setLinkTarget('/cashier');
+                        else if (
+                          next === 'ROUTE' &&
+                          !(ALLOWED_INTERNAL_ROUTES as readonly string[]).includes(linkTarget)
+                        ) {
+                          setLinkTarget('/packs');
+                        }
+                      }}
+                    >
+                      <option value="NONE">NONE · 仅展示不跳转</option>
+                      <option value="PACK">PACK · 指定卡包详情</option>
+                      <option value="CASHIER">CASHIER · 充值收银台</option>
+                      <option value="ROUTE">ROUTE · 站内白名单路由</option>
+                      <option value="EXTERNAL">EXTERNAL · HTTPS 外链</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>跳转目标</span>
+                    {linkType === 'ROUTE' ? (
+                      <select
+                        className="luka-select"
+                        value={linkTarget}
+                        onChange={(e) => setLinkTarget(e.target.value)}
+                      >
+                        {ALLOWED_INTERNAL_ROUTES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        className="luka-input luka-mono"
+                        type="text"
+                        disabled={linkType === 'NONE' || linkType === 'CASHIER'}
+                        value={linkType === 'CASHIER' ? '/cashier' : linkTarget}
+                        onChange={(e) => setLinkTarget(e.target.value)}
+                        placeholder={
+                          linkType === 'PACK'
+                            ? '输入雪花 Pack ID'
+                            : linkType === 'EXTERNAL'
+                              ? 'https://...'
+                              : '无需填写'
+                        }
+                      />
+                    )}
+                  </label>
+                </div>
+              </div>
+
+              <div className="luka-policy-subcard">
+                <div className="luka-policy-subcard-head">
+                  <h3 className="luka-policy-subcard-title">2. 横幅图片上传与排期</h3>
+                </div>
+                <div className="luka-form-grid luka-form-grid-2">
+                  <label className="luka-span-full">
+                    <span className="luka-label-row">
+                      横幅图片（推荐 16:5 PNG / WebP / JPG）*
+                      <HelpTip text="上传后自动进入临时区，点击保存后自动转正至 perm/ 持久目录并推送到 C 端。" />
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={uploading}
+                      onChange={(e) => void handleFileUpload(e)}
+                    />
+                    {imageKey && <span className="luka-field-hint luka-mono">{imageKey}</span>}
+                  </label>
+                  {imagePreviewUrl && (
+                    <div className="luka-span-full">
+                      <img
+                        src={imagePreviewUrl}
+                        alt="Banner preview"
+                        style={{
+                          width: '100%',
+                          maxHeight: 180,
+                          objectFit: 'cover',
+                          borderRadius: 10,
+                          border: '1px solid #E5E5E5',
+                        }}
+                      />
+                    </div>
+                  )}
+                  <label>
+                    <span>定时上架（UTC，留空立即生效）</span>
+                    <input
+                      className="luka-input luka-mono"
+                      type="datetime-local"
+                      value={startsAt}
+                      onChange={(e) => setStartsAt(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span>定时下架（UTC，留空长期有效）</span>
+                    <input
+                      className="luka-input luka-mono"
+                      type="datetime-local"
+                      value={endsAt}
+                      onChange={(e) => setEndsAt(e.target.value)}
+                    />
+                  </label>
+                  <label className="luka-check-row luka-span-full">
+                    <input
+                      type="checkbox"
+                      checked={isEnabled}
+                      onChange={(e) => setIsEnabled(e.target.checked)}
+                    />
+                    <span>启用展示（保存后上线生效，单站上限 {MAX_ENABLED_BANNERS} 张）</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="luka-policy-subcard">
+                <div className="luka-policy-subcard-head">
+                  <h3 className="luka-policy-subcard-title">3. 四语展示标题与副标题（可选，留空回落主标题）</h3>
+                </div>
+                <div className="luka-form-grid luka-form-grid-2">
+                  <label>
+                    <span>标题 · English</span>
+                    <input className="luka-input" value={titleEn} onChange={(e) => setTitleEn(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>副标题 · English</span>
+                    <input className="luka-input" value={subEn} onChange={(e) => setSubEn(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>标题 · 泰语 (TH)</span>
+                    <input className="luka-input" value={titleTh} onChange={(e) => setTitleTh(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>副标题 · 泰语 (TH)</span>
+                    <input className="luka-input" value={subTh} onChange={(e) => setSubTh(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>标题 · 简体中文</span>
+                    <input className="luka-input" value={titleZhHans} onChange={(e) => setTitleZhHans(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>副标题 · 简体中文</span>
+                    <input className="luka-input" value={subZhHans} onChange={(e) => setSubZhHans(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>标题 · 繁體中文</span>
+                    <input className="luka-input" value={titleZhHant} onChange={(e) => setTitleZhHant(e.target.value)} />
+                  </label>
+                  <label>
+                    <span>副标题 · 繁體中文</span>
+                    <input className="luka-input" value={subZhHant} onChange={(e) => setSubZhHant(e.target.value)} />
+                  </label>
+                </div>
+              </div>
+
+              <div className="luka-actions-row" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
+                <button type="button" className="luka-btn" disabled={saving} onClick={closeEditor}>
+                  取消
+                </button>
+                <button type="submit" className="luka-btn primary" disabled={saving || uploading}>
+                  {saving ? '保存中（已防重）...' : editing ? '确认保存修改' : '确认新增轮播图'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
