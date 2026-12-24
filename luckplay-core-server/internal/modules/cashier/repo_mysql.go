@@ -1178,3 +1178,251 @@ ORDER BY id ASC`
 	}
 	return out, rows.Err()
 }
+
+func (r *MySQLRepository) FindAttemptByID(ctx context.Context, attemptID idgen.ID) (PaymentAttempt, error) {
+	q := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts WHERE id = ? AND is_delete = 0 LIMIT 1`
+	a, err := scanPaymentAttempt(r.db.QueryRowContext(ctx, q, attemptID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return PaymentAttempt{}, ErrAttemptNotFound
+	}
+	return a, err
+}
+
+func (r *MySQLRepository) ListAdminPaymentAnomalies(ctx context.Context, filter ListPaymentAnomaliesFilter, nowUTC time.Time) ([]PaymentAnomalyItem, PaymentAnomalySummary, error) {
+	var summary PaymentAnomalySummary
+	cutoff24h := nowUTC.UTC().Add(-24 * time.Hour)
+
+	const sumQ = `
+SELECT
+    COALESCE(SUM(CASE WHEN pa.status = 'LATE_PAID_REFUND_PENDING' AND res.id IS NULL THEN 1 ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN pa.status = 'AMOUNT_MISMATCH_HOLD' AND res.id IS NULL THEN 1 ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN res.id IS NOT NULL THEN 1 ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN pa.status IN ('FAILED','EXPIRED') AND pa.created_at >= ? THEN 1 ELSE 0 END), 0)
+FROM br_payment_attempts pa
+LEFT JOIN br_payment_anomaly_resolutions res ON res.payment_attempt_id = pa.id AND res.is_delete = 0
+WHERE pa.site_code = ? AND pa.is_delete = 0
+  AND pa.status IN ('LATE_PAID_REFUND_PENDING','AMOUNT_MISMATCH_HOLD','FAILED','EXPIRED')`
+	if err := r.db.QueryRowContext(ctx, sumQ, cutoff24h, filter.SiteCode).Scan(
+		&summary.PendingLatePaidCount,
+		&summary.PendingMismatchCount,
+		&summary.ResolvedCount,
+		&summary.FailedOrExpired24hCount,
+	); err != nil {
+		return nil, PaymentAnomalySummary{}, err
+	}
+
+	var conds []string
+	var args []any
+	conds = append(conds, "pa.site_code = ?", "pa.is_delete = 0")
+	args = append(args, filter.SiteCode)
+
+	switch filter.Status {
+	case "ALL_ANOMALIES":
+		conds = append(conds, "pa.status IN ('LATE_PAID_REFUND_PENDING','AMOUNT_MISMATCH_HOLD')")
+	case StatusLatePaidRefundPending, StatusAmountMismatchHold, StatusFailed, StatusExpired:
+		conds = append(conds, "pa.status = ?")
+		args = append(args, filter.Status)
+	}
+
+	switch filter.Resolution {
+	case "UNRESOLVED":
+		conds = append(conds, "res.id IS NULL")
+	case "RESOLVED":
+		conds = append(conds, "res.id IS NOT NULL")
+	}
+
+	if filter.Purpose == PurposeTopup || filter.Purpose == PurposeShippingFee {
+		conds = append(conds, "pa.purpose = ?")
+		args = append(args, filter.Purpose)
+	}
+
+	if filter.Keyword != "" {
+		like := "%" + filter.Keyword + "%"
+		conds = append(conds, "(pa.attempt_no LIKE ? OR COALESCE(pa.provider_tx_id, '') LIKE ? OR COALESCE(u.public_uid, '') LIKE ?)")
+		args = append(args, like, like, like)
+	}
+
+	if filter.CursorID > 0 {
+		conds = append(conds, "pa.id < ?")
+		args = append(args, filter.CursorID)
+	}
+
+	limit := filter.Limit
+	if limit <= 0 || limit > MaxTopupListLimit {
+		limit = DefaultTopupListLimit
+	}
+	args = append(args, limit)
+
+	q := `
+SELECT
+    pa.id, pa.attempt_no, pa.site_code, pa.user_id, pa.purpose, pa.rail, pa.channel_code,
+    pa.provider_code, pa.provider_order_no, pa.provider_tx_id, pa.idempotency_key, pa.fx_rate_snapshot_id,
+    pa.wire_currency, pa.wire_amount_minor, pa.credit_currency, pa.credit_amount_minor,
+    pa.frozen_micro_usd, pa.fee_minor, pa.status, pa.cashier_url,
+    pa.pay_expires_at, pa.paid_at, pa.settled_at, pa.failure_reason, pa.version,
+    pa.created_at, pa.updated_at,
+    COALESCE(u.public_uid, ''),
+    res.id, res.anomaly_status_snapshot, res.resolution_action,
+    res.refund_tx_ref, res.refund_currency, res.refund_amount_minor,
+    res.resolution_note, res.provider_query_snapshot_json,
+    res.resolved_by_operator_id, res.create_by, res.resolved_at
+FROM br_payment_attempts pa
+LEFT JOIN bd_users u ON u.id = pa.user_id
+LEFT JOIN br_payment_anomaly_resolutions res ON res.payment_attempt_id = pa.id AND res.is_delete = 0
+WHERE ` + strings.Join(conds, " AND ") + `
+ORDER BY pa.id DESC
+LIMIT ?`
+
+	rows, err := r.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, PaymentAnomalySummary{}, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := make([]PaymentAnomalyItem, 0, limit)
+	for rows.Next() {
+		var a PaymentAttempt
+		var provTx sql.NullString
+		var fxID sql.NullInt64
+		var paidAt, settledAt sql.NullTime
+		var pubUID string
+
+		var resID sql.NullInt64
+		var resSnap, resAction, resTxRef, resCur, resNote, resActor sql.NullString
+		var resAmt sql.NullInt64
+		var resQueryJSON []byte
+		var resOpID sql.NullInt64
+		var resAt sql.NullTime
+
+		if err := rows.Scan(
+			&a.ID, &a.AttemptNo, &a.SiteCode, &a.UserID, &a.Purpose, &a.Rail, &a.ChannelCode,
+			&a.ProviderCode, &a.ProviderOrderNo, &provTx, &a.IdempotencyKey, &fxID,
+			&a.WireCurrency, &a.WireAmountMinor, &a.CreditCurrency, &a.CreditAmountMinor,
+			&a.FrozenMicroUSD, &a.FeeMinor, &a.Status, &a.CashierURL,
+			&a.PayExpiresAt, &paidAt, &settledAt, &a.FailureReason, &a.Version,
+			&a.CreatedAt, &a.UpdatedAt,
+			&pubUID,
+			&resID, &resSnap, &resAction,
+			&resTxRef, &resCur, &resAmt,
+			&resNote, &resQueryJSON,
+			&resOpID, &resActor, &resAt,
+		); err != nil {
+			return nil, PaymentAnomalySummary{}, err
+		}
+		if provTx.Valid {
+			a.ProviderTxID = provTx.String
+		}
+		if fxID.Valid && fxID.Int64 > 0 {
+			v := idgen.ID(fxID.Int64)
+			a.FXRateSnapshotID = &v
+		}
+		if paidAt.Valid {
+			t := paidAt.Time.UTC()
+			a.PaidAt = &t
+		}
+		if settledAt.Valid {
+			t := settledAt.Time.UTC()
+			a.SettledAt = &t
+		}
+		a.PayExpiresAt = a.PayExpiresAt.UTC()
+		a.CreatedAt = a.CreatedAt.UTC()
+		a.UpdatedAt = a.UpdatedAt.UTC()
+
+		item := PaymentAnomalyItem{
+			Attempt:       a,
+			UserPublicUID: pubUID,
+		}
+		if resID.Valid && resID.Int64 > 0 {
+			res := &PaymentAnomalyResolution{
+				ID:                    idgen.ID(resID.Int64),
+				PaymentAttemptID:      a.ID,
+				AttemptNo:             a.AttemptNo,
+				SiteCode:              a.SiteCode,
+				AnomalyStatusSnapshot: resSnap.String,
+				ResolutionAction:      resAction.String,
+				RefundTxRef:           resTxRef.String,
+				RefundCurrency:        resCur.String,
+				RefundAmountMinor:     resAmt.Int64,
+				ResolutionNote:        resNote.String,
+				ResolvedByOperatorID:  idgen.ID(resOpID.Int64),
+				ResolvedByActor:       resActor.String,
+			}
+			if len(resQueryJSON) > 0 {
+				res.ProviderQuerySnapshotJSON = json.RawMessage(resQueryJSON)
+			}
+			if resAt.Valid {
+				res.ResolvedAt = resAt.Time.UTC()
+			}
+			item.Resolution = res
+		}
+		items = append(items, item)
+	}
+	return items, summary, rows.Err()
+}
+
+func (r *MySQLRepository) CreatePaymentAnomalyResolutionTx(ctx context.Context, rec PaymentAnomalyResolution) (PaymentAnomalyResolution, error) {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return PaymentAnomalyResolution{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Lock the attempt row to guarantee status hasn't changed and serialize concurrent closeout attempts.
+	var attStatus, attSite, attNo string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT status, site_code, attempt_no
+		FROM br_payment_attempts
+		WHERE id = ? AND is_delete = 0
+		FOR UPDATE`, rec.PaymentAttemptID).Scan(&attStatus, &attSite, &attNo); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return PaymentAnomalyResolution{}, ErrAttemptNotFound
+		}
+		return PaymentAnomalyResolution{}, err
+	}
+	if !isResolvableAnomalyStatus(attStatus) {
+		return PaymentAnomalyResolution{}, ErrAttemptNotAnomalous
+	}
+
+	var existingID idgen.ID
+	err = tx.QueryRowContext(ctx, `
+		SELECT id FROM br_payment_anomaly_resolutions
+		WHERE payment_attempt_id = ? AND is_delete = 0 LIMIT 1`, rec.PaymentAttemptID).Scan(&existingID)
+	if err == nil && existingID > 0 {
+		return PaymentAnomalyResolution{}, ErrAnomalyAlreadyResolved
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return PaymentAnomalyResolution{}, err
+	}
+
+	rec.SiteCode = attSite
+	rec.AttemptNo = attNo
+	rec.AnomalyStatusSnapshot = attStatus
+
+	var queryJSONArg any
+	if len(rec.ProviderQuerySnapshotJSON) > 0 {
+		queryJSONArg = string(rec.ProviderQuerySnapshotJSON)
+	}
+
+	const ins = `
+INSERT INTO br_payment_anomaly_resolutions (
+    id, payment_attempt_id, attempt_no, site_code, anomaly_status_snapshot,
+    resolution_action, refund_tx_ref, refund_currency, refund_amount_minor,
+    resolution_note, provider_query_snapshot_json, resolved_by_operator_id, resolved_at,
+    is_delete, create_by, update_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`
+	if _, err := tx.ExecContext(ctx, ins,
+		rec.ID, rec.PaymentAttemptID, rec.AttemptNo, rec.SiteCode, rec.AnomalyStatusSnapshot,
+		rec.ResolutionAction, rec.RefundTxRef, rec.RefundCurrency, rec.RefundAmountMinor,
+		rec.ResolutionNote, queryJSONArg, rec.ResolvedByOperatorID, rec.ResolvedAt.UTC(),
+		rec.ResolvedByActor, rec.ResolvedByActor, rec.ResolvedAt.UTC(), rec.ResolvedAt.UTC(),
+	); err != nil {
+		if isMySQLDup(err) {
+			return PaymentAnomalyResolution{}, ErrAnomalyAlreadyResolved
+		}
+		return PaymentAnomalyResolution{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return PaymentAnomalyResolution{}, err
+	}
+	return rec, nil
+}

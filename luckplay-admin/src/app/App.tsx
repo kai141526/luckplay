@@ -12,6 +12,7 @@ import { WarehousePage } from '../modules/warehouse/WarehousePage';
 import { PackStudioPage } from '../modules/pack-studio/PackStudioPage';
 import { BannersPage } from '../modules/cms/BannersPage';
 import { CashoutReviewPage } from '../modules/cashout/CashoutReviewPage';
+import { AnomalyAuditPage } from '../modules/anomaly/AnomalyAuditPage';
 import { AntiAbusePage } from '../modules/risk/AntiAbusePage';
 import { ShippingZonesPage } from '../modules/shipping-zones/ShippingZonesPage';
 import { ProcurementPage } from '../modules/procurement/ProcurementPage';
@@ -167,6 +168,16 @@ export function App() {
         return <CmsPopupsPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'cashout-review':
         return <CashoutReviewPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+      case 'anomaly-audit':
+        return (
+          <AnomalyAuditPage
+            operator={operator}
+            perms={perms}
+            sites={sites}
+            activeSite={activeSite}
+            onNavigateCashout={() => setActiveView('cashout-review')}
+          />
+        );
       case 'risk-anti-abuse':
         return <AntiAbusePage operator={operator} perms={perms} activeSite={activeSite} />;
       case 'shipping-zones':

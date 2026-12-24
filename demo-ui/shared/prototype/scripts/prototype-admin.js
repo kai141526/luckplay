@@ -43,7 +43,7 @@ window.PV_ADMIN = (function () {
     }
     const MET = window.PV_ADMIN_METRICS, FXM = window.PV_ADMIN_FX, WMS = window.PV_ADMIN_WMS;
     const STU = window.PV_ADMIN_STUDIO, CSH = window.PV_ADMIN_CASHOUTS, GRW = window.PV_ADMIN_GROWTH;
-    const OPS = window.PV_ADMIN_OPS, CMS = window.PV_ADMIN_CMS, MKT = window.PV_ADMIN_MARKETING, JOBS = window.PV_ADMIN_JOBS, NTF = window.PV_ADMIN_NOTIFICATIONS, PNTF = window.PV_ADMIN_PLAYER_NOTIFS, AA = window.PV_ADMIN_ANTI_ABUSE, DRW = window.PV_ADMIN_RISK_DRAWER;
+    const OPS = window.PV_ADMIN_OPS, CMS = window.PV_ADMIN_CMS, MKT = window.PV_ADMIN_MARKETING, JOBS = window.PV_ADMIN_JOBS, NTF = window.PV_ADMIN_NOTIFICATIONS, PNTF = window.PV_ADMIN_PLAYER_NOTIFS, AA = window.PV_ADMIN_ANTI_ABUSE, ANOM = window.PV_ADMIN_ANOMALY, DRW = window.PV_ADMIN_RISK_DRAWER;
     const mount = document.getElementById('admin-app');
     const prevSbNav = mount ? mount.querySelector('.luka-sb-nav') : null;
     if (prevSbNav) state._sbScrollTop = prevSbNav.scrollTop;
@@ -68,6 +68,7 @@ window.PV_ADMIN = (function () {
       return r.status === 'PENDING_APPROVAL' || r.status === 'PENDING_2ND_SIGN' || r.status === 'ON_HOLD' || r.status === 'DISPATCHING';
     }).length;
     const aaUnrev = AA ? AA.getUnreviewedCount() : 0;
+    const anomPending = ANOM ? ANOM.getPendingCount() : 0;
     const toBuyCnt = byScope(D.PROCUREMENT_ORDERS).filter(function (p) { return p.status === 'TO_BUY'; }).length;
     const readyShipCnt = byScope(D.SHIPMENT_ROWS).filter(function (s) { return s.status === 'READY_TO_SHIP'; }).length;
     const notifUnread = NTF ? NTF.getCounts(state).unread : 0;
@@ -93,6 +94,7 @@ window.PV_ADMIN = (function () {
     else if (stock) mainHtml = WMS.renderStockPage(state);
     else if (view === 'tcg-packs') mainHtml = STU.renderPacksStudio(state);
     else if (view === 'risk-cashouts') mainHtml = CSH.renderCashouts(byScope, state);
+    else if (view === 'anomaly-audit' && ANOM) mainHtml = ANOM.renderPage(state);
     else if (view === 'risk-anti-abuse' && AA) mainHtml = AA.renderPage(state);
     else if (view === 'risk-users') mainHtml = GRW.renderUsers(state);
     else if (view === 'ful-procurement') mainHtml = OPS.renderProcurement(byScope, state);
@@ -113,7 +115,7 @@ window.PV_ADMIN = (function () {
     const GROUPS = [
       { id: 'g1', icon: 'coins', label: '财务与汇率', items: [['fin-overview', '资金与损益总览'], ['fin-fx', '手动汇率与通道配置']] },
       { id: 'g2', icon: 'vault', label: 'TCG 货品与卡包', badge: stockAnom, items: [...(access.stock?[['tcg-stock',assetText('卡牌库','卡牌庫','Card catalog'), stockAnom]]:[]), ['tcg-packs', '典藏卡包配置']] },
-      { id: 'g3', icon: 'shield', label: '风控与用户', badge: pendingCash + aaUnrev, items: [['risk-cashouts', '折现审批队列', pendingCash], ['risk-anti-abuse', '防羊毛与反作弊中心', aaUnrev], ['risk-users', '用户档案与女巫风控']] },
+      { id: 'g3', icon: 'shield', label: '风控与用户', badge: pendingCash + aaUnrev + anomPending, items: [['risk-cashouts', '折现审批队列', pendingCash], ['risk-anti-abuse', '防羊毛与反作弊中心', aaUnrev], ['anomaly-audit', '异常单与退款查证', anomPending], ['risk-users', '用户档案与女巫风控']] },
       { id: 'g4', icon: 'truck', label: '履约作业', badge: toBuyCnt + readyShipCnt, items: [...(access.warehouse?[['ful-warehouse',assetText('主仓作业','主倉作業','Warehouse')]]:[]),['ful-procurement', '采购清单', toBuyCnt], ['ful-shipments', '发货工作台', readyShipCnt], ['ful-shipping-zones', assetText('邮费配置','運費設定','Shipping Rates')]] },
       { id: 'g5', icon: 'rewards', label: '营销中心', items: [['mkt-overview', '营销概览与托管池'], ['mkt-campaigns', '活动与周签排期'], ['mkt-vouchers', '卡券模板与发券台'], ['mkt-redeem', '兑换码中心'], ['growth-c2c', '好友邀请试运行']] },
       { id: 'g6', icon: 'packs', label: '内容管理 CMS', items: [['growth-cms', '轮播图与常见问题'], ['cms-popups', 'C 端公告与玩家消息']] },
@@ -258,6 +260,7 @@ window.PV_ADMIN = (function () {
     if (NTF && NTF.bindEvents) NTF.bindEvents(mount, state, rerenderAdmin);
     if (PNTF && PNTF.bindEvents) PNTF.bindEvents(mount, state, rerenderAdmin);
     if (AA && AA.bindEvents) AA.bindEvents(mount, state, rerenderAdmin);
+    if (ANOM && ANOM.bindEvents) ANOM.bindEvents(mount, state, rerenderAdmin);
 
     const nextSbNav = mount.querySelector('.luka-sb-nav');
     if (nextSbNav && typeof state._sbScrollTop === 'number') {

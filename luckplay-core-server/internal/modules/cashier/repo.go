@@ -49,6 +49,11 @@ type Repository interface {
 	SeedTreasuryReserveTx(ctx context.Context, siteCode string, rail ledger.Rail, addMicroUSD int64, actor string, nowUTC time.Time) (TreasurySeedResult, error)
 	ListTreasurySnapshots(ctx context.Context) ([]solvency.SiteState, []solvency.RailCoverBucket, error)
 
+	// Admin payment anomaly audit & manual refund closeout (:9443)
+	FindAttemptByID(ctx context.Context, attemptID idgen.ID) (PaymentAttempt, error)
+	ListAdminPaymentAnomalies(ctx context.Context, filter ListPaymentAnomaliesFilter, nowUTC time.Time) ([]PaymentAnomalyItem, PaymentAnomalySummary, error)
+	CreatePaymentAnomalyResolutionTx(ctx context.Context, rec PaymentAnomalyResolution) (PaymentAnomalyResolution, error)
+
 	// Inspection helpers for verification/tests
 	GetRailWatermark(ctx context.Context, userID idgen.ID, rail ledger.Rail) (ledger.RailWatermarkState, bool, error)
 	ListOutboxEventsByAggregate(ctx context.Context, aggregateType, aggregateID string) ([]OutboxEventRow, error)

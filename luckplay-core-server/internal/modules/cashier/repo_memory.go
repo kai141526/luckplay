@@ -36,22 +36,24 @@ type MemoryRepository struct {
 	attemptByNo  map[string]idgen.ID
 	attemptIdem  map[string]idgen.ID
 	providerTxs  map[string]idgen.ID
-	solvencyMap  map[string]*solvency.SiteState
-	railCovers   map[string]*solvency.RailCoverBucket
-	outboxEvents []OutboxEventRow
+	solvencyMap        map[string]*solvency.SiteState
+	railCovers         map[string]*solvency.RailCoverBucket
+	outboxEvents       []OutboxEventRow
+	anomalyResolutions map[idgen.ID]*PaymentAnomalyResolution
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		users:        make(map[idgen.ID]*memUserState),
-		wallets:      make(map[idgen.ID]*ledger.Account),
-		railNets:     make(map[string]*ledger.RailWatermarkState),
-		attemptsByID: make(map[idgen.ID]*PaymentAttempt),
-		attemptByNo:  make(map[string]idgen.ID),
-		attemptIdem:  make(map[string]idgen.ID),
-		providerTxs:  make(map[string]idgen.ID),
-		solvencyMap:  make(map[string]*solvency.SiteState),
-		railCovers:   make(map[string]*solvency.RailCoverBucket),
+		users:              make(map[idgen.ID]*memUserState),
+		wallets:            make(map[idgen.ID]*ledger.Account),
+		railNets:           make(map[string]*ledger.RailWatermarkState),
+		attemptsByID:       make(map[idgen.ID]*PaymentAttempt),
+		attemptByNo:        make(map[string]idgen.ID),
+		attemptIdem:        make(map[string]idgen.ID),
+		providerTxs:        make(map[string]idgen.ID),
+		solvencyMap:        make(map[string]*solvency.SiteState),
+		railCovers:         make(map[string]*solvency.RailCoverBucket),
+		anomalyResolutions: make(map[idgen.ID]*PaymentAnomalyResolution),
 	}
 }
 
@@ -567,4 +569,117 @@ func (m *MemoryRepository) ListTreasurySnapshots(_ context.Context) ([]solvency.
 		rails = append(rails, *rv)
 	}
 	return sites, rails, nil
+}
+
+func (m *MemoryRepository) FindAttemptByID(_ context.Context, attemptID idgen.ID) (PaymentAttempt, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	att, ok := m.attemptsByID[attemptID]
+	if !ok {
+		return PaymentAttempt{}, ErrAttemptNotFound
+	}
+	return *att, nil
+}
+
+func (m *MemoryRepository) ListAdminPaymentAnomalies(_ context.Context, filter ListPaymentAnomaliesFilter, nowUTC time.Time) ([]PaymentAnomalyItem, PaymentAnomalySummary, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var summary PaymentAnomalySummary
+	cutoff24h := nowUTC.UTC().Add(-24 * time.Hour)
+	kw := strings.ToLower(strings.TrimSpace(filter.Keyword))
+
+	all := make([]PaymentAnomalyItem, 0)
+	for _, att := range m.attemptsByID {
+		if att.SiteCode != filter.SiteCode {
+			continue
+		}
+		res := m.anomalyResolutions[att.ID]
+		if att.Status == StatusLatePaidRefundPending && res == nil {
+			summary.PendingLatePaidCount++
+		}
+		if att.Status == StatusAmountMismatchHold && res == nil {
+			summary.PendingMismatchCount++
+		}
+		if res != nil {
+			summary.ResolvedCount++
+		}
+		if (att.Status == StatusFailed || att.Status == StatusExpired) && !att.CreatedAt.Before(cutoff24h) {
+			summary.FailedOrExpired24hCount++
+		}
+
+		// Filter status
+		switch filter.Status {
+		case "ALL_ANOMALIES":
+			if att.Status != StatusLatePaidRefundPending && att.Status != StatusAmountMismatchHold {
+				continue
+			}
+		case StatusLatePaidRefundPending, StatusAmountMismatchHold, StatusFailed, StatusExpired:
+			if att.Status != filter.Status {
+				continue
+			}
+		}
+		if filter.Resolution == "UNRESOLVED" && res != nil {
+			continue
+		}
+		if filter.Resolution == "RESOLVED" && res == nil {
+			continue
+		}
+		if filter.Purpose != "ALL" && att.Purpose != filter.Purpose {
+			continue
+		}
+		if filter.CursorID > 0 && att.ID >= filter.CursorID {
+			continue
+		}
+		pubUID := ""
+		if u, ok := m.users[att.UserID]; ok {
+			pubUID = u.PublicUID
+		}
+		if kw != "" {
+			if !strings.Contains(strings.ToLower(att.AttemptNo), kw) &&
+				!strings.Contains(strings.ToLower(att.ProviderTxID), kw) &&
+				!strings.Contains(strings.ToLower(pubUID), kw) {
+				continue
+			}
+		}
+		var resCopy *PaymentAnomalyResolution
+		if res != nil {
+			cp := *res
+			resCopy = &cp
+		}
+		all = append(all, PaymentAnomalyItem{
+			Attempt:       *att,
+			UserPublicUID: pubUID,
+			Resolution:    resCopy,
+		})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].Attempt.ID > all[j].Attempt.ID })
+	limit := filter.Limit
+	if limit <= 0 || limit > MaxTopupListLimit {
+		limit = DefaultTopupListLimit
+	}
+	if len(all) > limit {
+		all = all[:limit]
+	}
+	return all, summary, nil
+}
+
+func (m *MemoryRepository) CreatePaymentAnomalyResolutionTx(_ context.Context, rec PaymentAnomalyResolution) (PaymentAnomalyResolution, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	att, ok := m.attemptsByID[rec.PaymentAttemptID]
+	if !ok {
+		return PaymentAnomalyResolution{}, ErrAttemptNotFound
+	}
+	if !isResolvableAnomalyStatus(att.Status) {
+		return PaymentAnomalyResolution{}, ErrAttemptNotAnomalous
+	}
+	if _, exists := m.anomalyResolutions[rec.PaymentAttemptID]; exists {
+		return PaymentAnomalyResolution{}, ErrAnomalyAlreadyResolved
+	}
+	rec.SiteCode = att.SiteCode
+	rec.AttemptNo = att.AttemptNo
+	rec.AnomalyStatusSnapshot = att.Status
+	cp := rec
+	m.anomalyResolutions[rec.PaymentAttemptID] = &cp
+	return rec, nil
 }

@@ -51,6 +51,7 @@
   1. 登录 `https://tl-merchant.toppayment.com/` 绑定 Google Authenticator，在「个人中心 → 个人信息」复制 `merchantCode`（形如 `S820211021094748000001`）；
   2. 在「收付款配置 → API 配置」上传我方生成的 **商户 RSA 公钥**，并下载保存 **TopPay 平台公钥**；
   3. 联系客户经理或在商户后台将 **Zone 3 固定公网出口 IP** 加入 API **IP 白名单**（否则代收/代付请求会被网关拒绝）。
+- **真通道异常单与原路退款查证联动**：当真实回调触发 `LATE_PAID_REFUND_PENDING`（迟到付款）或 `AMOUNT_MISMATCH_HOLD`（金额/币种不符挂起）时，财务须在 Admin「异常单与退款查证」先触发经 Zone 3 的 `/gateway/query` 单次原单查证，再在通道后台/对公渠道完成原路退款（USDT 须避开交易所共享热钱包地址）后登记退款流水号核销闭环（详细操作 SOP 见 [S9.1 §3.1](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)）。
 
 #### 1.2 TopPay 泰国 & USDT 环境变量清单（仅驻留 Zone 3 `luckplay-external-hub`）
 

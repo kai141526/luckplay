@@ -35,6 +35,9 @@ func (h *HTTPHandler) RegisterPublicRoutes(pr *httpx.PublicRouter) {
 func (h *HTTPHandler) RegisterAdminRoutes(ar *httpx.AdminRouter) {
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/sites/{site}/treasury/summary", PermTreasuryReserveWrite, h.handleAdminTreasurySummary)
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/sites/{site}/treasury/seed", PermTreasuryReserveWrite, h.handleAdminSeedTreasury)
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/payment-anomalies", PermCashoutRead, h.handleAdminListPaymentAnomalies)
+	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/payment-anomalies/{attempt_id}/query-provider", PermCashoutReconcile, h.handleAdminQueryPayinProvider)
+	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/payment-anomalies/{attempt_id}/resolve", PermCashoutReconcile, h.handleAdminResolvePaymentAnomaly)
 }
 
 func (h *HTTPHandler) handleWalletSummary(w http.ResponseWriter, r *http.Request) {
@@ -285,4 +288,188 @@ func (h *HTTPHandler) handleAdminSeedTreasury(w http.ResponseWriter, r *http.Req
 		"rail":                   res.RailBucket.Rail,
 		"rail_reserve_micro_usd": res.RailBucket.UnencumberedReserveMicroUSD,
 	})
+}
+
+func (h *HTTPHandler) handleAdminListPaymentAnomalies(w http.ResponseWriter, r *http.Request) {
+	ac, ok := adminauth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "ADMIN_AUTH_REQUIRED", "admin authentication required")
+		return
+	}
+	op := ac.Operator
+	q := r.URL.Query()
+	siteCode := strings.ToUpper(strings.TrimSpace(q.Get("site_code")))
+	if siteCode == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_SITE_CODE", "site_code query parameter is required")
+		return
+	}
+	if !op.CanAccessSite(siteCode) {
+		httpx.WriteError(w, r, http.StatusForbidden, "SITE_FORBIDDEN", "operator not authorized for site")
+		return
+	}
+	var cursorID idgen.ID
+	if rawCursor := strings.TrimSpace(q.Get("cursor_id")); rawCursor != "" {
+		parsed, err := idgen.ParseID(rawCursor)
+		if err != nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_CURSOR", "invalid cursor_id")
+			return
+		}
+		cursorID = parsed
+	}
+	limit := DefaultTopupListLimit
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		v, err := strconv.Atoi(rawLimit)
+		if err != nil || v <= 0 || v > MaxTopupListLimit {
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_LIMIT", "limit must be between 1 and 100")
+			return
+		}
+		limit = v
+	}
+
+	res, err := h.svc.ListAdminPaymentAnomalies(r.Context(), ListPaymentAnomaliesFilter{
+		SiteCode:   siteCode,
+		Status:     q.Get("status"),
+		Resolution: q.Get("resolution"),
+		Purpose:    q.Get("purpose"),
+		Keyword:    q.Get("keyword"),
+		CursorID:   cursorID,
+		Limit:      limit,
+	})
+	if err != nil {
+		if errors.Is(err, ErrInvalidResolutionInput) {
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+			return
+		}
+		httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list payment anomalies")
+		return
+	}
+	httpx.WriteOK(w, r, res)
+}
+
+func (h *HTTPHandler) handleAdminQueryPayinProvider(w http.ResponseWriter, r *http.Request) {
+	ac, ok := adminauth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "ADMIN_AUTH_REQUIRED", "admin authentication required")
+		return
+	}
+	op := ac.Operator
+	attemptID, err := idgen.ParseID(strings.TrimSpace(r.PathValue("attempt_id")))
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_ATTEMPT_ID", "invalid attempt_id")
+		return
+	}
+	res, err := h.svc.QueryPayinFromProvider(r.Context(), attemptID, op.CanAccessSite)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrAttemptNotFound):
+			httpx.WriteError(w, r, http.StatusNotFound, "ATTEMPT_NOT_FOUND", "payment attempt not found")
+		case errors.Is(err, ErrSiteUnavailable):
+			httpx.WriteError(w, r, http.StatusForbidden, "SITE_FORBIDDEN", "operator not authorized for site")
+		case errors.Is(err, ErrProviderQueryUnsupported):
+			httpx.WriteError(w, r, http.StatusNotImplemented, "PROVIDER_QUERY_UNSUPPORTED", "provider query is not configured")
+		case errors.Is(err, ErrProviderUnavailable):
+			httpx.WriteError(w, r, http.StatusBadGateway, "PROVIDER_QUERY_FAILED", err.Error())
+		default:
+			httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to query payment provider")
+		}
+		return
+	}
+	if h.adminAuth != nil {
+		_ = h.adminAuth.RecordAudit(
+			r.Context(),
+			op,
+			res.SiteCode,
+			"PAYMENT_ANOMALY_PROVIDER_QUERY",
+			"PAYMENT_ATTEMPT",
+			res.AttemptNo,
+			httpx.RequestIDFromContext(r.Context()),
+			map[string]any{"local_status": res.LocalStatus},
+			map[string]any{
+				"provider_status":   res.ProviderResult.Status,
+				"provider_tx_id":    res.ProviderResult.ProviderTxID,
+				"wire_currency":     res.ProviderResult.WireCurrency,
+				"wire_amount_minor": res.ProviderResult.WireAmountMinor,
+			},
+		)
+	}
+	httpx.WriteOK(w, r, res)
+}
+
+func (h *HTTPHandler) handleAdminResolvePaymentAnomaly(w http.ResponseWriter, r *http.Request) {
+	ac, ok := adminauth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "ADMIN_AUTH_REQUIRED", "admin authentication required")
+		return
+	}
+	op := ac.Operator
+	attemptID, err := idgen.ParseID(strings.TrimSpace(r.PathValue("attempt_id")))
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_ATTEMPT_ID", "invalid attempt_id")
+		return
+	}
+	var body struct {
+		ResolutionAction          string          `json:"resolution_action"`
+		RefundTxRef               string          `json:"refund_tx_ref"`
+		RefundCurrency            string          `json:"refund_currency"`
+		RefundAmountMinor         int64           `json:"refund_amount_minor"`
+		ResolutionNote            string          `json:"resolution_note"`
+		ProviderQuerySnapshotJSON json.RawMessage `json:"provider_query_snapshot_json,omitempty"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "invalid resolution payload")
+		return
+	}
+
+	rec, err := h.svc.ResolvePaymentAnomaly(r.Context(), ResolvePaymentAnomalyInput{
+		AttemptID:                 attemptID,
+		ResolutionAction:          body.ResolutionAction,
+		RefundTxRef:               body.RefundTxRef,
+		RefundCurrency:            body.RefundCurrency,
+		RefundAmountMinor:         body.RefundAmountMinor,
+		ResolutionNote:            body.ResolutionNote,
+		ProviderQuerySnapshotJSON: body.ProviderQuerySnapshotJSON,
+		OperatorID:                op.ID,
+		Actor:                     op.ActorTag(),
+	}, op.CanAccessSite)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrAttemptNotFound):
+			httpx.WriteError(w, r, http.StatusNotFound, "ATTEMPT_NOT_FOUND", "payment attempt not found")
+		case errors.Is(err, ErrSiteUnavailable):
+			httpx.WriteError(w, r, http.StatusForbidden, "SITE_FORBIDDEN", "operator not authorized for site")
+		case errors.Is(err, ErrAttemptNotAnomalous):
+			httpx.WriteError(w, r, http.StatusConflict, "ATTEMPT_NOT_ANOMALOUS", err.Error())
+		case errors.Is(err, ErrAnomalyAlreadyResolved):
+			httpx.WriteError(w, r, http.StatusConflict, "ANOMALY_ALREADY_RESOLVED", "payment anomaly has already been resolved")
+		case errors.Is(err, ErrInvalidResolutionInput):
+			httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		default:
+			httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to resolve payment anomaly")
+		}
+		return
+	}
+
+	if h.adminAuth != nil {
+		_ = h.adminAuth.RecordAudit(
+			r.Context(),
+			op,
+			rec.SiteCode,
+			"PAYMENT_ANOMALY_RESOLVED",
+			"PAYMENT_ATTEMPT",
+			rec.AttemptNo,
+			httpx.RequestIDFromContext(r.Context()),
+			map[string]any{"anomaly_status": rec.AnomalyStatusSnapshot},
+			map[string]any{
+				"resolution_id":       rec.ID.String(),
+				"resolution_action":   rec.ResolutionAction,
+				"refund_tx_ref":       rec.RefundTxRef,
+				"refund_currency":     rec.RefundCurrency,
+				"refund_amount_minor": rec.RefundAmountMinor,
+				"resolution_note":     rec.ResolutionNote,
+			},
+		)
+	}
+	httpx.WriteOK(w, r, rec)
 }
