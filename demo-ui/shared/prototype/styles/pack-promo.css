@@ -1,0 +1,49 @@
+.pack-slot-caption {
+  width: 100%;
+  margin-top: auto;
+  padding-top: var(--name-gap);
+}
+.hot-packs-grid .pack-slot-caption .pack-slot-name { margin-top: 0; }
+.pack-promo-pill {
+  display: inline-block;
+  vertical-align: middle;
+  border-radius: 20px;
+  padding: 2px 8px;
+  background: #2f5bf9;
+  color: white;
+  font: 700 var(--ui-caption, 12px)/16px var(--font-body);
+  letter-spacing: .025em;
+  text-transform: uppercase;
+}
+.pack-slot-caption .pack-promo-pill { margin-bottom: 5px; }
+.pack-promo-pill[data-kind="GRAIL_UP"] { background: #d6bc82; color: #32250f; }
+.pack-promo-pill[data-kind="LIMITED"] { background: #43516a; color: #fff; }
+.pack-slot-price s, #paid-open-btn s {
+  font-size: .78em;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.pack-slot-price s { color: var(--ink-muted); }
+.hot-packs-grid .pack-slot-caption:has(.pack-slot-price s) { padding-top: calc(var(--name-gap) + 2px); & s { line-height: 1; } }
+.cinema-stage .pack-promo-strip {
+  width: fit-content;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 auto 8px;
+  padding: 5px 8px;
+  border: 1px solid #ffffff38;
+  border-radius: 12px;
+  background: #1b2330dc;
+  color: #fff;
+  font: 500 clamp(var(--ui-caption, 12px), 2.9vw, 13px)/1.45 var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+.pack-promo-strip time { color: #d3dae5; white-space: nowrap; }
+.pack-promo-strip time::before { content: "· "; }
+.pack-promo-editor summary { cursor: pointer; font-weight: 650; }
+.pack-promo-editor form { display: grid; gap: 12px; margin-top: 14px; }
+.pack-promo-editor [hidden] { display: none; }
+.pack-promo-editor output { display: block; font-size: 13px; }

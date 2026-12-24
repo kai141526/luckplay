@@ -1,0 +1,206 @@
+/* One quiet list. Price and actions share a baseline in every row. */
+.vl {
+  --vl-pad: clamp(14px,2.2vw,32px);
+  --vl-cta: 344px;
+  --vl-ruler: 44px minmax(0,1fr) 130px var(--vl-cta);
+  --vl-size: 92px;
+  width:min(100%, 1152px); margin: 8px auto 60px;
+  font: 500 15px/1.35 var(--font-body); color:var(--vg-ink);
+}
+.vl[data-mode="locked"] {--vl-ruler: minmax(0,1fr) 130px;}
+.vl:is([data-mode="shipping"],[data-mode="batch"]) {--vl-cta:190px;}
+.vl :is(button,label), #pv-modal-card button {touch-action:manipulation;}
+.vl button:where(:not(.acct-empty-cta)) {font:inherit; text-align:inherit; color:inherit; background:none; border:none; padding:0; cursor:pointer; box-shadow:none;}
+.vl .acct-empty-cta {min-height:44px;padding:0 20px;}
+.vl .vl-tools:has(+.pv-empty-card) {margin-bottom:10px;}
+.vl button:disabled {cursor:default; opacity:.65;}
+.vl :is(button,input):focus-visible, #pv-modal-card :is(button,input,summary,[tabindex]):focus-visible {
+  outline:3px solid var(--accent-link); outline-offset:2px; border-radius:8px;
+}
+.vl-heading,.vl-tools,.vl-toggle,.vl-tools button,.vl-all,.vl-hit,.vl-meta,.vl-dock,.vl-actions,.vl-batch,.vl-sell,.vl-cash,.vl-receipt {
+  display:flex; align-items:center;
+}
+.vl-heading {justify-content:space-between; gap:12px; margin-bottom:18px;}
+.vl-heading h1 {font:700 28px/1.14 var(--font-body); letter-spacing:-.035em; margin:0; color:var(--vg-ink);}
+.vl-tools {gap:12px; flex-wrap:wrap; justify-content:flex-end;}
+.vl-tools button {min-height:44px; padding:0 10px; gap:7px; border-radius:10px; font-size:14px; font-weight:600; color:var(--vg-muted);}
+.vl-tools .vl-toggle {color:var(--vg-body); padding:0 15px; background:var(--vg-secondary); border:1px solid var(--vg-control-line);}
+.vl-ship-guide {margin:-8px 0 18px; font-size:14px; color:var(--vg-body);}
+.vl-ship-guide button {color:var(--accent-link);text-decoration:underline;}
+.vl-surface {border:1px solid var(--vg-edge); border-radius:18px; background:var(--vg-finish);}
+.vl-list {margin:0; padding:0; list-style:none;}
+.vl-cols, .vl-row {
+  display:grid; grid-template-columns: var(--vl-ruler); gap:16px; align-items:center;
+  padding:0 var(--vl-pad) 0 calc(var(--vl-pad) - 10px); text-align:right;
+}
+.vl-cols {height:54px; font-weight:600; font-size:13px; color:var(--vg-muted);}
+.vl-cols > :first-child {grid-column:1/3; justify-self:start;}
+.vl[data-mode="locked"] .vl-cols > :first-child {grid-column:1;}
+.vl[data-mode="locked"] :is(.vl-row,.vl-cols) {padding-left:var(--vl-pad);}
+.vl-all,.vl-hit {cursor:pointer; min-height:44px; text-align:left;}
+.vl-hit {width:44px; justify-content:center;}
+.vl-hit:has(:disabled) {opacity:.5;cursor:default;}
+.vl-all {padding-right:8px; gap:14px; margin-left:12px;}
+.vl :is(.vl-hit,.vl-all) input {
+  position:relative; appearance:none; -webkit-appearance:none; cursor:inherit;
+  color:var(--vg-on-ceramic); width:20px; height:20px; margin:0; border:1.3px solid var(--vg-muted);
+  border-radius:6px; background:var(--vg-secondary); display:grid; place-items:center;
+}
+.vl input:is(:checked,:indeterminate) {background:var(--vg-ceramic);border-color:var(--vg-ceramic);}
+.vl input:checked::before {content:'';width:9px;height:5px; border:solid var(--vg-on-ceramic);
+  border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg);}
+.vl input:indeterminate::before {content:'';width:10px;height:2px;background:var(--vg-on-ceramic);}
+.vl-row {position:relative; min-height:126px; border-top:1px solid var(--vg-edge); scroll-margin:80px 0 180px;}
+.vl-row:last-child {border-radius:0 0 17px 17px;}
+.vl-row.is-checked {background:color-mix(in srgb,var(--vg-positive-bg) 52%, transparent);}
+.vl-row .vl-card {min-width:0; display:flex; align-items:center; gap:24px; width:max-content; max-width:100%; text-align:left; padding:14px 0;}
+.vl-art {width:68px; height:var(--vl-size); flex:none; display:flex; justify-content:center; align-items:center;}
+.vl .vl-art .prize-visual.sz-vault {
+  display:flex; height:100%; width:auto; max-width:100%; align-items:center;
+  filter:drop-shadow(0 3px 5px rgb(16 23 39 / .16)); transition:transform .18s ease;
+}
+.vl-art .is-slab {aspect-ratio:3/5;}
+.vl-copy {display:flex; flex-direction:column; gap:7px; min-width:0;}
+.vl-copy strong {font-size:17px;letter-spacing:-.017em;font-weight:700;line-height:1.25;overflow-wrap:anywhere;}
+.vl-meta,.vl-note,.vl-flag,.vl-window {
+  color:var(--vg-body); font-size:13px; font-weight:500; line-height:1.45;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere; text-wrap:pretty;
+}
+.vl-meta {gap:5px 6px;}
+.vl-chip {
+  min-width:0; max-width:100%; padding:2px 6px; border-radius:4px;
+  background:color-mix(in srgb,var(--vg-body) 7%,transparent);
+  text-wrap:balance;
+}
+.vl-year {flex:none; white-space:nowrap;}
+.vl-note,.vl-flag {color:var(--vg-muted);}
+.vl-note:lang(zh) {text-wrap:balance;}
+.vl-when {white-space:nowrap;}
+.vl-window b {color:var(--vg-ink); font-weight:700; white-space:nowrap;}
+.vl-window.is-closed {color:var(--err-ink); font-weight:600;}
+.vl-price,.vl-quote,.vl-units {font-weight:600; font-size:16px; white-space:nowrap;}
+.vl-price,.vl-units {color:var(--vg-body);}
+.vl-quote {color:var(--accent-link);font-weight:700;}
+.vl-actions,.vl-batch {display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:14px; padding-left:16px;}
+.vl .vl-sell,.vl .vl-cash {
+  white-space:nowrap; justify-content:center; border-radius:11px; min-height:46px;
+  font:650 14px/1.18 var(--font-body); transition:background .15s, color .15s;
+}
+.vl .vl-sell {gap:9px; background:var(--vg-ceramic); color:var(--vg-on-ceramic); padding:0 12px;}
+.vl .vl-sell b {font-weight:700;}
+.vl .vl-cash {flex-direction:column; gap:3px; color:var(--vg-body);}
+.vl .vl-cash .num {font-size:13px; font-weight:500; color:var(--vg-muted);}
+.vl .vl-cash[aria-disabled=true] {color:var(--vg-muted);cursor:help;font-weight:500;}
+.vl .vl-cash[aria-disabled=true] > :last-child {font-size:12px;}
+.vl-row.vl-done {display:flex;justify-content:flex-end; padding:0 var(--vl-pad);}
+.vl-receipt {justify-content:center; gap:10px; color:var(--vg-positive); font-weight:600; outline:0;}
+.vl-receipt svg,.vl-receipt b {flex:none; white-space:nowrap;}
+#v-live {font-size:14px;color:var(--vg-body);text-align:right;}
+#v-live:not(:empty) {padding:12px var(--vl-pad); background:var(--vg-positive-bg);}
+.vl-dock {
+  position:sticky; bottom:18px; z-index:25; margin-top:14px; padding:15px var(--vl-pad);
+  border-radius:16px; border:1px solid var(--vg-line); background:var(--vg-shell);
+  box-shadow:0 10px 32px -15px rgb(10 22 42 / .27); justify-content:space-between; flex-wrap:wrap;gap:8px;
+}
+.vl-dock small {flex-basis:100%;color:var(--vg-muted);text-align:right;font-size:13px;}
+.vl-batch {min-width:364px;}
+.vl-tally, .vl-boxes {display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; font-size:15px;}
+.vl-tally span {color:var(--vg-muted);font-variant-numeric:tabular-nums;}
+.vl-boxes {font-weight:600;font-variant-numeric:tabular-nums;}
+.vl-dock.vl-ship-dock .vl-sell {padding:0 20px;}
+@media (hover:hover) {
+  .vl .vl-sell:not(:disabled):hover {background:color-mix(in srgb,var(--vg-ceramic) 88%,var(--vg-on-ceramic));}
+  .vl .vl-cash:not([aria-disabled=true]):hover,.vl-tools button:hover {background:var(--vg-hover); color:var(--vg-ink);}
+  .vl-card:hover .prize-visual.sz-vault {transform:translateY(-2px) scale(1.04);}
+  .vl-card:hover strong {color:var(--accent-link);}
+}
+@media(max-width:1050px) {
+  .vl {--vl-cta:312px; --vl-pad:18px; --vl-ruler:42px minmax(0,1fr) 108px var(--vl-cta);}
+  .vl-cols,.vl-row {gap:10px;}
+  .vl-row .vl-card {gap:14px;}
+  .vl-copy strong {font-size:16px;}
+  .vl :is(.vl-actions,.vl-batch) {gap:6px;padding-left:8px;}
+  .vl-price {font-size:15px;}
+}
+@media(max-width:835px) {
+  .vl {--vl-size:94px; margin-top:6px;}
+  .vl-heading {margin-bottom:12px; gap:8px;}
+  .vl-heading h1 {font-size:24px;}
+  .vl-tools {gap:4px;}
+  .vl-tools button {font-size:13px; padding:0 8px; gap:6px;}
+  .vl-tools .vl-toggle {padding:0 11px;}
+  .vl-cols,.vl[data-mode="locked"] .vl-cols {display:flex;justify-content:space-between; padding:0 3px; height:48px;}
+  .vl-cols > span:not(:first-child) {display:none;}
+  .vl-all {margin:0;gap:12px; padding-left:12px;}
+  .vl-surface {border-radius:14px;}
+  .vl .vl-row {display:grid; grid-template-columns:74px minmax(0,1fr) 44px; grid-template-rows:auto auto auto;
+    grid-template-areas:"art name check" "art value check" "actions actions actions";gap:6px 12px;
+    padding:16px var(--vl-pad) 14px; min-height:122px; text-align:left;}
+  .vl-row .vl-card {grid-column:1/3;grid-row:1/3;display:grid;grid-template-columns:74px minmax(0,1fr);grid-template-rows:auto 24px;
+    gap:6px 12px; align-self:stretch; align-items:center; padding:0; width:100%;}
+  .vl-art {grid-column:1;grid-row:1/3;justify-self:center;}
+  .vl-copy {align-self:end; grid-column:2; grid-row:1; gap:5px;}
+  .vl .vl-price {grid-area:value; align-self:start; font-size:15px; font-weight:650;pointer-events:none;}
+  .vl .vl-hit {grid-area:check; align-self:start; margin-right:-10px;justify-self:end;}
+  .vl-row .vl-actions {grid-area:actions; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); padding:0; margin-top:8px;gap:10px;}
+  .vl-row .vl-sell,.vl-row .vl-cash {min-height:44px;}
+  .vl-row .vl-quote,.vl-row .vl-units {grid-area:actions; justify-self:end; margin-top:-23px; font-size:14px;pointer-events:none;}
+  .vl-dock {padding:12px 16px; bottom:calc(12px + env(safe-area-inset-bottom));gap:9px;}
+  .vl .vl-batch {min-width:0; width:100%;padding:0;grid-template-columns:minmax(0,1.68fr) minmax(0,1fr);gap:8px;}
+  .vl-tally,.vl-boxes {font-size:14px;}
+  .vl-tally {width:100%;justify-content:space-between;}
+  .vl-dock small {text-align:left;}
+  .vl-dock.vl-ship-dock {display:grid;grid-template-columns:1fr auto;}
+  .vl-boxes{flex-direction:column;align-items:start;gap:3px;}
+  .vl .vl-ship-dock .vl-sell {padding:0 12px;}
+  .vl .vl-done {display:flex;}
+}
+@media(max-width:640px) {
+  .vl {--vl-pad:14px; margin-bottom:24px;}
+  .vl-dock {bottom:calc(76px + env(safe-area-inset-bottom));}
+  .vl-heading h1 {font-size:23px;}
+  .vl-row .vl-card,.vl .vl-row {column-gap:10px;}
+  .vl-copy strong {font-size:15.5px;}
+  .vl-ship-guide {font-size:13px;}
+  .vl[data-mode="locked"] .vl-cols {padding-left:16px;}
+  .vl .vl-sell {font-size:14px;gap:7px;}
+}
+@media(max-width:375px) {
+  .vl {--vl-pad:10px; --vl-size:84px;}
+  .vl .vl-row {grid-template-columns:60px minmax(0,1fr) 32px;column-gap:8px;}
+  .vl-row .vl-card {grid-template-columns:60px minmax(0,1fr);column-gap:8px;}
+  .vl-art {width:60px;}
+  .vl .vl-sell {font-size:12.5px; gap:5px;padding:0 5px;}
+  .vl .vl-quote {font-size:12px;}
+  .vl .vl-price {font-size:13px;}
+  .vl-tools button {padding:0 5px;}
+  .vl-batch .vl-sell {white-space:normal;line-height:1.1;}
+  .vl-batch .vl-sell b {white-space:nowrap;}
+}
+@media(prefers-reduced-motion:reduce) {
+  .vl *, .vl *::before, .vl *::after {animation:none!important; transition:none!important;}
+}
+
+.vl .vl-boxes {display:flex;align-items:center;flex-flow:row nowrap;gap:9px}
+.vl-boxes>span {position:relative;display:grid;place-items:center;width:42px;height:42px}
+.vl-boxes .reward-art {width:64px;height:64px;max-width:none;position:absolute;animation:none}
+.vl-boxes>div {display:grid;gap:2px}
+.vl-boxes>div span {font-size:13px;color:var(--vg-muted);font-weight:500}
+@media (max-width:370px){
+  .vl .vl-dock.vl-ship-dock{padding-inline:10px;gap:6px}
+  .vl .vl-ship-dock .vl-sell {padding:0 9px;white-space:normal;line-height:1.2;max-width:140px}
+  .vl .vl-boxes {gap:4px}
+  .vl-boxes>span {width:33px}
+  .vl-boxes .reward-art{width:52px;height:52px}
+  .vl-boxes>div span {white-space:nowrap;font-size:12px}
+}
+
+@media (max-width:700px) {
+  .vl-tools #v-methods,.vl-tools #v-faq {min-width:44px;justify-content:center;padding:0 8px;}
+  .vl-tools #v-methods {padding:0 5px;}
+  .vl-tools #v-faq span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+}
+@media (max-width:364px) {
+  .vl-tools #v-methods svg {display:none;}
+  .vl-tools {gap:1px;}
+}

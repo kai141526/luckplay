@@ -1,0 +1,120 @@
+@font-face {font-family:'Inter Plate';font-style:normal;font-weight:400;font-display:swap;src:url('../fonts/inter-400.woff2') format('woff2');}
+/* A shallow acrylic relief. The colour of a prize belongs outside the moulded edge. */
+.lp-case[data-holder] {
+  --lp-edge:1px;--edge-shadow:color-mix(in srgb,var(--lp-tint) var(--lp-bloom),transparent);
+  border-radius:var(--case-rx) / var(--case-ry);
+}
+.lp-case[data-holder] .lp-trajectory {rx:var(--case-rx);ry:var(--case-ry);}
+.lp-case[data-holder] .lp-glass {
+  background:#d3d7dc29;isolation:isolate;
+  box-shadow:0 0 0 .85px #35374083,0 2px 6px #05102226,0 0 10px 1px var(--edge-shadow);
+}
+.lp-case[data-holder]:is(.sz-inspector,.sz-hero,.sz-grid) .lp-glass {
+  box-shadow:0 0 0 .65px #27232b87,0 0 0 1.45px #edf5ff7d,0 4px 6px -3px #0b0e17aa,
+    0 8px 16px -6px #11192740,0 0 14px 3px var(--edge-shadow),0 0 30px 6px var(--edge-shadow);
+}
+[data-theme=dark] .lp-case[data-holder] .lp-glass,.bt .lp-case[data-holder] .lp-glass {
+  background:#18202a24;--edge-shadow:color-mix(in srgb,var(--lp-tint) calc(var(--lp-bloom) + 6%),transparent);
+}
+.lp-case[data-holder] .lp-glass::before {display:none;}
+.lp-case[data-holder] .lp-orbit {z-index:4;opacity:.85;filter:drop-shadow(0 0 2px var(--lp-ray));}
+.lp-case[data-holder] .lp-facet {padding:1.4px;inset:-.4px;opacity:.52;z-index:3;}
+.lp-case[data-holder] .lp-surface {
+  display:block;position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:1;
+  border-radius:inherit;object-fit:fill;z-index:0;pointer-events:none;
+}
+.lp-case[data-holder] .lp-glass:has(.lp-surface-live) img.lp-surface {visibility:hidden;}
+.lp-case[data-holder] .lp-label {
+  z-index:1;left:var(--case-lx);right:var(--case-lr);top:var(--case-ly);height:var(--case-lh);
+  box-shadow:0 .75px 1.7px #0b11195e,0 0 0 .45px #292c344f;pointer-events:none;
+}
+.lp-case[data-holder=TAG] .lp-label {box-shadow:none;}
+.lp-case[data-holder] .lp-label::after {
+  content:"";pointer-events:none;position:absolute;inset:0;
+  background:linear-gradient(102deg,#ffffff0a,#18100509 48%,#fff2 55%,#1616160d);
+  box-shadow:inset 0 -.7px .5px #03060938,inset 0 1px .5px #fff5;
+}
+.lp-case[data-holder] .lp-window {
+  z-index:1;left:var(--case-x);right:var(--case-x);top:var(--case-y);bottom:auto;
+  border-radius:4.2% / 3%;background:transparent;overflow:visible;
+  box-shadow:none;
+}
+.lp-case[data-holder] .lp-window img:is(.slab-card-art,.slab-back-svg) {
+  height:auto!important;max-height:100%;margin:auto;display:block;
+  border-radius:4.3% / 3.1%;
+  box-shadow:0 0 0 .55px #13171dc4,0 .9px 2px #04080f9a,-.2px -.5px 1px #f9f9f978;
+}
+/* The outer plate and side refraction respond independently. */
+.lp-specular {
+  position:absolute;inset:0;z-index:2;pointer-events:none;border-radius:inherit;
+  background:
+    radial-gradient(102% 80% at var(--pgx,24%) var(--pgy,8%),#fcf5e822,transparent 61%),
+    linear-gradient(116deg,transparent 0 36%,#e4efff18 43%,#fff2 48%,#fffaed13 49%,transparent 54% 72%,#e4f4ff12 73%,transparent 79%);
+  background-size:100% 100%,200% 160%;background-position:0 0,var(--pgx,28%) var(--pgy,25%);
+  opacity:.28;transition:opacity .18s;
+}
+.lp-case[data-holder] .slab-holo-foil {border-radius:inherit;mix-blend-mode:screen;opacity:calc(var(--lp-sheen) * .64);}
+.inspector-3d-object:has([data-holder]) {border-radius:3.5% / 2.1%;}
+.inspector-3d-object:has([data-holder]) .inspector-holo-sheen {opacity:.07;}
+.inspector-3d-object:has([data-holder]) .lp-edge i {filter:saturate(.4);opacity:.95;}
+.is-active-tilt .lp-case[data-holder] .lp-specular {opacity:.93;}
+.lp-case[data-holder]:is(.sz-vault,.sz-mini) .lp-glass {box-shadow:0 0 0 .5px #10233a55,0 2px 4px #0a132324;}
+.lp-case[data-holder]:is(.sz-vault,.sz-mini) .lp-facet {padding:.6px;}
+@media(prefers-reduced-motion:reduce){
+  .lp-specular {transition:none;}
+  .lp-case[data-holder] .lp-orbit {filter:none;}
+}
+.vi-view {position:relative;min-width:0;}
+.vi-turn {
+  position:absolute;bottom:0;right:0;z-index:2;width:44px;height:44px;border:0;
+  color:var(--vg-body,#4b5563);border-radius:50%;background:transparent;
+  display:grid;place-items:center;cursor:pointer;padding:0;transition:background .2s;
+}
+.vi-turn:hover,.vi-turn:focus-visible {background:var(--vg-well,#94a3b826);}
+.vi-turn:active svg {transform:scale(.94);}
+.vi-turn:focus-visible {outline:2px solid var(--accent-link,#3074bb);outline-offset:-2px;}
+.vi-view:has(.vi-turn) .inspector-3d-hint {max-width:calc(100% - 82px);line-height:1.28;}
+.inspector-3d-object.can-flip {
+  --thick:8px;--turn-t:.52s cubic-bezier(.38,.04,.18,1);--turn-cross:.175s;
+  transform-style:preserve-3d;
+}
+.inspector-3d-object.can-flip:has(.is-bare-card) {--thick:1px;}
+.can-flip > .lp-case,.can-flip > .inspector-holo-sheen {
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  transform-origin:50% 50% calc(var(--thick) * -.5);
+  transition:transform var(--turn-t),visibility 0s linear var(--turn-cross);
+}
+.can-flip:not(.is-reversed) > .lp-back,
+.can-flip.is-reversed > .lp-case:not(.lp-back),
+.can-flip.is-reversed > .inspector-holo-sheen {visibility:hidden;}
+.can-flip .lp-back {position:absolute;inset:0;margin:auto;transform:rotateY(-180deg);}
+.can-flip.is-reversed > .lp-case:not(.lp-back),.can-flip.is-reversed > .inspector-holo-sheen {transform:rotateY(180deg);}
+.can-flip.is-reversed .lp-back {transform:none;}
+.can-flip.is-reversed .lp-beam {animation-play-state:paused!important;}
+.can-flip .lp-edge {
+  transform-origin:50% 50% calc(var(--thick) * .5 - .45px);
+  transition:transform var(--turn-t);
+  transform:translateZ(calc(-1 * var(--thick) + .45px));
+}
+.can-flip.is-reversed .lp-edge {transform:translateZ(calc(-1 * var(--thick) + .45px)) rotateY(180deg);}
+@media(prefers-reduced-motion:reduce){
+  .inspector-3d-object.can-flip {--turn-t:0s;--turn-cross:0s;}
+  .vi-turn {transition:none;}
+  .vi-view:has(.vi-turn) .inspector-3d-arena {padding-bottom:45px!important;}
+  .vi-turn:active svg {transform:none;}
+}
+.lp-psa-print {font-family:"Inter Plate",Inter,Arial,sans-serif;}
+.lp-label .lp-psa-paper {
+  position:absolute;display:block;inset:0;width:100%;height:100%;object-fit:fill;
+}
+.lp-case[data-holder=PSA]:not(.lp-back) .lp-label {
+  background:linear-gradient(#e2eff7 0 87.7%,#fa3632 87.7%);isolation:isolate;
+}
+.lp-case.lp-back:is([data-holder=SGC],[data-holder=TAG]) .lp-label {box-shadow:none;}
+.lp-case.lp-back:is([data-holder=SGC],[data-holder=TAG]) .lp-label::after {display:none;}
+
+/* Whole scans already include the moulding. Keep the photographic border intact. */
+.prize-visual.lp-case[data-holder].is-whole-scan {aspect-ratio:1200/2010;--case-rx:4%;--case-ry:2.39%;}
+.lp-case.is-whole-scan[data-holder] .lp-scan {display:block;width:100%;height:100%;max-width:none;border-radius:inherit;}
+.lp-case.is-whole-scan[data-holder] .lp-label {border-radius:0;box-shadow:none;}
+.lp-case.is-whole-scan[data-holder] .lp-label::after {display:none;}

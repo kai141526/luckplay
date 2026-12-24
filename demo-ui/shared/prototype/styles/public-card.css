@@ -1,0 +1,26 @@
+/* A card previews its own snapshot. Only the labelled source navigates. */
+.public-card, .live-pull .catalog-source {
+  appearance:none; border:0; background:none; color:inherit; font:inherit;
+  padding:0; position:relative; display:grid; place-items:center; cursor:zoom-in;
+  border-radius:8px; min-width:44px; min-height:44px; touch-action:manipulation;
+}
+.public-card:focus-visible,.live-pull .catalog-source:focus-visible {
+  outline:2px solid var(--accent-link); outline-offset:2px;
+}
+.live-pull { cursor:auto }
+.live-pull .catalog-source { cursor:pointer; display:inline; min-height:30px; color:var(--ink-secondary) }
+.live-pull .catalog-meta { gap:3px }
+.public-card.trophy-stage { padding-bottom:12px }
+.preview-cue {
+  position:absolute; bottom:8px; right:4px; z-index:2; pointer-events:none;
+  border:1px solid var(--border-strong); border-radius:6px; padding:3px 5px;
+  background:var(--bg-panel); color:var(--ink-secondary); font:700 11px/1.2 var(--font-body);
+}
+.live-stage { width:100% }
+.pf-preview .preview-cue { display:none }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .public-card .catalog-art { transition:transform .23s cubic-bezier(.2,.75,.25,1) }
+  .public-card:is(:hover,:focus-visible) .catalog-art { transform:perspective(580px) translateY(-4px) rotateY(-9deg) rotateX(4deg) }
+}
+.public-card:is(:hover,:focus-visible) .preview-cue { background:var(--ink-primary); color:var(--bg-base, #172237) }
+[data-theme="light"] .public-card:is(:hover,:focus-visible) .preview-cue { color:white }

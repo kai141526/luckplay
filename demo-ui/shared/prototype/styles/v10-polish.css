@@ -1,0 +1,75 @@
+/* V10 POLISH: PURE-IMAGE FIXED-RATIO CAROUSEL + INDEPENDENT 2-COL 0PX FAQ + LIGHT CONTRAST & ZERO NESTED CARDS + LUKA ZH-CN ADMIN */
+
+/* 1. FLATTEN NESTED ART WELLS, WCAG AA CONTRAST & TYPE HIERARCHY (>=1.25x) */
+:root, [data-theme="dark"] {
+  --accent-cobalt: #2F5BF9;
+  --accent-cobalt-hover: #1D41C7;
+}
+[data-theme="dark"] .header-glass-bar::before {
+  background: linear-gradient(145deg, rgba(16, 21, 36, 0.86) 0%, rgba(11, 15, 26, 0.90) 100%);
+}
+[data-theme="dark"] .soon-tag { background: #78350F; color: #FEF3C7; }
+[data-theme="light"] .soon-tag { background: #FEF3C7; color: #78350F; }
+[data-theme="dark"] .nav-count { background: #1E3A8A; color: #EFF6FF; }
+[data-theme="light"] .nav-count { background: #DBEAFE; color: #1E3A8A; }
+.sec-title-wrap h2, .battles-soon-wrap h2 { font-size: 1.38rem !important; }
+.qty-rem-pill { color: #FFFFFF !important; background: rgba(10, 12, 20, 0.88) !important; }
+.luka-amber-badge { background: #B45309 !important; color: #FFFFFF !important; }
+.luka-card .luka-table-wrap { border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+.prize-visual.is-slab { filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.52)); }
+.luka-slab-shell { box-shadow: none !important; border: 0 !important; }
+.drop-showcase-card .drop-art-well {
+  background: transparent !important; border: 0 !important; box-shadow: none !important; overflow: visible;
+}
+[data-theme="light"] .pack-clean-price, [data-theme="light"] .pack-price { color: var(--ink-primary); }
+
+/* 3. INDEPENDENT 2-COLUMN FAQ STACK (0px 1-line vs 2-line height diff; expanding one col never stretches opposite col) */
+.faq-cols-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.faq-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.faq-cols-2 .faq-item { border-radius: 14px; overflow: hidden; }
+.faq-cols-2 .faq-q-btn {
+  width: 100%; min-height: 76px; padding: 10px 16px; line-height: 1.35; border: 0; background: transparent;
+  color: var(--ink-primary); font-size: 0.9rem; font-weight: 600; text-align: left; cursor: pointer;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.faq-cols-2 .faq-q-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
+.how-card p { text-wrap: pretty; }
+.how-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.how-card-head h3 { margin: 0; font-family: var(--font-display); font-size: 1.03rem; }
+
+/* 4. AVATAR PRESET GRID, ADDRESS BOOK CARDS & INVITE FRIENDS STEP STRIP */
+.avatar-preset-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.avatar-preset-btn {
+  padding: 8px 6px; border-radius: 12px; border: 1.5px solid var(--border-hairline); background: var(--bg-subtle);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; font-size: 0.76rem; font-weight: 600; color: var(--ink-secondary);
+}
+.avatar-preset-btn.active { border-color: var(--accent-cobalt); background: rgba(47, 91, 249, 0.16); color: var(--ink-primary); }
+.avatar-preset-btn img { width: 44px; height: 44px; border-radius: 999px; object-fit: cover; }
+.addr-list-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.addr-item-box {
+  border-radius: 14px; padding: 14px 16px; background: var(--bg-subtle); border: 1.5px solid var(--border-hairline);
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+}
+.addr-item-box.is-default { border-color: var(--accent-cobalt); background: rgba(47, 91, 249, 0.11); }
+.ref-steps-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ref-step-tile { border-radius: 14px; padding: 14px 15px; background: var(--bg-subtle); }
+
+/* 5. LUKA SIMPLIFIED CHINESE ADMIN STUDIO & WIZARD HELPERS */
+.luka-grp-children { border-left: 0 !important; padding-left: 12px; }
+.luka-step-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.luka-step-pill { padding: 10px 12px; border-radius: 8px; background: #F5F5F5; border: 0; text-align: left; cursor: pointer; }
+.luka-step-pill.active { background: #171717; color: #FFFFFF; }
+.luka-tonal-well { padding: 13px 14px; border-radius: 9px; background: #F8FAFC; }
+.foil-swatch-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.foil-swatch-btn {
+  padding: 6px; border-radius: 8px; border: 1.5px solid #E5E7EB; background: #FFFFFF; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+}
+.foil-swatch-btn.active { border-color: #171717; background: #F3F4F6; }
+.foil-swatch-btn img { width: 44px; height: 64px; object-fit: contain; }
+
+@media (max-width: 960px) {
+  .live-rail { display: none !important; }
+  .faq-cols-2, .addr-list-grid, .ref-steps-3, .luka-step-strip { grid-template-columns: 1fr; }
+  .avatar-preset-grid, .foil-swatch-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

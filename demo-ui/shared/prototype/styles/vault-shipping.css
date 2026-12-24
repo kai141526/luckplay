@@ -1,0 +1,107 @@
+/* Keep the pay action outside the scroll area. The expanded packing list has its own natural height. */
+#pv-modal-backdrop:has(.shp-modal){padding:10px}
+#pv-modal-backdrop #pv-modal-card:has(.shp-modal){
+  --shp-pad:22px;
+  width:min(100%,488px)!important;max-width:488px!important;max-height:min(880px,calc(100dvh - 28px));
+  display:flex;flex-direction:column;overflow:hidden;
+  padding:0;border-radius:20px;background:linear-gradient(var(--vg-solid),var(--vg-solid)),var(--vg-shell);color:var(--vg-ink)
+}
+#pv-modal-card:has(.shp-modal) .modal-head {margin:0;padding:12px var(--shp-pad) 2px;align-items:center}
+#pv-modal-card:has(.shp-modal) #pv-modal-title {font-size:22px;line-height:1.2;letter-spacing:-.025em}
+#pv-modal-card:has(.shp-modal) #pv-modal-close {min-width:44px;min-height:44px;margin-inline-end:-6px;flex:none}
+#pv-modal-card:has(.shp-modal) #pv-modal-close::after {inset:0}
+#pv-modal-body:has(.shp-modal),.shp-modal{min-height:0;display:flex;flex-direction:column}
+.shp-modal {font:500 14px/1.4 var(--font-body);color:var(--vg-ink)}
+.shp-modal :is(b,strong,h3){font-weight:700}
+.shp-modal h3 {margin:0;font-size:14px;line-height:1.35}
+.shp-modal :is(p,small):not([hidden]) {font-size:13px;color:var(--vg-muted);margin:4px 0 0;display:block}
+.shp-modal button {cursor:pointer;touch-action:manipulation;font-family:inherit}
+.shp-scroll {display:flex;flex-direction:column;gap:16px;overflow-y:auto;overscroll-behavior:contain;
+  padding:4px var(--shp-pad) 6px;scroll-padding-block:10px}
+.shp-scroll>* {flex:none;min-width:0}
+.shp-details {border-bottom:1px solid var(--vg-line);padding-bottom:12px}
+.shp-details summary,.shp-voucher {display:grid;grid-template-columns:62px minmax(0,1fr) 20px;align-items:center;column-gap:10px;cursor:pointer}
+.shp-details summary {list-style:none;min-height:60px;font-size:16px}
+.shp-details summary::-webkit-details-marker{display:none}
+.shp-details summary::after{content:'';height:8px;width:8px;justify-self:center;
+  border:solid var(--vg-muted);border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg)}
+.shp-details[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.shp-details summary small {margin-top:2px}
+.shp-carton,.shp-voucher-art {display:grid;place-items:center;position:relative;height:56px}
+.shp-modal .reward-art {width:86px;height:86px;position:absolute;max-width:none;object-fit:contain;pointer-events:none;animation:none}
+.shp-details ul {margin:4px 0 0;list-style:none;padding:0;font-size:13px}
+.shp-details li,.shp-boxes {display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0}
+.shp-details li {border-top:1px solid var(--vg-edge);overflow-wrap:anywhere}
+.shp-details li b {white-space:nowrap}
+.shp-boxes {flex-wrap:wrap;color:var(--vg-ice);font-size:13px;font-weight:650}
+.shp-address>div {display:flex;align-items:center;justify-content:space-between;margin-top:-9px}
+#shp-manage-addr {border:none;color:var(--vg-ice);background:transparent;min-height:40px;min-width:44px;text-align:right;padding:0;font-size:13px;font-weight:650}
+.shp-address p {margin-top:7px;line-height:1.45;overflow-wrap:anywhere}
+.shp-address p .num {color:var(--vg-body)}
+.shp-address .pv-select-trigger {min-height:44px;width:100%}
+.shp-payment-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.shp-payment-grid button,.shp-voucher {border-radius:12px;background:var(--vg-secondary);color:var(--vg-ink);
+  border:1px solid var(--vg-line);box-shadow:none;transition:background-color .14s,border-color .14s}
+.shp-payment-grid button {display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;padding:6px 5px;
+  line-height:1.24;min-height:48px;font-size:13px;font-weight:650}
+.shp-payment-grid:has(>button:only-child){grid-template-columns:1fr}
+.shp-payment-grid:has(>button:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+.shp-payment-grid strong{font:inherit;text-wrap:balance;overflow-wrap:anywhere}
+.shp-note{font-size:12px;line-height:1.4;margin:6px 0 0;color:var(--vg-muted)}
+.shp-payment-grid button>span {display:flex;flex:none}
+.shp-scroll button[aria-pressed]:hover {border-color:var(--vg-ice)}
+.shp-scroll button[aria-pressed=true] {background:var(--vg-positive-bg);border-color:var(--vg-ice)}
+.shp-payment-grid button[aria-pressed=true] {box-shadow:inset 0 0 0 .5px var(--vg-ice)}
+.shp-vouchers {display:grid;gap:8px}
+.shp-voucher {padding:4px 14px 4px 5px;text-align:left;width:100%;min-height:72px;line-height:1.4;font-size:14px}
+.shp-voucher small {margin-top:2px}
+.shp-voucher i {display:grid;place-items:center;border-radius:50%;width:20px;height:20px;border:1px solid var(--vg-muted);font:700 13px/1 var(--font-body)}
+.shp-voucher[aria-pressed=true] i {background:var(--vg-ice);border-color:var(--vg-ice);color:var(--vg-shell)}
+.shp-fees {border-top:1px solid var(--vg-line);padding-top:13px;color:var(--vg-muted);display:grid;gap:8px;font-size:13px}
+.shp-fees>div {display:flex;gap:8px;justify-content:space-between;align-items:baseline}
+.shp-fees b {color:var(--vg-ink);font-size:14px;white-space:nowrap}
+.shp-discount b {color:var(--vg-ice)}
+.shp-footer {padding:12px var(--shp-pad) var(--shp-pad)}
+.shp-footer #shp-error {margin:0 0 9px;color:var(--err-ink)}
+#shp-pay-dispatch-btn {width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:9px;
+  font-size:15px;font-weight:700;border-radius:12px}
+#shp-pay-dispatch-btn svg {width:16px;height:16px}
+@media(max-width:460px){
+  #pv-modal-backdrop #pv-modal-card:has(.shp-modal){--shp-pad:16px}
+  .shp-scroll{gap:13px}
+  .shp-details summary {font-size:15px}
+  .shp-details summary,.shp-voucher{column-gap:7px}
+  .shp-payment-grid{gap:6px}
+  .shp-payment-grid button{flex-direction:column;gap:5px;font-size:12px;min-height:62px}
+  .shp-modal :is(small,p){font-size:12px}
+  .shp-fees{font-size:12px;gap:6px}
+}
+@media(max-width:359px){
+  #pv-modal-backdrop #pv-modal-card:has(.shp-modal){--shp-pad:12px}
+  .shp-details summary,.shp-voucher{grid-template-columns:48px minmax(0,1fr) 20px}
+  .shp-modal .reward-art{width:71px;height:71px}
+  .shp-voucher{padding-right:8px;font-size:13px}
+  #shp-pay-dispatch-btn {font-size:14px}
+}
+@media(max-height:690px) and (max-width:460px) {
+  #pv-modal-card:has(.shp-modal) .modal-head{padding-top:6px}
+  .shp-scroll{gap:9px}
+  .shp-details{padding-bottom:6px}
+  .shp-address>div{margin-top:-5px}
+  .shp-payment-grid{margin-top:6px}
+  .shp-fees{padding-top:9px;gap:4px}
+  .shp-footer{padding-block:6px 12px}
+}
+@media(forced-colors:active){.shp-scroll button[aria-pressed=true]{outline:2px solid Highlight}}
+
+#pv-modal-backdrop #pv-modal-card:has(.shp-address-book) {background:linear-gradient(var(--vg-solid),var(--vg-solid)),var(--vg-shell);color:var(--vg-ink)}
+.shp-address-book #shp-resume{min-height:44px;margin:0 0 10px}
+.shp-address-book .acct-card{padding:0;margin:0;box-shadow:none;background:transparent;border:none}
+.shp-address-book .acct-card-title-grp{display:none}
+.shp-address-book .addr-list-grid {grid-template-columns:1fr}
+.shp-address-book .acct-card-head{flex-wrap:wrap}
+@media(max-width:620px) {
+  #pv-modal-card:has(.shp-address-book){padding:16px}
+  .shp-address-book :is(.acct-field-lbl,.field-input){min-width:0;width:100%}
+  .shp-address-book :is(.acct-form-grid,.acct-addr-mid){grid-template-columns:1fr}
+}

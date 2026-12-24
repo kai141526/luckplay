@@ -1,0 +1,70 @@
+/* V10.9.7 · LUCKPLAY ACCOUNT ORDERS (5-Tab Buyback/Cashout Split · Distinct Voucher vs Credit Surfaces · Desktop & 390px Mobile · Dual-Theme) */
+
+/* 1. 5-TAB ORDERS NAVIGATION (Container-scoped responsive labels, zero wrap/clip) */
+.ord-root { display: flex; flex-direction: column; gap: var(--space-block); min-width: 0; container-type: inline-size; }
+.acct-seg-bar.is-orders-nav {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px; padding: 6px;
+}
+.acct-seg-bar.is-orders-nav .acct-seg-btn {
+  min-height: 44px; padding: 0 10px; gap: 6px; font-size: 0.83rem; min-width: 0; overflow: hidden;
+}
+.acct-seg-bar.is-orders-nav .acct-seg-cnt {
+  font-size: 0.75rem; min-width: 22px; height: 21px; padding: 0 6px; flex-shrink: 0;
+}
+.ord-tab-short { display: none; }
+
+@container (max-width: 960px) {
+  .acct-seg-bar.is-orders-nav .ord-tab-full { display: none; }
+  .acct-seg-bar.is-orders-nav .ord-tab-short { display: inline; }
+  .acct-seg-bar.is-orders-nav .acct-seg-btn { padding: 0 8px; font-size: 0.81rem; gap: 5px; }
+}
+@container (max-width: 720px) {
+  .acct-seg-bar.is-orders-nav .acct-seg-cnt { display: none; }
+}
+@media (max-width: 1320px) and (min-width: 961px) {
+  .acct-seg-bar.is-orders-nav .ord-tab-full { display: none; }
+  .acct-seg-bar.is-orders-nav .ord-tab-short { display: inline; }
+  .acct-seg-bar.is-orders-nav .acct-seg-btn { padding: 0 8px; font-size: 0.81rem; gap: 5px; }
+}
+
+.acct-orders-panel { padding: var(--space-block); }
+
+/* Shared list and channel marks */
+.ord-list { display: flex; flex-direction: column; gap: 10px; }
+
+.ord-card { display: flex; flex-direction: column; min-width: 0; }
+
+.ord-well {
+  justify-self:center;
+  width: 36px; height: 36px; margin-top: 1px; border-radius: 10px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-subtle); border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary); overflow: hidden;
+}
+.ord-well svg { width: 18px; height: 18px; display: block; }
+.ord-well .brand-logo-svg { width: 24px !important; height: 24px !important; border-radius: 6px !important; }
+.ord-well.is-brand { background: rgba(255, 255, 255, 0.08); border-color: var(--border-hairline); }
+[data-theme="light"] .ord-well.is-brand {
+  background: #FFFFFF; border-color: rgba(15, 23, 42, 0.10);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.ord-tracking {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; max-width: 100%;
+  padding: 2px 9px; border-radius: 8px;
+  border: 1px solid var(--border-hairline); background: var(--bg-input); color: var(--ink-secondary);
+  font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600; cursor: pointer;
+  transition: border-color 140ms, color 140ms, background 140ms;
+}
+.ord-tracking:hover { border-color: var(--border-strong); color: var(--ink-primary); }
+.ord-tracking.is-copied { border-color: var(--accent-cobalt); background: var(--ok-bg); color: var(--ok-ink); }
+.ord-tracking svg { width: 13px; height: 13px; flex-shrink: 0; opacity: 0.78; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ord-card, .ord-tracking, .ord-card .ord-action { transition: none !important; }
+}
+
+.payout-part {display:grid;justify-items:start;gap:3px;font-size:12px;padding-block:3px;}
+.payout-part .num {font-variant-numeric:tabular-nums;color:#444;}
+.payout-cost {font-size:12px;color:#525252;}

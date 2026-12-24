@@ -1,0 +1,31 @@
+/* A quiet, timed receipt above the bottom navigation. Decisions stay in flow. */
+#global-toast:not(.is-flash) #toast-close .notice-timer {display:none!important}
+#player-app #global-toast.is-flash {
+  position:fixed;inset:auto 0 calc(26px + env(safe-area-inset-bottom));
+  width:fit-content;max-width:min(440px,calc(100vw - 32px));margin:0 auto;
+  background:var(--vg-solid);color:var(--vg-ink);border:1px solid var(--vg-line);
+  z-index:68;padding:3px 5px 3px 17px;gap:9px;
+  box-shadow:0 4px 24px rgb(0 0 0 / .16);border-radius:26px;
+  font:600 14px/1.4 var(--font-body);overflow-wrap:anywhere
+}
+#player-app #global-toast.is-flash::after{display:none}
+#player-app #global-toast.is-flash:has(#toast-prize:not(:empty)){padding-left:7px}
+#global-toast.is-flash #toast-prize .reward-art {width:48px;height:48px;margin-block:-2px}
+#global-toast.is-flash #toast-close {
+  flex:none;border:none!important;border-radius:50%;background:transparent!important;
+  color:var(--vg-ink)!important;position:relative
+}
+#global-toast.is-flash #toast-close::after {
+  position:absolute;content:'';border:1.5px solid var(--vg-line);border-radius:50%;inset:6px
+}
+#global-toast.is-flash #toast-close:focus-visible {outline:2px solid var(--vg-ice);outline-offset:-2px}
+#global-toast.is-flash #toast-close .notice-timer {position:absolute;display:block;width:40px;height:40px;
+  transform:rotate(-90deg);color:var(--vg-ice);pointer-events:none}
+.notice-timer circle {fill:none;stroke:currentColor;stroke-dasharray:100;stroke-width:2;stroke-linecap:round}
+@media(max-width:640px){
+ #player-app #global-toast.is-flash {bottom:calc(82px + env(safe-area-inset-bottom));font-size:13px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #player-app #global-toast.is-flash {animation:receipt-arrive .22s cubic-bezier(.2,.65,.36,1)}
+ @keyframes receipt-arrive{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+}

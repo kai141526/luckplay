@@ -1,0 +1,151 @@
+/* Match the projected areas of a 3:5 slab and 5:7 raw card, without a fake label.
+   Raw height = sqrt(.6 × 7/5) of the slot. A raw card uses the same ratio front and back. */
+.prize-visual.lp-case {
+  --lp-tint:#8ca8c1; --lp-deep:#577792; --lp-ray:#c1eeff;
+  --lp-bloom:16%; --lp-edge:1px; --lp-sheen:0; --lp-lap:17s; --lp-phase:-1.5s;
+  display:block; position:relative; aspect-ratio:3 / 5; box-sizing:border-box;
+  padding:0; overflow:visible; border-radius:7.5% / 4.5%; background:transparent;
+  filter:none !important;
+}
+.lp-case.is-bare-card {aspect-ratio:.654654 / 1; border-radius:7.5% / 5.36%;}
+.lp-case.is-bare-card .lp-paper,
+.inspector-3d-object:has(.is-bare-card) :is(.lp-edge,.inspector-holo-sheen) {
+  inset:var(--raw-inset,4.175% 0); border-radius:7.5% / 5.36%;
+}
+.inspector-3d-object[data-raw-fit] .lp-paper {transition-property:none;}
+.inspector-3d-object[data-raw-fit] .lp-case.is-bare-card .lp-window {aspect-ratio:auto;}
+/* Bare paper runs to the edge. Only the light path follows its silhouette. */
+.prize-visual.lp-case.is-bare-card .lp-window {inset:0;border-radius:inherit;box-shadow:none;}
+.lp-case.is-bare-card .lp-paper {display:block;position:absolute;background:transparent;box-shadow:none;}
+.lp-case.is-bare-card .slab-card-overlay rect:first-child {display:none;}
+.inspector-3d-object:has(.is-bare-card) .lp-edge {transform:translateZ(-1px);}
+.inspector-3d-object:has(.is-bare-card) .lp-edge i {display:none;}
+.prize-visual.lp-art-pending {
+  aspect-ratio:3/5;display:grid;place-items:center;text-align:center;white-space:normal;
+  color:#526173;background:#f3f6f9;border:1px dashed #98aabc;border-radius:8px;filter:none;
+  font-size:12px;font-weight:600;line-height:1.25;
+}
+.inspector-3d-object:has(.lp-art-pending) :is(.lp-edge,.inspector-holo-sheen) {display:none;}
+.prize-visual.lp-art-pending.sz-mini {min-width:42px;}
+.prize-visual.lp-art-pending.sz-inspector {font-size:15px;}
+.bt .bt-rig .lp-case.is-bare-card .lp-paper {inset:0;}
+.lp-case[data-finish="rare"] {--lp-tint:#367ff3;--lp-deep:#17439d;--lp-ray:#64e8ff;--lp-bloom:22%;}
+.lp-case[data-finish="epic"] {--lp-tint:#af66ed;--lp-deep:#6635ad;--lp-ray:#f1bfff;--lp-bloom:26%;}
+.lp-case[data-finish="chase"] {--lp-tint:#e2a536;--lp-deep:#9c591b;--lp-ray:#ffec98;--lp-bloom:27%;}
+[data-theme=dark] .lp-case[data-finish=base] {--lp-tint:#95b9d2;--lp-deep:#4d718a;}
+:is([data-theme=dark],.bt) .lp-case {
+  --lp-glow:color-mix(in srgb,var(--lp-tint) calc(var(--lp-bloom) + 10%),transparent);
+  --lp-milk:#0d1f336b;
+}
+.lp-case .lp-glass {
+  display:block;position:absolute;inset:0;border-radius:inherit;
+  background:
+    radial-gradient(70% 38% at var(--pgx,27%) var(--pgy,0%),#ffffff45,transparent),
+    linear-gradient(132deg,#ffffffae,#fbfdff10 19%,#0f24472e 41%,#ffffff30 66%,#15264125 80%,#fff7),
+    color-mix(in srgb,var(--lp-tint) 22%,var(--lp-milk,#e0eaff40));
+  box-shadow:0 0 0 var(--lp-edge) color-mix(in srgb,var(--lp-deep) 67%,var(--lp-ray)),
+    inset 0 0 0 var(--lp-edge) #ffffffbd,
+    inset 0 0 5px 1px color-mix(in srgb,var(--lp-tint) 74%,#fff2),
+    0 5px 10px -4px #09142545,0 0 14px 1px var(--lp-glow,color-mix(in srgb,var(--lp-tint) var(--lp-bloom),transparent));
+}
+.lp-glass::before, .lp-facet {position:absolute;content:"";pointer-events:none;}
+.lp-glass::before {
+  inset:1.4% 2.33%;border-radius:6.2% / 3.72%;
+  box-shadow:inset 0 .7px 1px #ffffffcc,0 .7px 1.4px #05142d69;
+}
+.lp-facet {
+  inset:calc(0px - var(--lp-edge));border-radius:inherit; padding:calc(var(--lp-edge) + 1.25px);
+  background:
+    linear-gradient(137deg,#ffffffed 3%,transparent 9% 89%,#fff9 98%),
+    conic-gradient(from 160deg,
+      var(--lp-deep),var(--lp-ray) 9%,#fff 10%,var(--lp-tint) 14%,transparent 22%,
+      var(--lp-ray) 29%,#ffffffd9 32%,var(--lp-tint) 39%,var(--lp-deep) 48%,
+      transparent 61%,var(--lp-ray) 68%,var(--lp-tint) 74%,var(--lp-deep) 85%,#fff 91%,var(--lp-deep));
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  mask-composite:exclude;
+}
+.lp-label,.lp-window {position:absolute;left:6%;right:6%;display:grid;place-items:center;}
+.lp-label {top:3.45%;height:16.8%;}
+.lp-label > svg {display:block;position:absolute;inset:0;text-rendering:geometricPrecision;width:100%;height:100%;min-height:0;min-width:0;}
+.lp-window {
+  bottom:3.6%;aspect-ratio:5 / 7;border-radius:4.9% / 3.5%;
+  background:#111925;overflow:hidden;isolation:isolate;
+  box-shadow:0 0 0 .7px #0b1325ca,0 0 0 1.6px #ffffff91,0 1px 3px #101a32ac;
+}
+.lp-window > .slab-card-frame,.lp-window .slab-card-art,.lp-window .slab-card-overlay,.lp-window > .slab-back-svg {
+  position:absolute;display:block;width:100%;height:100%;inset:0;object-fit:contain;pointer-events:none;
+}
+.lp-window .slab-holo-foil {
+  opacity:var(--lp-sheen);transition:opacity .24s;
+  background:linear-gradient(114deg,transparent 22%,#a0efff60 37%,#fff68b57 46%,#ffb2f357 52%,transparent 65%);
+  background-size:210% 170%;background-position:var(--pgx,30%) var(--pgy,50%);
+}
+.lp-orbit {
+  position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
+  overflow:visible;opacity:.9;filter:drop-shadow(0 0 2px var(--lp-ray));
+}
+.lp-beam {stroke-dashoffset:-8;}
+/* Pause offscreen cells; in the Vault reserve motion for a single focused card. */
+@keyframes lp-reflection-lap {from {stroke-dashoffset:0} to {stroke-dashoffset:-100}}
+@media (prefers-reduced-motion:no-preference) {
+  .lp-case[data-lit] .lp-beam {
+    animation:lp-reflection-lap var(--lp-lap) linear var(--lp-phase) infinite;
+    animation-play-state:paused;
+  }
+  .lp-case[data-lit="on"] .lp-beam {animation-play-state:running;}
+  .lp-case.sz-vault:is([data-lit="on"],[data-lit="off"]) .lp-beam {animation-play-state:paused;}
+  .vl-card:is(:hover,:focus-visible) .lp-case.sz-vault[data-lit="on"] .lp-beam {animation-play-state:running;}
+  .catalog-tile:is(:hover,:focus-visible) .lp-case {--lp-sheen:.4;transform:translateY(-2px);}
+  .catalog-tile:is(:hover,:focus-visible) .lp-orbit {opacity:1;filter:drop-shadow(0 0 4px var(--lp-ray));}
+  .vi-inspect .is-used .lp-case {--lp-sheen:.54;}
+  .vi-inspect .is-used .lp-case.is-bare-card {--lp-sheen:.3;}
+}
+.lp-case.sz-vault {--lp-edge:.6px;--lp-bloom:10%;}
+.sz-vault .lp-orbit {opacity:.55;filter:none;}
+.sz-vault .lp-facet {padding:1px;}
+.sz-vault .lp-glass,.sz-mini .lp-glass {
+  box-shadow:0 0 0 .8px color-mix(in srgb,var(--lp-deep) 45%,var(--lp-ray)),
+    inset 0 0 0 1px #fff9,0 3px 6px -2px #1019334f;
+}
+.lp-case.sz-inspector,.bt .lp-case.sz-hero {--lp-edge:1.6px;--lp-lap:15s;}
+.sz-inspector .lp-glass,.bt .sz-hero .lp-glass {
+  box-shadow:
+    0 0 0 1.4px var(--lp-deep),inset 0 0 0 1.2px #fff,
+    inset 0 0 0 3px color-mix(in srgb,var(--lp-tint) 80%,#fff9),
+    inset 0 0 10px 3px color-mix(in srgb,var(--lp-tint) 57%,#fff2),
+    0 6px 14px -7px #05101e50,0 0 24px 2px var(--lp-glow,color-mix(in srgb,var(--lp-tint) var(--lp-bloom),transparent)),
+    0 0 57px 0 color-mix(in srgb,var(--lp-tint) var(--lp-bloom),transparent);
+}
+.sz-inspector .lp-facet,.bt .sz-hero .lp-facet {padding:4px;}
+.sz-inspector .lp-window,.bt .sz-hero .lp-window {
+  box-shadow:0 0 0 1px #171a24,0 0 0 2px #0d1b369c,0 0 0 3px #fff8,0 2px 7px #111928aa;
+}
+.sz-inspector .lp-orbit,.bt .sz-hero .lp-orbit {
+  opacity:1;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 5px var(--lp-ray));
+}
+.sz-inspector .lp-beam use:first-child {stroke-width:6;}
+.inspector-3d-object .inspector-holo-sheen {
+  transform:translateZ(.1px);border-radius:inherit;
+  background:radial-gradient(ellipse at var(--pgx) var(--pgy),#fff7,#c2f5ff38 13%,#f2abff10 27%,transparent 57%);
+}
+.lp-edge,.lp-edge i {position:absolute;pointer-events:none;}
+.lp-edge {
+  inset:0;transform-style:preserve-3d;border-radius:inherit;
+  background:#93afcb25;box-shadow:0 0 0 1px #d8f3ff9e;transform:translateZ(-8px);
+}
+.lp-edge i {
+  background:linear-gradient(to right,#fafdff,#7594b1 20%,#99bad4 33%,#ffffff 55%,#4c7092 77%,#bbd5e6);
+  width:8px;top:4%;height:92%;border-radius:1px;
+}
+.lp-edge i:first-child {left:-4px;transform:translateZ(4px) rotateY(-90deg);}
+.lp-edge i:nth-child(2) {right:-4px;transform:translateZ(4px) rotateY(90deg);}
+.lp-edge i:nth-child(n+3) {
+  height:8px;width:86%;left:7%;top:-4px;transform:translateZ(4px) rotateX(90deg);
+  background:linear-gradient(#edf9ff,#6889a7 30%,#fff 60%,#496580 88%,#bad2ec);
+}
+.lp-edge i:last-child {top:auto;bottom:-4px;transform:translateZ(4px) rotateX(-90deg);}
+@media (prefers-reduced-motion:reduce) {
+  .lp-case,.lp-window .slab-holo-foil {transition:none!important;}
+  .inspector-3d-rig:has(.lp-case) {transform:none!important;transition:none!important;}
+  .lp-orbit {filter:none;}
+}

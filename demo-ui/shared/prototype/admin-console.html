@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-demo-surface="admin">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' data: blob:; font-src 'self' data:;">
+  <title>Luckplay Admin Console — 后台管理独立原型</title>
+  <link rel="icon" href="./assets/brands/luckplay-favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles/tokens-and-shell.css?v=v130">
+  <link rel="stylesheet" href="./styles/luka-admin.css?v=v130">
+  <link rel="stylesheet" href="./styles/modals.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-slab-and-fixes.css?v=v130">
+  <link rel="stylesheet" href="./styles/card-optics.css?v=v130">
+  <link rel="stylesheet" href="./styles/holder-surface.css?v=v130">
+  <link rel="stylesheet" href="./styles/holder-photo.css?v=v130">
+  <link rel="stylesheet" href="./styles/pack-promo.css?v=v130">
+  <link rel="stylesheet" href="./styles/receipt.css?v=v130">
+  <link rel="stylesheet" href="./styles/locations.css?v=v130">
+  <link rel="stylesheet" href="./styles/moves.css?v=v130">
+  <link rel="stylesheet" href="./styles/warehouse.css?v=v130">
+  <link rel="stylesheet" href="./styles/new-product.css?v=v130">
+  <link rel="stylesheet" href="./styles/intake-file.css?v=v130">
+  <link rel="stylesheet" href="./styles/public-card.css?v=v130">
+  <link rel="stylesheet" href="./styles/player-notifications.css?v=v130">
+
+  <script src="./scripts/prototype-data.js?v=v130" defer></script>
+  <script src="./scripts/th-payments.js" defer></script>
+  <script src="./scripts/th-rules.js" defer></script>
+  <script src="./scripts/th-capacity.js" defer></script>
+  <script src="./scripts/th-delivery.js" defer></script>
+  <script src="./scripts/prototype-prize-index.js?v=v130" defer></script>
+  <script src="./scripts/prototype-feedback.js?v=v130" defer></script>
+  <script src="./scripts/prototype-prize.js?v=v130" defer></script>
+  <script src="./scripts/prototype-ui-ux.js?v=v130" defer></script>
+  <script src="./scripts/prototype-sku-meta.js?v=v130" defer></script>
+  <script src="./scripts/prototype-brand-icons.js?v=v130" defer></script>
+  <script src="./scripts/prototype-payout-routing.js?v=v130" defer></script>
+  <script src="./scripts/prototype-payout-recovery.js?v=v130" defer></script>
+  <script src="./scripts/prototype-order-history.js?v=v130" defer></script>
+  <script src="./scripts/prototype-ledger.js?v=v130" defer></script>
+  <script src="./scripts/prototype-weekly-ledger.js?v=v130" defer></script>
+  <script src="./scripts/prototype-promo-wallets.js?v=v130" defer></script>
+  <script src="./scripts/prototype-promos-v1.js?v=v130" defer></script>
+  <script src="./scripts/prototype-pack-promo.js?v=v130" defer></script>
+  <script src="./scripts/prototype-i18n.js?v=v130" defer></script>
+  <script src="./scripts/prototype-i18n-content.js?v=v130" defer></script>
+  <script src="./scripts/prototype-i18n-detail.js?v=v130" defer></script>
+  <script src="./scripts/prototype-select.js?v=v130" defer></script>
+  <script src="./scripts/prototype-foil-catalog.js?v=v130" defer></script>
+  <script src="./scripts/prototype-foil-3d.js?v=v130" defer></script>
+  <script src="./scripts/prototype-foil-3d-fx.js?v=v130" defer></script>
+  <script src="./scripts/prototype-foil.js?v=v130" defer></script>
+  <script src="./scripts/prototype-holder-surface.js?v=v130" defer></script>
+  <script src="./scripts/prototype-label-type.js?v=v130" defer></script>
+  <script src="./scripts/prototype-holder-variant.js?v=v130" defer></script>
+  <script src="./scripts/prototype-holder-photo.js?v=v130" defer></script>
+  <script src="./scripts/prototype-holder-label.js?v=v130" defer></script>
+  <script src="./scripts/prototype-card-back.js?v=v130" defer></script>
+  <script src="./scripts/prototype-slab.js?v=v130" defer></script>
+  <script src="./scripts/prototype-account-session.js?v=v130" defer></script>
+  <script src="./scripts/prototype-account-growth.js?v=v130" defer></script>
+  <script src="./scripts/prototype-payout-banks.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-ui.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-faq.js?v=v130" defer></script>
+  <script src="./scripts/prototype-cashier-detail.js?v=v130" defer></script>
+  <script src="./scripts/prototype-checkin.js?v=v130" defer></script>
+  <script src="./scripts/prototype-rewards.js?v=v130" defer></script>
+  <script src="./scripts/prototype-packs.js?v=v130" defer></script>
+  <script src="./scripts/prototype-home.js?v=v130" defer></script>
+  <script src="./scripts/prototype-account-activity.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-metrics.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-fx.js?v=v130" defer></script>
+  <script src="./scripts/prototype-wms-validation.js?v=v130" defer></script>
+  <script src="./scripts/prototype-wms-label.js?v=v130" defer></script>
+  <script src="./scripts/intake-file.js" defer></script>
+  <script src="./scripts/catalog-match.js" defer></script>
+  <script src="./scripts/catalog-import.js" defer></script>
+  <script src="./scripts/receipt-file.js" defer></script>
+  <script src="./scripts/existing-goods.js" defer></script>
+  <script src="./scripts/new-product.js" defer></script>
+  <script src="./scripts/warehouse-nav.js" defer></script>
+  <script src="./scripts/recount.js" defer></script>
+  <script src="./scripts/moves.js" defer></script>
+  <script src="./scripts/locations.js" defer></script>
+  <script src="./scripts/receipt.js" defer></script>
+  <script src="./scripts/prototype-admin-wms.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-studio-foil.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-pack-promo.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-studio-drafts.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-studio.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-risk-drawer.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-cashouts.js?v=v130" defer></script>
+  <script src="./scripts/prototype-reward-recipients.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-growth.js?v=v130" defer></script>
+  <script src="./scripts/prototype-shipping-refunds.js?v=v130" defer></script>
+  <script src="./scripts/prototype-budget-language.js?v=v130" defer></script>
+  <script src="./scripts/prototype-budget-dialog.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-ops.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-weekly.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-promos.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-cms.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-marketing-hub.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-jobs.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-notifications.js?v=v130" defer></script>
+  <script src="./scripts/prototype-player-notifications.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin.js?v=v130" defer></script>
+  <script src="./scripts/prototype-admin-focus.js?v=v130" defer></script>
+  <script src="./scripts/review-pairs.js?v=12" defer></script>
+  <script src="./scripts/prototype-review-states.js?v=v130" defer></script>
+  <script src="./scripts/prototype-app.js?v=v130" defer></script>
+</head>
+<body class="surface-admin">
+  <!-- STANDALONE INTRANET ADMIN CONSOLE PROTOTYPE (ZERO PLAYER STOREFRONT SHELL) -->
+  <div id="admin-app" class="luka-shell"></div>
+  <div id="luka-dialog-backdrop" class="luka-dialog-backdrop hidden" role="dialog" aria-modal="true" aria-label="管理操作确认">
+    <div class="luka-dialog" id="luka-dialog-body"></div>
+  </div>
+  <div id="luka-drawer-backdrop" class="luka-drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="用户风控体检抽屉">
+    <div class="luka-drawer" id="luka-drawer-body"></div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,25 @@
+/* Keep the established admin dialog and controls. */
+.luka-dialog:has(.lp-file){max-width:580px}
+.lp-file .csv-picker{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0 12px}
+.lp-file .csv-picker a{font-size:13px;color:#154eab;text-underline-offset:3px}
+.lp-file summary{cursor:pointer;font-size:13px;color:#42464b}
+.lp-file p{margin:6px 0;line-height:1.6}
+.lp-file #lp-csv-state{overflow-wrap:anywhere;margin:12px 0}
+.lp-file .csv-summary{font-weight:600;padding-block:6px}
+.lp-file .csv-line{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #e6e7e8}
+.lp-file .csv-line>div{min-width:0}
+.lp-file .csv-line small,.lp-file .csv-line strong{display:block;line-height:1.5}
+.lp-file .csv-line small{font-size:12px;color:#525763}
+.lp-file .csv-line>span,.lp-file .csv-line>button{font-size:13px;flex-shrink:0;max-width:36%;white-space:normal}
+.lp-file [data-match=draft] button,.lp-file [data-match=choose] button{border-color:#b27428;color:#844300}
+.lp-file #csv-edit:not(:empty){display:grid;gap:10px;min-width:0;padding:14px 0;border-block:1px solid #e4e6e9}
+.lp-file #csv-edit label{min-width:0;overflow-wrap:anywhere}
+.lp-file #csv-edit select{display:block;width:100%;margin-top:6px}
+.lp-file #catalog-note,.lp-file [role=alert]{font-size:13px;line-height:1.5}
+.lp-file .csv-agree:not([hidden]){margin-top:12px;display:flex;align-items:flex-start;gap:8px}
+.lp-file .csv-agree input{margin-top:3px}
+.lp-file .np-actions{margin-top:16px;flex-wrap:wrap}
+#np-matches,#new-known{white-space:pre-line;overflow-wrap:anywhere;font-size:13px;color:#384457;line-height:1.6}
+#np-matches{margin:10px 0}
+@media(max-width:540px){.lp-file .csv-picker{gap:8px}.lp-file .csv-line{gap:6px}.lp-file .luka-btn{font-size:13px;white-space:normal}.lp-file .np-actions{gap:6px}}
+

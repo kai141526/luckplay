@@ -1,0 +1,27 @@
+#lp-locations .mv-form {display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+#lp-locations .mv-form .lp-line {padding:8px 0;margin:0}
+#lp-locations .mv-form .lp-line + .lp-line {margin-top:-14px}
+#lp-locations .mv-form label {margin:0}
+#lp-locations .mv-form :is(select,input:not([type=checkbox])) {margin:5px 0 0;font-weight:400;min-height:44px;font-size:16px}
+#lp-locations .mv-fields {display:grid;grid-template-columns:minmax(0,2fr) minmax(104px,1fr);gap:12px}
+#lp-locations .mv-tick {font-weight:400;display:flex;align-items:center;gap:9px;min-height:44px}
+#lp-locations .mv-tick input {flex-shrink:0;min-width:19px;height:19px;margin:0;accent-color:var(--primary,#171717)}
+#lp-locations .mv-sample {border-top:1px dashed var(--border,#ccc);padding-top:12px}
+#lp-locations .mv-sample label {display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted-foreground,#565c65);font-size:13px;font-weight:400}
+#lp-locations .mv-sample select {margin:0;max-width:58%}
+#lp-locations .mv-pack {font-weight:600}
+#lp-locations .mv-form :is(p,.loc-warn,#loc-error:not(:empty)) {margin:0}
+#lp-locations .mv-form #loc-error:empty {display:none}
+#lp-locations .mv-action {display:flex;gap:14px;align-items:center}
+#lp-locations .mv-form .mv-product strong {font-size:15px}
+#lp-locations .mv-form .mv-product small {margin-top:3px}
+@media(max-width:640px){
+ #lp-locations .mv-fields {grid-template-columns:minmax(0,1fr)}
+ #lp-locations .mv-action {gap:7px;flex-wrap:wrap}
+ #lp-locations .mv-sample select {max-width:52%}
+ #lp-locations .luka-btn {min-height:44px}
+}
+
+#lp-locations #loc-verdict {display:grid;gap:9px}
+#lp-locations #loc-verdict:empty {display:none}
+#lp-locations #loc-original,#lp-locations #loc-ledger {overflow-wrap:anywhere}

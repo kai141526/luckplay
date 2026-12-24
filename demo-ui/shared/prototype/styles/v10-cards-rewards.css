@@ -1,0 +1,124 @@
+/* V10.2 CRAFT UPGRADE: MINIMAL SHELL/FOOTER + 3-ROW 100X ORIPA VITRINE CARDS + 4-ZONE PLUGGABLE REWARDS HUB + ANTI-ORPHAN TYPOGRAPHY */
+
+/* 1. COMPACT LANGUAGE PILL, ANTI-ORPHAN AVATAR POPOVER & MINIMALIST SINGLE-ROW FOOTER */
+.lang-pill { height: 36px; padding: 0 9px; gap: 4px; border-radius: 11px; }
+.lang-pill .icon { width: 15px; height: 15px; opacity: 0.85; }
+.lang-select { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.02em; padding-right: 2px; }
+
+.avatar-menu { width: 320px; }
+.avatar-head-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.avatar-head-handle { font-weight: 700; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avatar-head-tier { font-size: 0.77rem; font-weight: 600; color: var(--ok-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill, .soon-tag, .nav-count, .qty-rem-pill, .l-badge, .luka-table th, .clean-table th { white-space: nowrap; }
+.foil-pack-heading, .sec-title-wrap h2, .modal-head h2, .rew-event-poster h3, .how-card h3, .luka-page-head h1, .foil-swatch-btn { text-wrap: balance; }
+
+.site-footer.site-footer-minimal,
+body.full-capture .site-footer.site-footer-minimal {
+  max-width: 1440px; margin: 0 auto; padding: 18px 18px 78px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 22px;
+}
+.footer-brand-zone { display: inline-flex; align-items: center; gap: 9px; }
+.footer-region-tag {
+  padding: 3px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700;
+  background: var(--bg-subtle); color: var(--ink-secondary); white-space: nowrap;
+}
+.footer-nav-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; }
+.footer-nav-inline .footer-link { font-size: 0.84rem; font-weight: 600; white-space: nowrap; }
+.footer-tools-inline { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* Earnable activities share the same inset, type hierarchy and action size. */
+.rew-hub-shell { display: grid; gap: var(--space-section); }
+.rew-hub-top, .rew-zone-head, .rew-poster-meta, .rew-invite-head, .rew-redeem {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-stack); flex-wrap: wrap;
+}
+.rew-zone-filters { display: flex; flex-wrap: wrap; gap: 4px; max-width: 100%; }
+.rew-filter-btn {
+  border: 0; border-radius: 9px; min-height: 44px; padding: 0 12px;
+  color: var(--ink-muted); background: transparent; font: 600 14px var(--font-body); cursor: pointer;
+}
+.rew-filter-btn { min-width: 44px; }
+.rew-filter-btn:hover, .rew-filter-btn.active { color: var(--ink-primary); background: var(--bg-subtle); }
+.rew-zone-block { display: grid; gap: var(--space-stack); min-width: 0; }
+.rew-zone-title { display: flex; align-items: center; gap: 9px; }
+.rew-zone-title h2 { margin: 0; font: 700 20px/1.2 var(--font-display); }
+.rew-zone-title svg { width: 18px; color: var(--ink-muted); }
+.rew-time, .rew-poster-meta { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+.rew-posters-grid, .rew-growth-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-block); }
+.rew-posters-grid.is-single, .rew-growth-split:not(:has(> :nth-child(2))) { grid-template-columns: 1fr; }
+.rew-event-poster, .rew-growth-card, .rew-zone-block > .panel {
+  padding: var(--space-block); border-radius: 16px; background: var(--glass-surface);
+  box-shadow: var(--glass-highlight), var(--glass-shadow); border: 1px solid var(--glass-border); min-width: 0;
+}
+.rew-event-poster, .rew-growth-card { display: grid; grid-template-rows: auto 1fr; align-content: start; align-items: center; gap: var(--space-block); }
+.rew-event-poster { grid-template-columns: minmax(0, 1fr) clamp(70px, 8vw, 112px); }
+.rew-poster-copy { align-self: stretch; display: flex; align-items: flex-start; flex-direction: column; }
+.rew-poster-meta { align-self: stretch; }
+.rew-event-poster h3 { margin: 12px 0 6px; font: 700 clamp(18px,1.65vw,26px)/1.12 var(--font-display); }
+.rew-poster-desc, .rew-growth-card p { font-size: 14px; line-height: 1.5; color: var(--ink-secondary); }
+.rew-poster-desc { margin: 0 0 16px; }
+.rew-poster-copy > button { margin-top: auto; }
+.rew-poster-art { display: grid; place-items: center; min-width: 0; }
+.rew-poster-art .foil-pouch-card { width: 100%; max-width: 90px; }
+.rew-growth-card { grid-template-columns: 74px minmax(0,1fr); }
+.rew-first-thumb { width: 100%; }
+.rew-invite-head { margin-bottom: 8px; }
+.rew-hub-shell :is(.btn-cobalt,.btn-ghost), .weekly-gate button { min-height: 44px; border-radius: 10px; padding-inline: 16px; }
+.rew-redeem { margin: 0; }
+
+.weekly-pass { container-type: inline-size; }
+.weekly-gate { display: flex; align-items: center; gap: var(--space-block); }
+.weekly-meter {
+  flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline;
+  justify-content: space-between; gap: 8px; font-size: 14px; color: var(--ink-secondary);
+}
+.weekly-meter strong { color: var(--ink-primary); }
+.weekly-meter progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius: 8px; background: var(--bg-subtle); color: var(--accent-cobalt); }
+.weekly-meter progress::-webkit-progress-bar { background: var(--bg-subtle); border-radius: inherit; }
+.weekly-meter progress::-webkit-progress-value { background: var(--accent-cobalt); border-radius: inherit; }
+.weekly-meter progress::-moz-progress-bar { background: var(--accent-cobalt); border-radius: inherit; }
+.weekly-days { list-style: none; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 8px; padding: 0; margin: var(--space-block) 0 0; }
+.weekly-day {
+  position: relative; display: grid; align-content: start; justify-items: start;
+  gap: var(--space-stack); min-width: 0; padding: 12px;
+  border: 1px solid var(--border-hairline); border-radius: 12px;
+}
+.weekly-day-head { color: var(--ink-secondary); font: 600 13px/20px var(--font-body); }
+.weekly-prize { display: grid; gap: 1px; }
+.weekly-prize strong { font: 700 18px/1.2 var(--font-display); }
+.weekly-prize span { color: var(--ink-muted); font-size: 12px; }
+.weekly-day[data-status="Ready"] { border-color: var(--brand-wing); background: var(--ok-bg); }
+.weekly-day[data-status="Missed"] .reward-art { filter: grayscale(1) opacity(.4); }
+.weekly-day[data-status="Locked"] .reward-art { filter: saturate(.4) opacity(.5); }
+.weekly-day[data-status="Locked"][aria-current] { border-color: color-mix(in srgb, var(--brand-wing) 65%, var(--border-hairline)); }
+.weekly-day[data-status="Locked"][aria-current] .reward-art { filter: opacity(.85); }
+.weekly-day[data-status="Locked"][aria-current] .reward-chip { gap: 3px; }
+.weekly-day[data-status="Upcoming"] .reward-art { filter: opacity(.85); }
+.weekly-day[data-status="Claimed"]:not([aria-current]) .reward-art { filter: opacity(.6); }
+.day-claim {
+  border: 0; background: var(--accent-cobalt); color: white; border-radius: 8px;
+  padding: 6px 12px; font: 700 13px var(--font-body); cursor: pointer;
+}
+.day-claim::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+.weekly-day:has(.day-claim:focus-visible) { outline: 2px solid var(--accent-link); outline-offset: 2px; }
+@container (max-width: 840px) {
+  .weekly-days { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .weekly-day { padding: 8px; gap: 8px; }
+  .weekly-day[aria-current] { grid-column: 1/-1; order: -1; grid-template-columns: 64px 1fr; column-gap: 12px; }
+  .weekly-day[aria-current] .reward-art { grid-column: 1; grid-row: 1 / span 3; align-self: center; }
+  .weekly-day[aria-current] > :is(.weekly-prize,.weekly-day-head,.day-claim) { grid-column: 2; }
+  .weekly-prize strong { font-size: 16px; }
+}
+@container (max-width: 480px) {
+  .weekly-gate { flex-wrap: wrap; gap: 12px; }
+  .weekly-meter { flex-basis: 100%; }
+  .weekly-gate button { width: 100%; }
+}
+@media (max-width: 960px) {
+  .rew-posters-grid, .rew-growth-split { grid-template-columns: 1fr; }
+  .rew-hub-top { align-items: start; flex-direction: column; min-width: 0; }
+  .rew-event-poster { grid-template-columns: minmax(0,1fr) 70px; }
+  .rew-poster-art .prize-visual { max-width: 70px; height: 100px; }
+  .rew-growth-card { grid-template-columns: 58px minmax(0,1fr); }
+  .site-footer.site-footer-minimal { padding: 16px 10px 84px; flex-direction: column; align-items: flex-start; gap: 12px; }
+}

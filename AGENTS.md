@@ -1,6 +1,6 @@
 # Luckplay 工作区总指引（`AGENTS.md`）
 
-本工作区包含 5 个模块：`luckplay-ops`、`luckplay-core-server`、`luckplay-external-hub`、`luckplay-web`、`luckplay-admin`。
+本工作区包含 5 个业务/运维模块（`luckplay-ops`、`luckplay-core-server`、`luckplay-external-hub`、`luckplay-web`、`luckplay-admin`）及仓库内独立 UI 原型目录 `demo-ui/`（已拆分为 `demo-ui/web/index.html` 与 `demo-ui/admin/index.html` 两张独立 HTML，严禁在 C 端出现后台切换入口；后续页面调整一律先改 `demo-ui/` 看效果再同步业务代码）。
 
 ## 一、开场自动唤醒协议（当用户说「我要开发 luckplay」/「继续开发」时）
 收到用户开启开发指令后，**第一步自动读取以下文件**（无需用户手动指定）：

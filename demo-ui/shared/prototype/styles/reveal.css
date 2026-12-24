@@ -1,0 +1,14 @@
+/* WebKit may composite the reverse's nested SVG over the front after a flip.
+   The same visibility boundary drives the reader and the compositor. */
+.bt .bt-face[aria-hidden="true"], .bt .bt-reverse[aria-hidden="true"] { visibility: hidden; }
+.bt .bt-face::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(112deg, #deffff 3%, #fff 34%, #ffecd2 59%, #bce9ff 93%);
+  mix-blend-mode: screen;
+  opacity: var(--release, 0);
+}
+.bt .bt-art { filter: var(--focus, none); }
+@media (prefers-reduced-motion: reduce) {
+  .bt .bt-art { filter: none; }
+  .bt .bt-face::after { display: none; }
+}

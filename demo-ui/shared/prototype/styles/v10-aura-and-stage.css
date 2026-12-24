@@ -1,0 +1,104 @@
+/* V10.7 10000X ARCHITECTURAL COLLECTOR VITRINE TIER PEDESTALS + SPIN RING HALOS + UNIFIED VAULT/MODAL SYSTEM + ANTI-WRAP TYPOGRAPHY */
+
+/* 1. CLEAN MICRO-CONTACT SHADOW BEHIND PRIZES (Zero Dirty Black/Grey Soot!) */
+.prize-visual.is-slab,
+.prize-visual .cutout-raw-img {
+  filter: drop-shadow(0 5px 8px rgba(4, 8, 18, 0.24)) !important;
+}
+[data-theme="light"] .prize-visual.is-slab,
+[data-theme="light"] .prize-visual .cutout-raw-img {
+  filter: drop-shadow(0 5px 9px rgba(30, 64, 140, 0.11)) !important;
+}
+:is(.cinema-stage, .inspector-3d-arena) .prize-visual.is-slab,
+:is(.cinema-stage, .inspector-3d-arena) .prize-visual .cutout-raw-img {
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.34)) !important;
+}
+
+[data-theme="dark"] .top-hit-compact .drop-source-sub,
+:root:not([data-theme="light"]) .top-hit-compact .drop-source-sub,
+[data-theme="dark"] .drop-showcase-card .drop-source-sub,
+:root:not([data-theme="light"]) .drop-showcase-card .drop-source-sub { color: #DCE5F4; }
+
+.cinema-stage > * { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* 4. UNIFIED MY VAULT 3-TAB ROW & BUTTON DESIGN SYSTEM + ANTI-WRAP TYPOGRAPHY GUARDRAILS */
+.panel-desc { max-width: none !important; text-wrap: pretty; }
+.footer-link { white-space: nowrap; flex-shrink: 0; }
+.confirm-row > .num, .confirm-row > strong.num { white-space: nowrap; flex-shrink: 0; }
+.panel .addr-item-box { border: 0 !important; box-shadow: none !important; background: var(--bg-subtle) !important; }
+.panel .addr-item-box.is-default { background: rgba(35, 78, 232, 0.11) !important; }
+
+.vault-btn {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 13px !important;
+  border-radius: 10px !important;
+  font-size: 0.8rem !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+}
+.vault-item-row.is-unified-3col {
+  grid-template-columns: 60px minmax(0, 1fr) auto !important;
+  align-items: center;
+}
+.vault-order-icon-well {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.form-grid-bank-num { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-bottom: 10px; }
+.form-grid-addr-top { display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
+.form-grid-addr-mid { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 8px; margin-bottom: 8px; }
+
+@media (max-width: 680px) {
+  .modal-grid-2, .form-grid-2, .form-grid-bank-num, .form-grid-addr-top, .form-grid-addr-mid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .vault-item-row, .vault-item-row.is-unified-3col {
+    grid-template-columns: auto minmax(0, 1fr) !important;
+  }
+  .vault-item-row > .vault-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+}
+
+/* 5. TALLER COMMANDING DESKTOP PACK CINEMA STAGE + SILKY 1X-5X MULTI-PACK FAN */
+.stage-qty-swap { animation: stageQtyFade 150ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes stageQtyFade {
+  from { opacity: 0.55; transform: translateY(3px) scale(0.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.rip-multi-fan { display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; padding: 14px 12px; }
+.rip-fan-row { display: flex; align-items: center; justify-content: center; padding: 10px 8px 6px; }
+.rip-fan-unit {
+  width: 158px;
+  margin: 0 -18px;
+  transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rip-multi-fan.qty-4 .rip-fan-unit { width: 146px; margin: 0 -20px; }
+.rip-multi-fan.qty-5 .rip-fan-unit { width: 136px; margin: 0 -22px; }
+.rip-multi-fan:hover .rip-fan-unit { transform: translateY(calc(var(--fan-y, 0px) - 7px)) rotate(calc(var(--fan-rot, 0deg) * 1.18)) scale(1.03); }
+
+@media (min-width: 961px) {
+  .cinema-stage {
+    min-height: 556px;
+    padding: 26px 32px 30px !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .rip-arena, .rip-stage-wrap { min-height: 416px !important; }
+  .pack-3d-rig { width: 226px !important; height: 322px !important; }
+  .rip-multi-fan .rip-fan-unit { width: 176px; margin: 0 -16px; }
+  .rip-multi-fan.qty-5 .rip-fan-unit { width: 156px; margin: 0 -20px; }
+}

@@ -1,0 +1,63 @@
+/* One surface. Give the illustration the available height instead of splitting narrow dialogs into columns. */
+#pv-modal-backdrop #pv-modal-card:has(.vi-inspect) {
+  --vi-height:min(51dvh,460px);
+  margin-block:auto; width:min(524px,calc(100vw - 28px))!important;max-width:100%!important;
+  padding:18px 26px 20px;overflow:auto;max-height:94dvh;
+  background:radial-gradient(ellipse at 50% 47%,var(--vg-dome),transparent 68%),linear-gradient(var(--vg-solid),var(--vg-solid)),var(--vg-shell);
+}
+#pv-modal-backdrop #pv-modal-card:has(.vi-inspect) .modal-head {margin-bottom:0;gap:10px;}
+#pv-modal-backdrop #pv-modal-card:has(.vi-inspect) #pv-modal-title {font-size:22px;letter-spacing:-.025em;overflow-wrap:anywhere;}
+.vi-inspect {display:flex;flex-direction:column;align-items:stretch; font:500 14px/1.45 var(--font-body);color:var(--vg-body);}
+.vi-sub {
+  display:flex;flex-wrap:wrap;gap:6px;margin:3px 0 8px;padding:0;
+  color:var(--vg-body);font:600 13px/1.35 var(--font-body);
+}
+.vi-sub .vi-tag {
+  display:flex;align-items:center;min-width:0;max-width:100%;padding:3px 8px;
+  border:1px solid color-mix(in srgb,var(--vg-line) 72%,transparent);border-radius:7px;
+  background:color-mix(in srgb,var(--vg-body) 5%,transparent);
+}
+.vi-sub dd {margin:0;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+.vi-sub .vi-graded {
+  color:var(--accent-link);font-weight:700;
+  background:color-mix(in srgb,currentColor 8%,transparent);
+  border-color:color-mix(in srgb,currentColor 23%,transparent);
+}
+#pv-modal-backdrop .vi-inspect .inspector-3d-arena {
+  position:relative; touch-action:none; min-height:0; width:100%; border:0;
+  margin:0; padding:20px 4px 47px; background:none; box-shadow:none; outline-offset:0;
+}
+.vi-inspect .prize-visual.sz-inspector {height:var(--vi-height);width:auto;}
+.vi-inspect .prize-visual.is-slab {aspect-ratio:3/5;}
+.vi-inspect .inspector-3d-arena.is-dragging {cursor:grabbing;}
+.vi-inspect .inspector-3d-rig {transform:none;transition:transform .32s cubic-bezier(.16,.85,.26,1);}
+.vi-inspect .inspector-3d-rig.is-active-tilt {transform: rotateX(var(--prx)) rotateY(var(--pry)); transition:transform .085s ease-out;}
+.vi-inspect .inspector-3d-rig .inspector-3d-shadow {inset:16% 12% 3%;background:rgb(8 17 29 / .25); filter:blur(21px);}
+.vi-inspect .inspector-holo-sheen {opacity:.25;transition:opacity 220ms;}
+.vi-inspect .inspector-3d-arena:is(:hover,.is-dragging) .inspector-holo-sheen {opacity:.36;}
+#pv-modal-backdrop .vi-inspect .inspector-3d-hint {
+  position:absolute; bottom:12px; margin:0; color:var(--vg-muted); font-size:13px; font-weight:500; transition:opacity .3s;
+}
+.vi-inspect .inspector-3d-hint.is-used {opacity:0;}
+.vi-info {display:grid; grid-template-columns:1fr auto; border-top:1px solid var(--vg-line); padding-top:15px;align-items:center;gap:7px 12px;}
+.vi-value-row {display:flex; justify-content:space-between;align-items:center;gap:8px;grid-column:1/-1;}
+.vi-value-row strong {font-size:20px;letter-spacing:-.02em;color:var(--accent-link);}
+.vi-deadline {font-size:13px;color:var(--vg-muted);margin:0;}
+.vi-verify {grid-column:2;font-size:14px;font-weight:650;min-height:44px; padding:0 4px; background:none; border:0; color:var(--accent-link);justify-self:end;cursor:pointer;}
+.vi-verify:hover {text-decoration:underline;}
+@media(max-width:640px) {
+  #pv-modal-backdrop #pv-modal-card:has(.vi-inspect) {--vi-height:min(47dvh,96vw);padding:12px 18px 18px;}
+  #pv-modal-backdrop #pv-modal-card:has(.vi-inspect) #pv-modal-title {font-size:19px;}
+  .vi-sub {font-size:12px;margin-bottom:1px;gap:5px;}
+  .vi-sub .vi-tag {padding:3px 7px;}
+  .vi-inspect .inspector-3d-object {border-radius:11px;}
+  .vi-info {padding-top:12px;gap:4px;}
+  .vi-value-row strong {font-size:18px;}
+  .vi-verify {font-size:13px;}
+}
+@media(max-height:620px) {#pv-modal-backdrop #pv-modal-card:has(.vi-inspect) {--vi-height:min(41dvh,86vw);}}
+@media(prefers-reduced-motion:reduce) {
+  .vi-inspect .inspector-3d-rig {transform:none;transition:none;}
+  #pv-modal-backdrop .vi-inspect .inspector-3d-arena {padding-block:20px 25px;cursor:default;touch-action:auto;}
+  .vi-inspect .inspector-holo-sheen {display:none;}
+}

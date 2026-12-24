@@ -1,0 +1,94 @@
+/* V10.8 MY VAULT — 3 Tabs (My Cards | Pending Bonus | Shipments), FREE_LOCKED state, Cashout Basket & 15-Slot Checkout (Preserves V10.7 Glass) */
+.vault-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+.vault-head h1 { margin: 0; font-family: var(--font-display); font-size: 1.55rem; }
+.vault-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.vault-checkout { position: sticky; top: 80px; display: grid; gap: 10px; }
+
+.sub-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border-radius: 12px; background: rgba(11, 15, 26, 0.56); border: 1px solid rgba(255, 255, 255, 0.12); margin-bottom: 14px; }
+[data-theme="light"] .sub-tabs, [data-theme="light"] .checkout-seg { background: var(--bg-subtle); border-color: var(--border-hairline); }
+.sub-tab {
+  height: 36px; padding: 0 14px; border-radius: 9px; border: 0; background: transparent; color: var(--ink-secondary);
+  font-size: 0.85rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.sub-tab:hover { color: var(--ink-primary); }
+.sub-tab.active { background: var(--accent-cobalt); color: #FFFFFF; }
+.checkout-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(11, 15, 26, 0.56); border: 1px solid rgba(255, 255, 255, 0.12); }
+.seg-btn {
+  height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-secondary);
+  font-size: 0.83rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.seg-btn:hover { color: var(--ink-primary); }
+.seg-btn.active { background: var(--accent-cobalt); color: #FFFFFF; }
+
+.vault-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 4px 12px; font-size: 0.84rem; color: var(--ink-secondary); }
+.vault-toolbar input[type="checkbox"], .vault-item-row > input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; width: 20px; height: 20px; margin: 0; border-radius: 6px;
+  border: 1.8px solid #CBD5E1; background: rgba(11, 15, 26, 0.56); cursor: pointer; flex-shrink: 0;
+  display: inline-grid; place-items: center; transition: border-color 120ms, background 120ms;
+}
+[data-theme="light"] .vault-toolbar input[type="checkbox"], [data-theme="light"] .vault-item-row > input[type="checkbox"] { border-color: #64748B; background: #FFFFFF; }
+.vault-toolbar input:is(:checked,:indeterminate), .vault-item-row > input[type="checkbox"]:checked {
+  border-color: var(--accent-cobalt); background: var(--accent-cobalt);
+}
+.vault-toolbar input[type="checkbox"]:checked::before, .vault-item-row > input[type="checkbox"]:checked::before {
+  content: ''; width: 5px; height: 9px; border: solid white; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
+}
+.vault-toolbar input[type="checkbox"]:indeterminate::before { content: ''; width: 10px; height: 2px; background: white; }
+.vault-toolbar input[type="checkbox"]:disabled, .vault-item-row > input[type="checkbox"]:disabled { opacity: 0.45; cursor: not-allowed; }
+.vault-item-row {
+  display: grid; grid-template-columns: auto 60px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 12px 14px; border-radius: 14px; background: var(--bg-subtle); border: 1.5px solid transparent; margin-bottom: 10px; transition: border-color 140ms, background 140ms;
+}
+.vault-item-row.is-3col { grid-template-columns: 60px minmax(0, 1fr) auto; }
+.vault-item-row.checked { border-color: var(--accent-cobalt); background: rgba(47, 91, 249, 0.10); }
+.vault-item-row.is-free-locked { border-color: rgba(220, 38, 38, 0.30); background: rgba(220, 38, 38, 0.05); }
+.vault-item-row.is-basketed { border-color: rgba(47, 91, 249, 0.55); background: rgba(47, 91, 249, 0.14); }
+.vault-preview-hit { padding: 0; border: 0; background: transparent; cursor: pointer; display: inline-flex; justify-content: center; }
+.vault-item-meta { min-width: 0; display: grid; gap: 5px; }
+.vault-item-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.vault-item-title { font-weight: 700; font-size: 0.93rem; color: var(--ink-primary); }
+.vault-item-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.vault-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; justify-content: flex-end; }
+
+.vault-status-badge, .free-locked-tag {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+  font-size: var(--ui-caption, 12px); font-weight: 800; letter-spacing: 0.03em; white-space: nowrap;
+}
+.vault-status-badge.is-in-vault { background: var(--ok-bg); color: var(--ok-ink); }
+.vault-status-badge.is-preorder { background: var(--bg-subtle); color: var(--ink-secondary); border: 1px solid var(--border-hairline); }
+.vault-status-badge.is-basketed { background: var(--ok-bg); color: var(--ok-ink); }
+.vault-status-badge.is-locked, .free-locked-tag { background: var(--err-bg); color: var(--err-ink); }
+.free-locked-note { font-size: 0.78rem; color: var(--err-ink); font-weight: 600; }
+
+.basket-banner {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  padding: 12px 14px; border-radius: 14px; margin-bottom: 12px;
+  background: linear-gradient(135deg, rgba(47, 91, 249, 0.20), rgba(245, 158, 11, 0.14));
+  border: 1px solid rgba(147, 180, 255, 0.35);
+}
+.basket-banner-main { display: flex; align-items: center; gap: 10px; }
+.basket-banner-title { font-weight: 700; font-size: 0.9rem; }
+.basket-banner-sub { font-size: 0.77rem; color: var(--ink-muted); }
+.basket-banner-amt { font-weight: 800; font-size: 1rem; color: var(--accent-link); }
+.basket-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ship-note-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  padding: 10px 12px; border-radius: 12px; background: var(--bg-subtle); margin-bottom: 12px; font-size: 0.83rem; color: var(--ink-secondary);
+}
+
+.parcel-box { padding: 12px 13px; border-radius: 12px; background: var(--bg-subtle); display: grid; gap: 7px; }
+.slot-strip { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 3px; }
+.slot-cell { height: 10px; border-radius: 3px; background: rgba(148, 163, 184, 0.22); }
+.slot-cell.filled { background: var(--accent-cobalt); }
+.slot-cell.over { background: var(--warn-ink); }
+.fee-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.84rem; }
+.fee-line.total { border-top: 1px solid var(--border-hairline); padding-top: 10px; font-size: 0.96rem; font-weight: 700; }
+
+@media (max-width: 1040px) {
+  .vault-layout { grid-template-columns: 1fr; }
+  .vault-checkout { position: static; }
+}
+@media (max-width: 680px) {
+  .vault-item-row, .vault-item-row.is-3col { grid-template-columns: auto minmax(0, 1fr); }
+  .vault-item-row > .vault-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}

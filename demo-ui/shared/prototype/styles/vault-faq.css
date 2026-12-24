@@ -1,0 +1,149 @@
+/* Vault FAQ: scoped, native details/summary help inside the shared modal. */
+.vf-faq {
+  --vf-ink: var(--vg-body, var(--ink-primary, #e8edf5));
+  --vf-muted: var(--vg-muted, var(--ink-secondary, #a9b2c2));
+  --vf-line: var(--vg-edge, var(--border-hairline, rgba(255, 255, 255, .14)));
+  --vf-focus: var(--vg-ice, var(--accent-link, #8cc8ff));
+  color: var(--vf-ink);
+  font: 400 14px/1.55 var(--font-body, system-ui, sans-serif);
+}
+
+.vf-faq__list {
+  border-top: 1px solid var(--vf-line);
+}
+
+.vf-faq details {
+  border-bottom: 1px solid var(--vf-line);
+}
+
+.vf-faq summary {
+  position: relative;
+  display: block;
+  min-height: 48px;
+  padding: 14px 30px 14px 0;
+  color: var(--vf-ink);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  cursor: pointer;
+  list-style: none;
+}
+
+.vf-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.vf-faq summary::before,.vf-faq summary::after {
+  content:'';position:absolute;right:3px;top:50%;width:14px;height:1.6px;
+  background:currentColor;border-radius:2px;pointer-events:none;
+}
+.vf-faq summary::after {transform:rotate(-90deg);}
+.vf-faq details[open] summary::after {transform:rotate(0deg);}
+.vf-faq details[open] summary {color:var(--accent-link);}
+.vf-faq summary:focus-visible {
+  outline: 2px solid var(--vf-focus);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.vf-faq summary:hover {
+  color: var(--vf-focus);
+}
+
+.vf-faq details p {
+  max-width: 68ch;
+  margin: -2px 30px 16px 0;
+  color: var(--vf-muted);
+  font-size: 14px;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+
+.vf-faq__note {
+  margin: 15px 0 0;
+  color: var(--vf-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+[data-theme="light"] .vf-faq {
+  --vf-ink: var(--vg-body, var(--ink-primary, #172033));
+  --vf-muted: var(--vg-muted, var(--ink-secondary, #536174));
+  --vf-line: var(--vg-edge, var(--border-hairline, rgba(15, 23, 42, .14)));
+  --vf-focus: var(--vg-positive, var(--accent-link, #235390));
+}
+
+@media (max-width: 520px) {
+  .vf-faq {
+    font-size: 14px;
+  }
+
+  .vf-faq summary {
+    min-height: 52px;
+    padding: 15px 30px 15px 0;
+    font-size: 15px;
+  }
+
+  .vf-faq details p {
+    margin-right: 0;
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vf-faq *,
+  .vf-faq *::before,
+  .vf-faq *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+.vf-faq summary,.vf-faq details p,.faq-ans,.faq-q-text {overflow-wrap:anywhere;}
+.vf-faq details p,.faq-ans {white-space:pre-line;}
+.vf-all {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
+  border:0;background:none;font-size:14px;font-weight:650;color:var(--accent-link);cursor:pointer;}
+.vf-all svg {width:16px;height:16px;transform:rotate(-90deg);}
+.faq-chevron {flex:none;}
+.faq-q-btn[aria-expanded=true] .faq-chevron {transform:rotate(180deg);}
+.faq-cols-2 .faq-item .faq-q-text {display:block;overflow:visible;white-space:normal;}
+.faq-reveal {display:grid;grid-template-rows:0fr;opacity:0;}
+.faq-reveal > div {min-height:0;overflow:hidden;}
+.faq-reveal[aria-hidden="false"] {grid-template-rows:1fr;opacity:1;}
+.vf-faq details::details-content {overflow:clip;}
+@media(prefers-reduced-motion:no-preference) {
+  .faq-chevron,.vf-faq summary::after {transition:transform 180ms cubic-bezier(.2,.75,.25,1);}
+  .vf-faq summary {transition:color 150ms ease-out;}
+  .faq-reveal {transition:grid-template-rows 210ms cubic-bezier(.2,.75,.25,1),opacity 150ms ease-out;}
+  @supports (interpolate-size:allow-keywords) and selector(details::details-content) {
+    .vf-faq details {interpolate-size:allow-keywords;}
+    .vf-faq details::details-content {block-size:0;opacity:0;
+      transition:block-size 210ms cubic-bezier(.2,.75,.25,1),opacity 150ms ease-out,content-visibility 210ms allow-discrete;}
+    .vf-faq details[open]::details-content {block-size:auto;opacity:1;}
+  }
+}
+
+.vf-filters {
+  display:flex;flex-wrap:wrap;align-items:stretch;gap:4px;padding:0 0 12px;color:var(--vf-muted);
+}
+.vf-filters button {
+  flex:1 0 auto;min-width:44px;min-height:44px;padding:6px 8px;cursor:pointer;
+  font:inherit;font-size:14px;font-weight:600;color:inherit;background:transparent;border:0;border-radius:10px;
+}
+.vf-filters:has(:nth-child(5)) button {flex-basis:22%;}
+@media (min-width:600px) {
+  .vf-filters:lang(zh):has(:nth-child(5)) button {flex-basis:0;}
+}
+.vf-filters button[aria-pressed=true] {
+  color:var(--vf-focus);background:color-mix(in srgb,var(--vf-focus) 10%,transparent);
+}
+.vf-filters button:focus-visible {outline:2px solid var(--vf-focus);outline-offset:1px;}
+.vf-faq [hidden] {display:none;}
+@media (max-width:374px){.vf-filters button {padding:4px;font-size:13px;}}
+@media (prefers-reduced-motion:no-preference){
+  .vf-filters button {transition:background-color .15s,color .15s;}
+  .vf-faq details[open] p {animation:vf-show .18s cubic-bezier(.22,.66,.26,1);}
+  @keyframes vf-show {from {opacity:0;transform:translateY(-3px);}to {opacity:1;transform:none;}}
+}

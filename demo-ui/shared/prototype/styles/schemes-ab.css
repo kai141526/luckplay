@@ -1,0 +1,277 @@
+/* LOCKED SCHEME A (PACKDRAW OBSIDIAN CINEMA) + LUKA PROGRAMMATIC CARDFRAME SLAB + 3D REVERSE-TILT FOIL PACK + BIG-ART RIGHT PULL RAIL */
+
+/* PLUGGABLE CAMPAIGN MOUNT SLOT (Collapses cleanly to 0px when unplugged) */
+.campaign-plug-slot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border-radius: 18px;
+  background: var(--glass-surface);
+  backdrop-filter: blur(28px) saturate(195%); -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  margin-bottom: 18px;
+}
+
+/* LOBBY PACK GRID WITH BIGGER 284PX SHOWCASE RIGHT RAIL */
+.lobby-layout {
+  grid-template-columns: minmax(0, 1fr) 284px !important;
+  gap: 22px !important;
+}
+.pack-card-clean {
+  border-radius: 18px;
+  background: rgba(21, 24, 35, 0.78);
+  padding: 18px 14px 15px;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms;
+  display: flex;
+  flex-direction: column;
+}
+.pack-card-clean:hover { transform: translateY(-4px); background: rgba(30, 35, 50, 0.9); }
+.pack-cutout-stage {
+  position: relative;
+  aspect-ratio: 1 / 1.04;
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 52%, rgba(47, 91, 249, 0.16) 0%, rgba(255, 255, 255, 0.02) 48%, transparent 74%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.pack-cutout-stage.foil-gold { background: radial-gradient(circle at 50% 52%, rgba(228, 174, 51, 0.24) 0%, rgba(255, 255, 255, 0.02) 50%, transparent 74%); }
+.pack-cutout-stage.foil-crimson { background: radial-gradient(circle at 50% 52%, rgba(220, 38, 38, 0.24) 0%, rgba(255, 255, 255, 0.02) 50%, transparent 74%); }
+.pack-cutout-stage.foil-cobalt { background: radial-gradient(circle at 50% 52%, rgba(47, 91, 249, 0.25) 0%, rgba(255, 255, 255, 0.02) 50%, transparent 74%); }
+.pack-cutout-stage.foil-silver { background: radial-gradient(circle at 50% 52%, rgba(148, 163, 184, 0.20) 0%, rgba(255, 255, 255, 0.02) 50%, transparent 74%); }
+.pack-cutout-stage > img {
+  width: 82%;
+  height: 88%;
+  object-fit: contain;
+  filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.64));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pack-card-clean:hover .pack-cutout-stage > img,
+.pack-card-clean:hover .pack-cutout-stage .prize-visual { transform: scale(1.05) translateY(-2px); }
+.pack-clean-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: auto; }
+.pack-clean-title { margin: 0; font-size: 0.93rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pack-clean-price { font-size: 0.95rem; font-weight: 700; color: #FFFFFF; white-space: nowrap; }
+
+/* HIGH-IMPACT BIG-ART RIGHT PULL RAIL (PackDraw Frosted Showcase Vertical Cards) */
+.rail-section {
+  padding: 14px !important;
+  background: var(--glass-surface) !important;
+  border-radius: 20px !important;
+}
+.drop-showcase-list { display: grid; gap: 11px; }
+.drop-showcase-card {
+  position: relative; border-radius: 15px; background: var(--bg-tile);
+  padding: 14px 12px 12px; text-align: center; cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background 160ms;
+}
+.drop-showcase-card:hover { transform: translateY(-2px); background: var(--bg-tile-hover); }
+.drop-user-pill {
+  position: absolute; top: 9px; right: 9px; z-index: 2; padding: 2px 8px; border-radius: 999px;
+  background: var(--bg-subtle); color: var(--ink-secondary); font-size: 0.75rem; font-weight: 600;
+}
+.drop-art-well { height: 132px; display: flex; align-items: center; justify-content: center; margin: 8px auto; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.drop-showcase-card.compact .drop-art-well { height: 108px; margin: 6px auto; }
+.drop-sc-title { font-size: 0.83rem; font-weight: 600; color: var(--ink-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
+.drop-sc-price { font-size: 0.98rem; font-weight: 700; color: var(--ink-primary); }
+
+/* LUKA PROGRAMMATIC CARDFRAME SLAB COMPOSITOR (193:317 Acrylic Slab + Dynamic Company Label + Raw Card Slot) */
+.prize-visual {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  flex-shrink: 0;
+}
+.prize-visual.sz-hero { height: 192px; width: 152px; }
+.prize-visual.sz-pack { height: 86%; width: auto; max-width: 78%; }
+.prize-visual.sz-rail { height: 126px; width: 98px; }
+.prize-visual.sz-rail-sm { height: 102px; width: 80px; }
+.prize-visual.sz-v2 { height: 136px; width: 108px; }
+.prize-visual.sz-v4 { height: 118px; width: 94px; }
+.prize-visual.sz-v6 { height: 100px; width: 80px; }
+.prize-visual.sz-grid { height: 104px; width: 84px; }
+.prize-visual.sz-mini { height: 48px; width: 38px; }
+.prize-visual .cutout-raw-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.66));
+}
+
+.luka-slab-shell {
+  position: relative;
+  height: 100%;
+  aspect-ratio: 193 / 317;
+  border-radius: 9% / 5.5%;
+  padding: 5.5% 7.5% 7.5%;
+  background: linear-gradient(155deg, rgba(236, 244, 255, 0.30) 0%, rgba(148, 163, 184, 0.14) 38%, rgba(30, 36, 52, 0.72) 72%, rgba(208, 222, 245, 0.24) 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.42), 0 16px 26px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5%;
+}
+.luka-slab-label {
+  height: 19%;
+  border-radius: 5px;
+  padding: 0 6%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  background: linear-gradient(135deg, #FFFFFF 0%, #EFF2F7 65%, #DCE2EC 100%);
+  color: #111827;
+  overflow: hidden;
+}
+.slab-psa .luka-slab-label { box-shadow: inset 0 0 0 2px #DC2626; }
+.slab-bgs .luka-slab-label {
+  background: linear-gradient(135deg, #2B2415 0%, #52411F 55%, #1E1910 100%);
+  color: #FDE68A;
+  box-shadow: inset 0 0 0 1.5px #D4AF37;
+}
+.slab-cgc .luka-slab-label {
+  background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 100%);
+  color: #FFFFFF;
+  box-shadow: inset 0 0 0 1.5px #60A5FA;
+}
+.slab-brand-pill { font-family: var(--font-display); font-weight: 700; font-size: 0.75rem; letter-spacing: 0.02em; line-height: 1; flex-shrink: 0; }
+.slab-meta-txt { font-size: 0.75rem; font-weight: 600; opacity: 0.72; white-space: nowrap; display: none; }
+.slab-score-num { font-family: var(--font-display); font-weight: 700; font-size: 0.82rem; line-height: 1; flex-shrink: 0; }
+@media (min-width: 1121px) {
+  .sz-pack .slab-meta-txt { display: inline; }
+}
+.sz-mini .luka-slab-label span { display: none; }
+.sz-mini .luka-slab-label { padding: 0; border-radius: 2px; }
+
+.luka-slab-window {
+  position: relative;
+  height: 75%;
+  border-radius: 5% / 3.8%;
+  background: #0B0D14;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.luka-slab-window img {
+  width: 92%;
+  height: 94%;
+  object-fit: contain;
+  object-position: center;
+  border-radius: 4px;
+  display: block;
+}
+.slab-acrylic-glare {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.04) 32%, transparent 48%, rgba(255, 255, 255, 0.09) 88%);
+  pointer-events: none;
+}
+
+/* IMMERSIVE PACKDRAW OBSIDIAN CINEMA STAGE (Admin-Controllable Atmosphere Presets) */
+.maint-glass-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 11px 16px; border-radius: 14px; margin-bottom: 16px;
+  background: rgba(127, 29, 29, 0.34); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(248, 113, 113, 0.34); color: #FECACA; font-size: 0.85rem;
+}
+.cinema-stage {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  padding: 20px 24px 26px;
+  margin-bottom: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(47, 91, 249, 0.25) 0%, rgba(225, 29, 72, 0.09) 34%, rgba(8, 10, 17, 0.96) 72%),
+    radial-gradient(circle at 18% 18%, rgba(228, 174, 51, 0.08) 0%, transparent 44%),
+    #080A11;
+}
+.cinema-stage.theme-gold {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(228, 174, 51, 0.24) 0%, rgba(161, 98, 7, 0.09) 36%, rgba(9, 10, 15, 0.96) 72%),
+    #080A11;
+}
+.cinema-stage.theme-crimson {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(225, 29, 72, 0.24) 0%, rgba(47, 91, 249, 0.08) 36%, rgba(9, 10, 15, 0.96) 72%),
+    #080A11;
+}
+.halo-chase { background: radial-gradient(circle at 50% 44%, rgba(228, 174, 51, 0.36) 0%, rgba(228, 174, 51, 0.08) 40%, transparent 68%); }
+.halo-epic { background: radial-gradient(circle at 50% 44%, rgba(225, 29, 72, 0.34) 0%, rgba(225, 29, 72, 0.08) 40%, transparent 68%); }
+.halo-rare { background: radial-gradient(circle at 50% 44%, rgba(47, 91, 249, 0.32) 0%, rgba(47, 91, 249, 0.07) 40%, transparent 68%); }
+.halo-base { background: radial-gradient(circle at 50% 44%, rgba(148, 163, 184, 0.18) 0%, transparent 64%); }
+
+/* 3D INTERACTIVE REVERSE-TILT FOIL PACK RIG (preserve-3d + dynamic specular glare + 3D crimp tear) */
+.rip-arena { background: transparent !important; min-height: 318px !important; padding: 12px !important; }
+.pack-3d-stage { perspective: 920px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 24px; }
+.pack-3d-rig {
+  --rx: 0deg;
+  --ry: 0deg;
+  --gx: 50%;
+  --gy: 36%;
+  --sx: 0px;
+  --sy: 24px;
+  position: relative;
+  width: 192px;
+  height: 274px;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+.pack-3d-rig.tilt-tr { --rx: 15deg; --ry: 17deg; --gx: 20%; --gy: 76%; --sx: -18px; --sy: 32px; }
+.pack-3d-shadow {
+  position: absolute;
+  inset: 14px 12px 6px;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.66);
+  filter: blur(18px);
+  transform: translate3d(var(--sx), var(--sy), -28px);
+  pointer-events: none;
+}
+.foil-specular-glare {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--gx) var(--gy), rgba(255, 255, 255, 0.44) 0%, rgba(147, 180, 255, 0.16) 26%, transparent 60%);
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.pack-3d-caption { margin-top: 16px; font-size: 0.78rem; color: var(--ink-muted); text-align: center; }
+.foil-cutout-reveal { width: 168px; padding: 14px 8px; text-align: center; animation: foilPop 280ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* COMPACT CENTERED FROSTED X1-X6 CONTROLS + WHAT'S INSIDE */
+.compact-stage-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 6px auto 0; }
+.qty-pill-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(22, 26, 40, 0.66);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.qty-chip { min-width: 36px; height: 36px; padding: 0 9px; border-radius: 8px; border: 0; background: transparent; color: var(--ink-muted); font-size: 0.84rem; font-weight: 700; cursor: pointer; transition: background 130ms, color 130ms; }
+.qty-chip:hover:not(:disabled) { color: #FFFFFF; background: rgba(255, 255, 255, 0.06); }
+.qty-chip.active { background: var(--accent-cobalt); color: #FFFFFF; }
+.cinema-stage .stage-heading h1 { color: #FFFFFF; }
+.cinema-stage .stage-back { color: #CBD5E1; }
+.item-tile { display: flex; flex-direction: column; align-items: center; }
+.item-tile .prize-visual { margin: 0 auto 10px; }
+
+@media (max-width: 1120px) {
+  .lobby-layout { grid-template-columns: 1fr !important; }
+  .drop-showcase-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 960px) {
+  .live-rail { display: none !important; }
+  .pack-clean-foot { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .pack-clean-title { width: 100%; }
+  .cinema-stage { padding: 14px 10px 18px; }
+  .drop-showcase-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .qty-chip { min-width: 32px; height: 34px; padding: 0 7px; font-size: 0.8rem; }
+}

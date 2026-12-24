@@ -1,0 +1,68 @@
+/* Receiving is an admin-only task. Keep the light console in both system themes. */
+#lp-arrival {font-size:14px;line-height:1.5;color:#171717;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#lp-arrival .lp-row, #lp-arrival .lp-line {display:flex;align-items:center;justify-content:space-between;gap:10px}
+#lp-arrival h2 {font-size:16px;line-height:24px;margin:0}
+#lp-arrival small,#lp-arrival .lp-cap,#lp-arrival .lp-line span {display:block;color:#565c65;font-size:13px}
+#lp-arrival .lp-heading {margin-bottom:14px}
+#lp-arrival .lp-search {position:relative;display:block}
+#lp-arrival .lp-search svg {position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#606873}
+#lp-arrival .lp-search #arr-query {padding-left:40px}
+#lp-arrival .lp-identity {display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;border-bottom:1px solid #e1e4e9;padding-bottom:12px;margin-bottom:14px}
+#lp-arrival .lp-identity small {margin-top:2px}
+#lp-arrival aside .lp-line:first-child {border-top:0;padding-top:0}
+#lp-arrival input:not([type=checkbox]),#lp-arrival select {width:100%;min-width:0;display:block;box-sizing:border-box;border:1px solid #c9cdd2;border-radius:7px;background:#fff;min-height:40px;padding:7px 10px;color:#171717;font:inherit}
+#lp-arrival :is(input,button,select):focus-visible,.lp-verify>summary:focus-visible,.lp-tools>summary:focus-visible {outline:2px solid #1859bd;outline-offset:2px}
+#lp-arrival #arr-title:focus {outline:none}
+#lp-arrival .lp-cols {display:grid;grid-template-columns:minmax(210px,1.55fr) minmax(145px,1fr) minmax(105px,.7fr) 85px;gap:14px;align-items:center;padding:11px 8px;border-bottom:1px solid #ebedef}
+#lp-arrival .lp-cols:last-child {border:0;padding-bottom:0}
+#lp-arrival .lp-cap {margin-top:6px;padding-block:8px}
+#lp-arrival .lp-product {display:flex;gap:12px;align-items:center}
+#lp-arrival .lp-product svg {color:#465262;flex:none}
+#lp-arrival .lp-product small {margin-top:2px}
+#lp-arrival .lp-warn,#lp-arrival #arr-error {color:#a63310}
+#lp-arrival .lp-split {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:clamp(18px,3vw,44px)}
+#lp-arrival .lp-split aside {display:block;position:static;width:auto;height:auto;background:#f7f8fa;border:0;border-radius:8px;align-self:start;padding:16px;box-sizing:border-box}
+#lp-arrival .lp-split small+small,#lp-arrival .lp-product+small {margin-top:8px}
+#lp-arrival .lp-line {border-top:1px solid #e1e4e9;padding-block:10px}
+#lp-arrival .lp-line strong {text-align:right}
+#lp-arrival small+.lp-line,#lp-arrival aside>strong+.lp-line {margin-top:13px}
+#lp-arrival .lp-fields {display:grid;gap:10px;align-items:end;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);margin-bottom:18px}
+#lp-arrival .lp-fields label>* {margin-top:5px}
+#lp-arrival .lp-bin {grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;margin:10px 0}
+#lp-arrival .lp-bin :last-child:nth-child(2) {grid-column:2/-1}
+#lp-arrival .lp-bin button {height:40px}
+#lp-arrival [aria-invalid=true] {border-color:#a63310!important}
+#lp-arrival #arr-error:not(:empty) {margin-top:6px}
+#lp-arrival .lp-actions,#lp-arrival .lp-sim {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
+#lp-arrival .lp-sim input {width:18px;height:18px;margin:0}
+#lp-arrival .lp-split p {margin:6px 0}
+.lp-verify>summary,.lp-tools>summary {cursor:pointer;line-height:24px;font-size:14px;font-weight:600}
+.lp-verify[open]>summary {margin-bottom:12px}
+.lp-tools {position:relative}
+.lp-tools>summary {font-size:13px;font-weight:500;padding-inline:5px}
+.lp-tools>div {position:absolute;right:0;top:100%;z-index:5;display:grid;gap:6px;padding:10px;background:white;border:1px solid #ddd;border-radius:8px;box-shadow:0 5px 16px #0001;max-width:80vw}
+@media(max-width:920px) {
+ #lp-arrival .lp-cols {grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:14px 0}
+ #lp-arrival .lp-cols .lp-product {grid-column:1/-1}
+ #lp-arrival .lp-cols button {grid-row:2/4;grid-column:2;min-width:80px}
+ #lp-arrival .lp-cap {display:none}
+ #lp-arrival .lp-split {grid-template-columns:minmax(0,1fr);gap:18px}
+ #lp-arrival .lp-heading {flex-wrap:wrap;gap:4px}
+ #lp-arrival input:not([type=checkbox]),#lp-arrival select,#admin-app #lp-arrival .luka-btn,.lp-verify>summary,.lp-tools>summary {min-height:44px}
+ #lp-arrival .lp-split aside {padding:12px}
+ .lp-verify>summary,.lp-tools>summary {line-height:44px}
+ .lp-tools>div {position:static;max-width:100%}
+}
+@media(max-width:540px) {
+ #lp-arrival .lp-fields:not(.lp-bin) {grid-template-columns:minmax(0,1fr)}
+ #lp-arrival .lp-bin {gap:6px;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto}
+ #lp-arrival .lp-identity>small {padding-left:44px}
+ #lp-arrival .lp-product {gap:8px}
+ #lp-arrival .lp-bin button {padding-inline:8px}
+}
+
+#quota-check {max-width:min(440px,calc(100vw - 32px));box-sizing:border-box;padding:20px;border:1px solid #dedede;border-radius:12px;background:#fff;color:#171717;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+#quota-check::backdrop {background:#19223755}
+#quota-check h2 {font-size:16px;margin:0}
+#admin-app #quota-check .luka-btn {min-height:44px}
+#quota-receipt {margin:12px 0 0;overflow-wrap:anywhere;line-height:1.6}

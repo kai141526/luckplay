@@ -1,0 +1,40 @@
+#lp-arrival .lp-tools-row {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#lp-arrival .lp-bin [data-location-row] {grid-column:1/-1;justify-self:start;min-height:32px;height:auto;border:0;padding:0 4px;color:#1d4e89;text-decoration:underline;text-underline-offset:3px}
+#lp-arrival .lp-bin :nth-child(2):has(+ [data-location-row]) {grid-column:2/-1}
+#lp-locations {position:fixed;margin:auto;padding:0;box-sizing:border-box;width:min(590px,calc(100% - 24px));max-width:none;max-height:calc(100% - 32px);overflow:auto;color:#171717;background:#fff;border:1px solid #dedede;border-radius:12px;font:inherit;line-height:1.55;overflow-wrap:anywhere;box-shadow:0 20px 72px #10172226}
+#lp-locations::backdrop {background:#19223766}
+#lp-locations .loc-head,#lp-locations .loc-row,#lp-locations .loc-foot {display:flex;align-items:center;gap:12px;justify-content:space-between}
+#lp-locations .loc-head {padding:14px 18px 12px;border-bottom:1px solid #e3e5e8}
+#lp-locations .loc-head button {flex:none}
+#lp-locations h2 {font-size:17px;line-height:1.45;margin:0}
+#lp-locations h2:focus {outline:none}
+#lp-locations h3 {font-size:14px;margin:18px 0 6px}
+#loc-body {padding:18px}
+#lp-locations .loc-foot {justify-content:flex-end;border-top:1px solid #e3e5e8;flex-wrap:wrap;padding:14px 18px}
+#lp-locations .loc-foot button:first-child {margin-right:auto}
+#lp-locations .loc-filters {display:grid;grid-template-columns:minmax(0,1fr) 120px auto;gap:8px;align-items:center;margin-bottom:12px}
+#lp-locations .luka-btn,#lp-locations .luka-icon-btn {min-height:40px}
+#lp-locations .loc-cols {display:grid;grid-template-columns:minmax(0,1fr) 78px 80px;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #ebedef}
+#lp-locations .loc-cols>:nth-child(2) {text-align:center}
+#lp-locations .loc-cap {font-size:13px;color:#565c65;border-top:0;padding:2px 0 8px}
+#lp-locations .loc-cols:last-child {padding-bottom:0}
+#lp-locations .loc-row {border-top:1px solid #ebedef;padding:10px 0}
+#lp-locations .loc-row b {white-space:nowrap}
+#lp-locations label {display:block;font-weight:600}
+#lp-locations label+label,#lp-locations small+label {margin-top:14px}
+#lp-locations label input {margin:6px 0;font-weight:400}
+#lp-arrival #loc-code[readonly] {background:#f4f5f6;border-color:transparent}
+#lp-locations #loc-error:not(:empty),#lp-locations .loc-warn {margin:10px 0 0;color:#93360d}
+#lp-locations #loc-stop:enabled,#lp-locations #loc-confirm {color:#a22b1c}
+#lp-locations #loc-confirm {background:#a22b1c;color:white;border-color:#a22b1c}
+@media(max-width:640px) {
+ #lp-locations .loc-head,#lp-locations .loc-foot {padding:10px 14px}
+ #loc-body {padding:14px}
+ #lp-locations .loc-filters {grid-template-columns:minmax(0,1fr) auto}
+ #lp-locations .loc-filters input {grid-column:1/-1}
+ #lp-locations .loc-cols {grid-template-columns:minmax(0,1fr) 54px auto;gap:6px}
+ #lp-locations .loc-cap>:last-child {width:60px}
+ #lp-arrival .lp-tools-row {width:100%;justify-content:space-between}
+ #lp-arrival .lp-bin [data-location-row] {min-height:44px}
+ #lp-locations .luka-icon-btn {min-width:44px;min-height:44px}
+}

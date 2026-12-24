@@ -1,0 +1,30 @@
+/* A real perimeter around independent, uncropped face art. Normalized 3:5 visual footprint. */
+.lp-case[data-photo] .lp-glass {background:#20252d;}
+.lp-case[data-photo] .lp-photo {
+  position:absolute;display:block;inset:0;width:100%;height:100%;max-width:none;object-fit:fill;
+  z-index:2;pointer-events:none;border-radius:inherit;
+}
+.lp-case[data-holder][data-photo] .lp-label {
+  z-index:3;left:var(--shot-lx);top:var(--shot-ly);width:var(--shot-lw);height:var(--shot-lh);
+  right:auto;bottom:auto;background:none;box-shadow:none;overflow:hidden;border-radius:0;
+}
+.lp-case[data-holder][data-photo] .lp-label::after {display:none;}
+.lp-case[data-holder][data-photo] .lp-window {
+  z-index:1;left:var(--shot-wx);top:var(--shot-wy);width:var(--shot-ww);height:var(--shot-wh);
+  right:auto;aspect-ratio:auto;border-radius:4%/3%;overflow:hidden;
+}
+.lp-case[data-holder][data-photo] .lp-window img:is(.slab-card-art,.slab-back-svg) {
+  inset:0;display:block;object-fit:contain!important;width:100%!important;height:100%!important;
+  max-width:100%;max-height:100%;border-radius:4% / 3%;
+}
+.lp-case[data-holder][data-photo] .lp-surface-live {
+  z-index:3;mix-blend-mode:screen;opacity:.48;
+  clip-path:polygon(evenodd,0% 0%,100% 0%,100% 100%,0% 100%,0% 0%,3.5% 2%,3.5% 98%,96.5% 98%,96.5% 2%,3.5% 2%);
+}
+.lp-case[data-photo] .lp-specular {z-index:4;}
+.lp-case[data-photo=black] .lp-label text,.lp-case[data-photo=pristine] .lp-label text[fill="#ecc36e"] {
+  paint-order:stroke fill;stroke:#fff2bb85;stroke-width:.8;
+}
+.lp-case[data-photo=tag] .lp-label {filter:drop-shadow(0 .3px .38px #b8f5ff4a);}
+.lp-case[data-photo=ars]:not(.lp-back) .lp-label {filter:drop-shadow(0 .5px .32px #ffffff9c);}
+.lp-case[data-photo] .lp-surface-live,.lp-case[data-photo] .lp-specular {pointer-events:none;}

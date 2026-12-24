@@ -1,0 +1,147 @@
+/* Keep the controls and prize pool on the same baseline for every quantity. */
+#player-app #stage-pack-fan {
+  --fan-height: 344px;
+  box-sizing: border-box;
+  height: var(--fan-height);
+  min-height: var(--fan-height) !important;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 960px) {
+  #player-app #stage-pack-fan { --fan-height: 256px; }
+}
+#player-app .banner-plates { touch-action: pan-y pinch-zoom; }
+
+@media (min-width: 961px) {
+  #player-app .top-nav {
+    display: grid;
+    grid-template-columns: repeat(3, 126px);
+    gap: 8px;
+    align-items: center;
+  }
+  #player-app .top-nav-btn {
+    width: 100%;
+    justify-content: flex-start;
+    padding-inline: 0;
+    white-space: nowrap;
+  }
+  #player-app .top-nav-btn > [data-icon] { margin-inline: 0; flex: none; }
+}
+
+#player-app .pool-tile .pool-labels {
+  width: 100%;
+  justify-self: stretch;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+#player-app .pool-odds { font-variant-numeric: tabular-nums; }
+#player-app :is(.live-pull, .trophy-prize) .catalog-flags {
+  width: 100%;
+  justify-content: center;
+  justify-self: center;
+}
+#player-app .trophy-stage .catalog-art { margin: 0; }
+
+/* Both rows use the same art cell, including uploaded covers and legacy reward art. */
+#player-app :is(.rew-event-poster, .rew-growth-card) {
+  --reward-slot: 144px;
+  grid-template-columns: minmax(0, 1fr) var(--reward-slot);
+}
+#player-app .rew-poster-art {
+  grid-column: 2;
+  justify-self: end;
+  width: var(--reward-slot);
+  height: var(--reward-slot);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#player-app .rew-poster-art > .reward-art {
+  width: min(100%, 132px);
+  height: min(100%, 136px);
+  object-fit: contain;
+}
+/* Cover masters are tightly cropped; glass masters include transparent margins. */
+#player-app .rew-poster-art[data-art="pack-cover"] > img { height: 68%; }
+@media (max-width: 480px) {
+  #player-app :is(.rew-event-poster, .rew-growth-card) { --reward-slot: 112px; column-gap: 12px; }
+}
+
+/* Keep each glyph's SVG viewport centred inside its visible well. */
+.bt .bt-ibtn,
+:is(#player-app, #pv-modal-backdrop) :is(
+  [data-icon], .std-foot-ico, .acct-ico-badge, .acct-empty-ico, .drw-ico-box,
+  .ord-well, .icon-btn, .modal-x, .drw-close-btn, .dep-ch-ico, .ip-chip-icon,
+  .auth-close-float, .dock-icon, .vch-flat-ico, .vch-empty-ico, .pf-check-ico
+):not(.hidden, [hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  & svg { display: block; margin: 0; }
+}
+
+#player-app :is(.std-visual-stage.is-glass-stage, .rew-poster-art) {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+}
+#player-app .std-visual-stage.is-glass-stage { border-radius: 10px; }
+#player-app .std-card:nth-child(2) { --glass-phase: -1.7s; }
+#player-app .std-card:nth-child(3) { --glass-phase: -3.4s; }
+:is(#player-app, #pv-modal-backdrop) {
+  --glass-shade: rgb(3 8 15 / .30);
+  --glass-sheen-floor: .92;
+}
+[data-theme="light"] :is(#player-app, #pv-modal-backdrop) {
+  --glass-shade: rgb(46 61 80 / .18);
+  --glass-sheen-floor: .95;
+}
+
+/* Sweeping the alpha of the rendered image keeps the glint inside its silhouette. */
+@keyframes glass-levitate {
+  0%, 100% { translate: 0 3.5px; filter: drop-shadow(0 2px 2px var(--glass-shade)); }
+  50% { translate: 0 -3.5px; filter: drop-shadow(0 7px 5px var(--glass-shade)); }
+}
+@keyframes glass-sheen {
+  0%, 64% { mask-position: right center; }
+  92%, 100% { mask-position: left center; }
+}
+@keyframes glass-contact {
+  0%, 100% { scale: 1; opacity: .80; }
+  50% { scale: .82; opacity: .45; }
+}
+#player-app :is(.std-visual-stage.is-glass-stage, .rew-poster-art:has(.is-glass-gl))::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  bottom: 17%;
+  width: 44%;
+  max-width: 78px;
+  height: 8px;
+  background: radial-gradient(ellipse, var(--glass-shade), transparent 70%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #player-app :is(.std-visual-stage.is-glass-stage, .rew-poster-art:has(.is-glass-gl))::before {
+    animation: glass-contact 5.2s ease-in-out var(--glass-phase, 0s) infinite;
+  }
+  :is(#player-app, #pv-modal-backdrop) :is(
+    .is-glass-stage .std-glass-art, .rew-poster-art > .is-glass-gl,
+    .reward-art.is-glass-gl[data-glass-scene^="hero-"], .pv-empty-card > .is-glass-gl
+  ) {
+    mask-image: linear-gradient(112deg, rgb(0 0 0 / var(--glass-sheen-floor)) 43%,
+      #000 50%, rgb(0 0 0 / var(--glass-sheen-floor)) 57%);
+    mask-size: 320% 100%;
+    animation: glass-levitate 5.2s ease-in-out var(--glass-phase, 0s) infinite,
+      glass-sheen 7.5s ease-in-out var(--glass-phase, 0s) infinite;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is(#player-app, #pv-modal-backdrop) :is(.std-card, .rew-event-poster, .rew-growth-card,
+    .invite-showcase, .dep-perk-banner, .pv-empty-card) {
+    transition: transform 240ms ease-out;
+    &:hover { transform: perspective(1100px) translateY(-2px) rotateX(1deg) rotateY(-1.5deg); }
+  }
+}

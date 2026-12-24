@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Luckplay 原型对照入口（Web 与 Admin 物理分离）</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0b1020; color: #f8fafc; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .wrap { max-width: 780px; width: 100%; }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    p.sub { margin: 0 0 24px; color: #94a3b8; font-size: 14px; line-height: 1.6; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+    a.card { display: block; text-decoration: none; color: inherit; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); border-radius: 16px; padding: 20px; transition: border-color .15s, transform .15s; }
+    a.card:hover { border-color: #60a5fa; transform: translateY(-2px); }
+    .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; margin-bottom: 10px; }
+    .tag.web { background: rgba(59,130,246,0.2); color: #93c5fd; }
+    .tag.adm { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+    .card h2 { margin: 0 0 8px; font-size: 18px; }
+    .card p { margin: 0; font-size: 13px; color: #cbd5e1; line-height: 1.55; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Luckplay 仓库内 UI 原型入口（先改原型看效果，再动业务代码）</h1>
+    <p class="sub">Web 玩家端与 Admin 管理后台已彻底拆分为两个独立 HTML，互不加载对方脚本、严禁互切入口（严格对齐 5-Zone 气隙边界）。</p>
+    <div class="grid">
+      <a class="card" href="./web/index.html">
+        <span class="tag web">C 端门户 · 独立 HTML</span>
+        <h2>Web 玩家端原型</h2>
+        <p>入口：<code>demo-ui/web/index.html</code>（直达 <code>web-portal.html</code>）。含卡包大厅、5 步开包验真、藏品库卖回/折现/发货、福利周签、消息铃铛抽屉（批量已读/清空）与首屏公告弹窗，零后台入口。</p>
+      </a>
+      <a class="card" href="./admin/index.html">
+        <span class="tag adm">内网后台 · 独立 HTML</span>
+        <h2>Admin 管理后台原型</h2>
+        <p>入口：<code>demo-ui/admin/index.html</code>（直达 <code>admin-console.html</code>）。含 Luka 左侧分组侧边栏、吸顶通知铃铛、卡牌库/WMS/Pack Studio、折现双签、邮编运区、营销中心、行情与调度、C 端公告与主动发信中心。</p>
+      </a>
+    </div>
+  </div>
+</body>
+</html>

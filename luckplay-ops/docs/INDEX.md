@@ -1,7 +1,8 @@
 # Luckplay 工作流总览与快速检索地图（`INDEX.md`）
 
 > **每次新开会话或修改某个小功能，先看本页 + [PROGRESS.md（当前断点日志）](PROGRESS.md)，3 秒定位进度与唯一小切片。**
-> 必读常驻文档：[Top-0 红线](00-top0-invariants.md) · [5-Zone 架构与审查规范](01-architecture-and-repos.md) · [DB 与多语言蓝图](02-schema-and-i18n-blueprint.md) · **[生产环境变量与第三方对接配置总目录](03-prod-env-and-third-party-config.md)**
+> 必读常驻文档：[Top-0 红线](00-top0-invariants.md) · [5-Zone 架构与审查规范](01-architecture-and-repos.md) · [DB 与多语言蓝图](02-schema-and-i18n-blueprint.md) · [生产环境变量与第三方配置总目录](03-prod-env-and-third-party-config.md) · [全切片核心测试用例与验收总览](04-test-cases-and-qa-catalog.md)
+> 仓库内 UI 原型（Web/Admin 独立 HTML，先改原型再动代码）：[demo-ui/web/index.html](../../demo-ui/web/index.html) · [demo-ui/admin/index.html](../../demo-ui/admin/index.html) · **[生产环境变量与第三方对接配置总目录](03-prod-env-and-third-party-config.md)**
 
 ---
 

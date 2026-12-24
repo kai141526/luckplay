@@ -1,0 +1,67 @@
+/* Payout methods: the account surface must stay legible at 390px and with long IDs. */
+.payout-methods-card { min-width: 0; }
+.payout-methods-card .acct-card-head { gap: 14px; }
+.payout-methods-card .acct-card-title-grp,
+.payout-methods-card .acct-card-title-grp > div:last-child { min-width: 0; }
+.payout-methods-card .acct-card-title-grp h1,
+.payout-methods-card .acct-card-title-grp h2,
+.payout-methods-card .acct-card-sub { overflow-wrap: anywhere; }
+.payout-methods-card .acct-card-head > .btn-cobalt { flex: 0 1 auto; max-width: 100%; white-space: normal; text-align: center; }
+.payout-methods-card .addr-list-grid { min-width: 0; }
+.payout-methods-card .addr-item-box { min-width: 0; display: flex; flex-direction: column; justify-content: space-between; }
+.payout-methods-card .addr-item-box > div:first-child { min-width: 0; }
+.payout-methods-card .bank-brand-head { min-width: 0; max-width: 100%; flex-wrap: wrap; row-gap: 4px; }
+.payout-methods-card .bank-brand-name,
+.payout-methods-card .bank-brand-meta { min-width: 0; overflow-wrap: anywhere; }
+.payout-methods-card .mono { overflow-wrap: anywhere; word-break: break-word; }
+.payout-methods-card .payout-default-pill { flex: 0 0 auto; }
+.payout-card-actions,
+.payout-form-actions,
+.payout-remove-actions { display: flex; justify-content: flex-end; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.payout-card-actions { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-hairline); }
+.payout-card-actions > button,
+.payout-form-actions > button,
+.payout-remove-actions > button { min-width: 0; min-height: 44px; white-space: normal; text-align: center; }
+.payout-form-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.payout-form-hint { min-width: 0; flex: 1 1 260px; font-size: 0.78rem; line-height: 1.45; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.payout-form-actions { flex: 0 1 auto; }
+.payout-methods-card .acct-empty-state { min-width: 0; }
+
+#pv-modal-card:has(.payout-remove-confirm) { width: min(480px, calc(100vw - 28px)); max-width: 480px; }
+.payout-remove-confirm { display: grid; gap: 14px; min-width: 0; color: var(--ink-primary); }
+.payout-remove-copy,
+.payout-remove-note { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.payout-remove-copy { font-size: 0.95rem; font-weight: 600; }
+.payout-remove-note { font-size: 0.8rem; color: var(--ink-secondary); }
+.payout-remove-target { display: grid; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border-hairline); border-radius: 12px; background: var(--bg-subtle); }
+.payout-remove-target strong,
+.payout-remove-target span { min-width: 0; overflow-wrap: anywhere; }
+.payout-remove-target strong { font-size: 0.95rem; }
+.payout-remove-target span { font-size: 0.8rem; color: var(--ink-secondary); }
+.payout-remove-actions { margin-top: 2px; }
+.payout-remove-actions .btn-cobalt { background: var(--err-ink, #b42318); }
+.payout-remove-actions .btn-cobalt:hover { background: #991b1b; }
+
+@media (max-width: 760px) {
+  .payout-methods-card .acct-card-head { align-items: flex-start; flex-wrap: wrap; }
+  .payout-methods-card .acct-card-head > .btn-cobalt { flex: 1 1 100%; width: 100%; }
+  .payout-form-foot { align-items: stretch; }
+  .payout-form-actions { width: 100%; }
+  .payout-form-actions > button { flex: 1 1 0; }
+}
+
+@media (max-width: 520px) {
+  .payout-methods-card .addr-list-grid { grid-template-columns: 1fr; }
+  .payout-card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .payout-card-actions > button:only-child { grid-column: 1 / -1; }
+  .payout-card-actions > button,
+  .payout-form-actions > button,
+  .payout-remove-actions > button { width: 100%; padding-inline: 10px; }
+  .payout-remove-actions > button { flex: 1 1 100%; }
+  #pv-modal-card:has(.payout-remove-confirm) { padding: 18px 16px 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payout-methods-card *,
+  #pv-modal-card:has(.payout-remove-confirm) * { transition: none !important; animation: none !important; }
+}

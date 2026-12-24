@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-theme="dark" data-demo-surface="player">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' data: blob:; font-src 'self' data:;">
+  <title>Luckplay Web Portal — 玩家端独立原型</title>
+  <link rel="icon" href="./assets/brands/luckplay-favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles/tokens-and-shell.css?v=v130">
+  <link rel="stylesheet" href="./styles/lobby.css?v=v130">
+  <link rel="stylesheet" href="./styles/stage.css?v=v130">
+  <link rel="stylesheet" href="./styles/vault.css?v=v130">
+  <link rel="stylesheet" href="./styles/modals.css?v=v130">
+  <link rel="stylesheet" href="./styles/schemes-ab.css?v=v130">
+  <link rel="stylesheet" href="./styles/home-and-foil.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-polish.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-cards-rewards.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-slab-and-fixes.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-unbox-fx.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-aura-and-stage.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-refinements.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-account-drawer.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-detail-polish.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-orders.css?v=v130">
+  <link rel="stylesheet" href="./styles/order-review.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-promos.css?v=v130">
+  <link rel="stylesheet" href="./styles/v10-fairness.css?v=v130">
+  <link rel="stylesheet" href="./styles/v11-close-out.css?v=v130">
+  <link rel="stylesheet" href="./styles/v113-velvet-glass.css?v=v130">
+  <link rel="stylesheet" href="./styles/v113-velvet-pages.css?v=v130">
+  <link rel="stylesheet" href="./styles/v113-polish.css?v=v130">
+  <link rel="stylesheet" href="./styles/v113-states.css?v=v130">
+  <link rel="stylesheet" href="./styles/order-rows.css?v=v130">
+  <link rel="stylesheet" href="./styles/v11-prize-catalog.css?v=v130">
+  <link rel="stylesheet" href="./styles/v11-rewards.css?v=v130">
+  <link rel="stylesheet" href="./styles/vault-list.css?v=v130">
+  <link rel="stylesheet" href="./styles/vault-inspect.css?v=v130">
+  <link rel="stylesheet" href="./styles/vault-faq.css?v=v130">
+  <link rel="stylesheet" href="./styles/vault-checkout.css?v=v130">
+  <link rel="stylesheet" href="./styles/vault-shipping.css?v=v130">
+  <link rel="stylesheet" href="./styles/checkin.css?v=v130">
+  <link rel="stylesheet" href="./styles/feedback.css?v=v130">
+  <link rel="stylesheet" href="./styles/grand.css?v=v130">
+  <link rel="stylesheet" href="./styles/card-optics.css?v=v130">
+  <link rel="stylesheet" href="./styles/holder-surface.css?v=v130">
+  <link rel="stylesheet" href="./styles/holder-photo.css?v=v130">
+  <link rel="stylesheet" href="./styles/account-payouts.css?v=v130">
+  <link rel="stylesheet" href="./styles/continuity.css?v=v130">
+  <link rel="stylesheet" href="./styles/pack-promo.css?v=v130">
+  <link rel="stylesheet" href="./styles/nickname.css?v=v130">
+  <link rel="stylesheet" href="./styles/reveal.css?v=v130">
+  <link rel="stylesheet" href="./styles/auth-film.css?v=v130">
+  <link rel="stylesheet" href="./styles/public-card.css?v=v130">
+  <link rel="stylesheet" href="./styles/player-notifications.css?v=v130">
+
+  <script src="./scripts/prototype-data.js?v=v130" defer></script>
+  <script src="./scripts/th-payments.js" defer></script>
+  <script src="./scripts/th-rules.js" defer></script>
+  <script src="./scripts/th-capacity.js" defer></script>
+  <script src="./scripts/th-delivery.js" defer></script>
+  <script src="./scripts/prototype-prize-index.js?v=v130" defer></script>
+  <script src="./scripts/prototype-glass-objects.js?v=v130" defer></script>
+  <script src="./scripts/prototype-glass-service.js?v=v130" defer></script>
+  <script src="./scripts/prototype-glass-scenes.js?v=v130" defer></script>
+  <script src="./scripts/prototype-glass-optics.js?v=v130" defer></script>
+  <script src="./scripts/prototype-glass-gl.js?v=v130" defer></script>
+  <script src="./scripts/prototype-theater-ux.js?v=v130" defer></script>
+  <script src="./scripts/prototype-continuity.js?v=v130" defer></script>
+  <script src="./scripts/prototype-card-optics.js?v=v130" defer></script>
+  <script src="./scripts/prototype-feedback.js?v=v130" defer></script>
+  <script src="./scripts/prototype-prize.js?v=v130" defer></script>
+  <script src="./scripts/prototype-ui-ux.js?v=v130" defer></script>
+  <script src="./scripts/prototype-sku-meta.js?v=v130" defer></script>
+  <script src="./scripts/prototype-brand-icons.js?v=v130" defer></script>
+  <script src="./scripts/prototype-payout-routing.js?v=v130" defer></script>
+  <script src="./scripts/prototype-payout-recovery.js?v=v130" defer></script>
+  <script src="./scripts/prototype-order-history.js?v=v130" defer></script>
+  <script src="./scripts/prototype-ledger.js?v=v130" defer></script>
+  <script src="./scripts/prototype-weekly-ledger.js?v=v130" defer></script>
+  <script src="./scripts/prototype-promo-wallets.js?v=v130" defer></script>
+  <script src="./scripts/prototype-promos-v1.js?v=v130" defer></script>
+  <script src="./scripts/prototype-pack-promo.js?v=v130" defer></script>
+  <script src="./scripts/prototype-i18n.js?v=v130" defer></script>
+  <script src="./scripts/prototype-i18n-content.js?v=v130" defer></script>
+  <script src="./scripts/prototype-i18n-detail.js?v=v130" defer></script>
+  <script src="./scripts/prototype-detail-polish.js?v=v130" defer></script>
+  <script src="./scripts/prototype-select.js?v=v130" defer></script>
+  <script src="./scripts/prototype-foil-catalog.js?v=v130" defer></script>
+  <script src="./scripts/prototype-foil-3d.js?v=v130" defer></script>
+  <script src="./scripts/prototype-foil-3d-fx.js?v=v130" defer></script>
+  <script src="./scripts/prototype-foil.js?v=v130" defer></script>
+  <script src="./scripts/prototype-holder-surface.js?v=v130" defer></script>
+  <script src="./scripts/prototype-label-type.js?v=v130" defer></script>
+  <script src="./scripts/prototype-holder-variant.js?v=v130" defer></script>
+  <script src="./scripts/prototype-holder-photo.js?v=v130" defer></script>
+  <script src="./scripts/prototype-holder-label.js?v=v130" defer></script>
+  <script src="./scripts/prototype-card-back.js?v=v130" defer></script>
+  <script src="./scripts/prototype-slab.js?v=v130" defer></script>
+  <script src="./scripts/prototype-fairness-core.js?v=v130" defer></script>
+  <script src="./scripts/prototype-fairness.js?v=v130" defer></script>
+  <script src="./scripts/prototype-audio-fx.js?v=v130" defer></script>
+  <script src="./scripts/prototype-unbox-shaders.js?v=v130" defer></script>
+  <script src="./scripts/prototype-unbox-gl.js?v=v130" defer></script>
+  <script src="./scripts/prototype-unbox-timeline.js?v=v130" defer></script>
+  <script src="./scripts/prototype-ceremony.js?v=v130" defer></script>
+  <script src="./scripts/prototype-account-session.js?v=v130" defer></script>
+  <script src="./scripts/prototype-account-growth.js?v=v130" defer></script>
+  <script src="./scripts/prototype-wallet-form.js?v=v130" defer></script>
+  <script src="./scripts/prototype-payout-banks.js?v=v130" defer></script>
+  <script src="./scripts/prototype-modals-account.js?v=v130" defer></script>
+  <script src="./scripts/prototype-modals-auth-ship.js?v=v130" defer></script>
+  <script src="./scripts/prototype-cashier-detail.js?v=v130" defer></script>
+  <script src="./scripts/th-checkout.js" defer></script>
+  <script src="./scripts/prototype-modals.js?v=v130" defer></script>
+  <script src="./scripts/prototype-live-rail.js?v=v130" defer></script>
+  <script src="./scripts/prototype-packs.js?v=v130" defer></script>
+  <script src="./scripts/prototype-home.js?v=v130" defer></script>
+  <script src="./scripts/prototype-grand-motion.js?v=v130" defer></script>
+  <script src="./scripts/prototype-glass-motion.js?v=v130" defer></script>
+  <script src="./scripts/prototype-checkin.js?v=v130" defer></script>
+  <script src="./scripts/prototype-rewards.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-ui.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-shipping.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-focus.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-inspect.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-faq.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-checkout.js?v=v130" defer></script>
+  <script src="./scripts/prototype-vault-rewards.js?v=v130" defer></script>
+  <script src="./scripts/prototype-order-review.js?v=v130" defer></script>
+  <script src="./scripts/prototype-compensation.js?v=v130" defer></script>
+  <script src="./scripts/prototype-order-rows.js?v=v130" defer></script>
+  <script src="./scripts/prototype-cashout-history.js?v=v130" defer></script>
+  <script src="./scripts/prototype-account-activity.js?v=v130" defer></script>
+  <script src="./scripts/prototype-account.js?v=v130" defer></script>
+  <script src="./scripts/prototype-player-notifications.js?v=v130" defer></script>
+  <script src="./scripts/review-pairs.js?v=12" defer></script>
+  <script src="./scripts/prototype-review-states.js?v=v130" defer></script>
+  <script src="./scripts/prototype-app.js?v=v130" defer></script>
+</head>
+<body>
+  <!-- STANDALONE C-END PLAYER STOREFRONT PROTOTYPE (ZERO ADMIN SWITCHING) -->
+  <div id="player-app">
+    <header class="top-header">
+      <div class="header-glass-bar">
+        <div class="header-left">
+          <button type="button" class="brand-link" data-nav="home" aria-label="Luckplay Home">
+            <svg class="brand-lockup-svg" viewBox="0 0 1025 256" fill="none" aria-hidden="true">
+              <path fill="currentColor" d="M 20 38 H 68 V 158 H 140 L 188 206 H 20 Z"/>
+              <path fill="var(--brand-wing)" d="M 92 38 H 155 L 188 71 V 170 L 140 122 V 86 H 92 Z"/>
+              <path fill="currentColor" fill-rule="evenodd" d="M232 38H252.81L262.5 47.7V179.4H232Z M316.61 181.82Q304.49 181.82 296.19 176.92Q287.89 172.02 283.66 161.85Q279.43 151.68 279.43 135.83V78.4H309.97V130.11Q309.97 138.43 311.92 143.44Q313.86 148.44 317.43 150.72Q320.99 153.01 325.9 153.16Q335.17 153.32 340.03 147.86Q344.89 142.39 344.89 131.7V78.4H375.43V179.4H346.61L345.39 166.25Q340.5 173.71 333.14 177.77Q325.78 181.82 316.61 181.82Z M444.78 181.82Q428.7 181.82 416.18 175.06Q403.67 168.29 396.61 156.3Q389.56 144.3 389.56 128.9Q389.56 113.35 396.59 101.43Q403.62 89.51 415.98 82.74Q428.34 75.98 444.37 75.98Q459.94 75.98 472.74 83.8Q485.54 91.62 491.3 106.31L462.37 116.26Q460.03 111.11 454.71 107.92Q449.4 104.74 442.84 104.74Q436.38 104.74 431.45 107.79Q426.53 110.84 423.7 116.32Q420.87 121.8 420.87 128.9Q420.87 136 423.72 141.4Q426.57 146.81 431.68 149.93Q436.79 153.06 443.24 153.06Q449.7 153.06 454.96 149.73Q460.22 146.4 462.67 140.96L491.64 150.76Q485.89 165.69 473.14 173.76Q460.4 181.82 444.78 181.82Z M503.53 179.4V38H534.07V113.01L565.33 78.4H601.35L563.06 121.83L603.95 179.4H568.44L543.73 143.87L534.07 154.54V179.4Z M619.07 219.8V78.4H647.89L649 91.56Q653.94 84.02 661.42 80Q668.89 75.98 678.72 75.98Q692.82 75.98 703.04 82.36Q713.27 88.74 718.82 100.58Q724.37 112.42 724.37 128.91Q724.37 145.17 718.82 157.12Q713.27 169.06 703.04 175.44Q692.82 181.82 678.72 181.82Q669.05 181.82 661.8 177.96Q654.55 174.09 649.61 167.01V219.8ZM670.77 153.72Q677.1 153.72 681.97 150.52Q686.84 147.31 689.72 141.73Q692.6 136.14 692.6 128.89Q692.6 121.64 689.85 116.08Q687.1 110.51 682.21 107.37Q677.32 104.23 670.97 104.23Q664.76 104.23 659.9 107.38Q655.05 110.52 652.33 116.1Q649.61 121.68 649.61 128.92Q649.61 136.16 652.32 141.77Q655.03 147.39 659.8 150.55Q664.58 153.72 670.77 153.72Z M738.05 179.4V38H768.59V179.4Z M820.22 181.82Q802.29 181.82 792.37 173.78Q782.45 165.74 782.45 150.92Q782.45 134.92 792.85 126.98Q803.26 119.04 822.04 119.04H846.52Q845.43 110.8 841.56 106.18Q837.68 101.55 829.39 101.55Q823.5 101.55 819.05 104.22Q814.61 106.88 811.54 111.69L784.79 102.8Q788.19 95.61 794 89.49Q799.82 83.37 808.53 79.67Q817.23 75.98 829.07 75.98Q844.75 75.98 855.47 81.83Q866.2 87.69 871.59 98.26Q876.99 108.82 876.87 123.12L876.5 179.4H847.94L847.53 168.82Q843.45 175.2 836.57 178.51Q829.68 181.82 820.22 181.82ZM826.69 158.31Q832.59 158.31 837.19 155.77Q841.8 153.22 844.42 148.94Q847.05 144.66 847.05 139.73V139.24H833.35Q822.65 139.24 818.08 142.09Q813.52 144.94 813.52 150.11Q813.52 153.99 816.99 156.15Q820.47 158.31 826.69 158.31Z M918.74 222.22Q912.59 222.22 905.54 219.86Q898.49 217.5 893.55 214.61L904.9 189.88Q907.85 191.75 910.64 192.83Q913.44 193.92 915.61 193.92Q919.47 193.92 922.59 191.92Q925.72 189.91 927.53 185.64L930.69 177.86L884.39 78.4H918.1L944.63 143.52L969.68 78.4H1003.44L958.55 186.04Q954.15 196.67 949.37 204.86Q944.58 213.05 937.49 217.63Q930.4 222.22 918.74 222.22Z"/>
+            </svg>
+            <svg class="brand-mark-mobile" viewBox="0 0 256 256" fill="none" aria-hidden="true">
+              <path fill="currentColor" d="M16 16 H80 V176 H176 L240 240 H16 Z"/>
+              <path fill="var(--brand-wing)" d="M112 16 H196 L240 60 V192 L176 128 V80 H112 Z"/>
+            </svg>
+          </button>
+        </div>
+
+        <nav class="top-nav" aria-label="Primary navigation">
+          <button type="button" class="top-nav-btn active" data-nav="home"><span data-icon="packs"></span><span data-i18n="navPacks">Packs</span></button>
+          <button type="button" class="top-nav-btn" data-nav="vault"><span data-icon="vault"></span><span data-i18n="navVault">Vault</span><span class="nav-count num" id="nav-vault-count" data-vault-count>0</span></button>
+          <button type="button" class="top-nav-btn" data-nav="rewards"><span data-icon="rewards"></span><span data-i18n="navRewards">Rewards</span><span class="notice-slot"><span class="nav-ready-dot hidden" id="nav-rewards-dot" data-rewards-notice aria-hidden="true"></span></span></button>
+        </nav>
+
+        <div class="header-right">
+          <div class="lang-pill" title="Display language">
+            <span data-icon="globe"></span>
+            <select id="lang-switcher" class="lang-select" aria-label="Display language"></select>
+          </div>
+          <div id="header-guest-actions" class="hidden">
+            <button type="button" id="guest-login-btn" class="btn-ghost guest-login-btn" data-i18n="guestLogin">Log In</button>
+            <button type="button" id="guest-signup-btn" class="btn-cobalt guest-signup-btn" data-i18n="guestSignup">Sign Up</button>
+            <button type="button" id="guest-mobile-signin-btn" class="btn-cobalt guest-mobile-btn" data-i18n="guestSignIn">Sign In</button>
+          </div>
+          <div class="wallet-glass-group" id="header-wallet-group">
+            <div class="balance-wrap">
+              <button type="button" class="balance-pill num" id="header-balance-btn" aria-describedby="header-locked-tip" title="Playable total balance">
+                <span data-icon="wallet"></span>
+                <span id="header-balance">—</span>
+              </button>
+              <span class="balance-delta-pop" id="header-balance-delta" aria-live="polite" aria-hidden="true"></span>
+              <div class="balance-locked-tip hidden" id="header-locked-tip" role="tooltip"></div>
+            </div>
+            <button type="button" class="btn-cobalt deposit-cta" id="header-deposit-btn" aria-labelledby="deposit-label">
+              <span class="dep-btn-ico hidden" id="deposit-perk-ico" data-icon="rewards" aria-hidden="true"></span><span id="deposit-label" data-i18n="deposit">Deposit</span>
+            </button>
+          </div>
+          <div class="notif-bell-wrap" id="header-notif-wrap">
+            <button type="button" class="notif-bell-btn" id="header-notif-btn" aria-label="Open notifications" aria-controls="notif-drawer" aria-expanded="false" title="Notifications">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+              <span class="notif-bell-badge hidden" id="header-notif-badge">0</span>
+            </button>
+          </div>
+          <div class="avatar-wrap" id="header-avatar-wrap">
+            <button type="button" class="avatar-btn" id="avatar-menu-btn" data-user-avatar="header" aria-label="Open account drawer" aria-controls="account-drawer" aria-expanded="false">
+              <img class="px-avatar-img" src="./assets/avatars/px-01.webp" alt="Collector avatar">
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div id="account-drawer-scrim" class="drawer-scrim" aria-hidden="true"></div>
+    <aside id="account-drawer" class="account-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-account-title" aria-hidden="true">
+      <div class="drw-head">
+        <h2 id="drawer-account-title" data-i18n="drawerAccount">Account</h2>
+        <button type="button" class="drw-close-btn" id="drawer-close-btn" aria-label="Close account drawer"><span data-icon="close"></span></button>
+      </div>
+      <div class="drw-body">
+        <div class="drw-wallet-card">
+          <button type="button" class="drw-id-row" data-acct-jump="profile" title="Open Profile &amp; Security">
+            <div class="avatar-btn" data-user-avatar="drawer" style="width:40px;height:40px;pointer-events:none;flex-shrink:0"><img class="px-avatar-img" src="./assets/avatars/px-01.webp" alt="Collector avatar"></div>
+            <div class="drw-user-meta">
+              <span class="drw-user-handle" data-user-handle="1">collector_kl_88</span>
+              <span class="drw-user-email" data-user-email="1">collector_kl@luckplay.my</span>
+            </div>
+            <span class="drw-chev" aria-hidden="true" data-icon="chevR"></span>
+          </button>
+          <div>
+            <div class="drw-micro-lbl">WALLET BALANCE</div>
+            <div class="drw-balance-val num" id="drawer-balance-val">—</div>
+          </div>
+          <div class="drw-qa-grid">
+            <button type="button" class="drw-qa-tile" id="drw-qa-deposit">
+              <div><span class="drw-qa-kicker">DEPOSIT</span><span class="drw-qa-label">THB · USDT</span></div>
+              <span class="drw-qa-arrow is-in" aria-hidden="true" data-icon="arrowIn"></span>
+            </button>
+            <button type="button" class="drw-qa-tile" id="drw-qa-cashout">
+              <div><span class="drw-qa-kicker">CASHOUT</span><span class="drw-qa-label">85% of FMV</span></div>
+              <span class="drw-qa-arrow is-out" aria-hidden="true" data-icon="arrowOut"></span>
+            </button>
+          </div>
+        </div>
+
+        <nav aria-label="Account sections" style="display:flex;flex-direction:column;gap:12px">
+          <div class="drw-group">
+            <div class="drw-group-lbl">ACCOUNT</div>
+            <button type="button" class="drw-row" data-acct-jump="activity"><span class="drw-row-left"><span class="drw-ico-box" data-icon="orders"></span><span>Orders</span></span><span class="drw-row-right"><span class="drw-chev" aria-hidden="true" data-icon="chevR"></span></span></button>
+            <button type="button" class="drw-row" data-acct-jump="banks"><span class="drw-row-left"><span class="drw-ico-box" data-icon="wallet"></span><span>Payout Methods</span></span><span class="drw-row-right"><span class="drw-chev" aria-hidden="true" data-icon="chevR"></span></span></button>
+            <button type="button" class="drw-row" data-acct-jump="addresses"><span class="drw-row-left"><span class="drw-ico-box" data-icon="pin"></span><span>Shipping Addresses</span></span><span class="drw-row-right"><span class="drw-chev" aria-hidden="true" data-icon="chevR"></span></span></button>
+          </div>
+
+          <div class="drw-group">
+            <div class="drw-group-lbl">PERKS &amp; TRUST</div>
+            <button type="button" class="drw-row" data-acct-jump="vouchers"><span class="drw-row-left"><span class="drw-ico-box" data-icon="ticket"></span><span>My Vouchers</span></span><span class="drw-row-right"><span class="drw-chev" aria-hidden="true" data-icon="chevR"></span></span></button>
+            <button type="button" class="drw-row" data-acct-jump="affiliate"><span class="drw-row-left"><span class="drw-ico-box" data-icon="userPlus"></span><span>Invite Friends</span></span><span class="drw-row-right"><span class="drw-badge is-accent" id="drw-ref-badge">+5%</span><span class="drw-chev" aria-hidden="true" data-icon="chevR"></span></span></button>
+            <button type="button" class="drw-row" data-acct-jump="fairness"><span class="drw-row-left"><span class="drw-ico-box" data-icon="shield"></span><span>Provably Fair</span></span><span class="drw-row-right"><span class="drw-chev" aria-hidden="true" data-icon="chevR"></span></span></button>
+          </div>
+        </nav>
+      </div>
+
+      <div class="drw-foot">
+        <div class="drw-pref-row">
+          <div class="theme-seg" role="group" aria-label="Color theme">
+            <button type="button" class="theme-btn" data-theme-set="auto">Auto</button>
+            <button type="button" class="theme-btn" data-theme-set="dark">Dark</button>
+            <button type="button" class="theme-btn" data-theme-set="light">Light</button>
+          </div>
+          <div class="drw-lang-box">
+            <span data-icon="globe"></span>
+            <select id="drawer-lang-switcher" class="lang-select" aria-label="Display language"></select>
+          </div>
+        </div>
+        <div class="drw-foot-links">
+          <a id="drawer-wa-link" class="wa-support-link" hidden style="display:none" target="_blank" rel="noopener noreferrer">
+            <span data-icon="whatsapp"></span><span id="drawer-wa-text" data-no-i18n="1">WhatsApp</span>
+          </a>
+          <button type="button" class="btn-ghost" id="drawer-signin-demo" style="min-height:36px;padding:0 12px;font-size:0.8rem"><span data-icon="logout"></span><span>Sign Out</span></button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="courtyard-frame">
+      <main class="gallery-canvas">
+        <div id="global-toast" class="toast-bar hidden" role="status">
+          <span id="toast-prize"></span><span id="toast-text"></span>
+          <button type="button" class="modal-x" id="toast-close" aria-label="Dismiss"><svg aria-hidden="true" viewBox="0 0 40 40" class="notice-timer"><circle cx="20" cy="20" r="16" pathLength="100"/></svg><span data-icon="close"></span></button>
+        </div>
+
+        <section data-view="home" id="view-home-mount"></section>
+        <section data-view="stage" id="view-stage-mount" class="hidden"></section>
+        <section data-view="vault" id="view-vault-mount" class="hidden"></section>
+        <section data-view="rewards" id="view-rewards-mount" class="hidden"></section>
+        <section data-view="account" id="view-account-mount" class="hidden"></section>
+      </main>
+    </div>
+
+    <footer class="site-footer site-footer-minimal">
+      <div class="footer-brand-zone">
+        <svg class="brand-lockup-svg" viewBox="0 0 1025 256" fill="none" aria-label="Luckplay">
+          <path fill="currentColor" d="M 20 38 H 68 V 158 H 140 L 188 206 H 20 Z"/>
+          <path fill="var(--brand-wing)" d="M 92 38 H 155 L 188 71 V 170 L 140 122 V 86 H 92 Z"/>
+          <path fill="currentColor" fill-rule="evenodd" d="M232 38H252.81L262.5 47.7V179.4H232Z M316.61 181.82Q304.49 181.82 296.19 176.92Q287.89 172.02 283.66 161.85Q279.43 151.68 279.43 135.83V78.4H309.97V130.11Q309.97 138.43 311.92 143.44Q313.86 148.44 317.43 150.72Q320.99 153.01 325.9 153.16Q335.17 153.32 340.03 147.86Q344.89 142.39 344.89 131.7V78.4H375.43V179.4H346.61L345.39 166.25Q340.5 173.71 333.14 177.77Q325.78 181.82 316.61 181.82Z M444.78 181.82Q428.7 181.82 416.18 175.06Q403.67 168.29 396.61 156.3Q389.56 144.3 389.56 128.9Q389.56 113.35 396.59 101.43Q403.62 89.51 415.98 82.74Q428.34 75.98 444.37 75.98Q459.94 75.98 472.74 83.8Q485.54 91.62 491.3 106.31L462.37 116.26Q460.03 111.11 454.71 107.92Q449.4 104.74 442.84 104.74Q436.38 104.74 431.45 107.79Q426.53 110.84 423.7 116.32Q420.87 121.8 420.87 128.9Q420.87 136 423.72 141.4Q426.57 146.81 431.68 149.93Q436.79 153.06 443.24 153.06Q449.7 153.06 454.96 149.73Q460.22 146.4 462.67 140.96L491.64 150.76Q485.89 165.69 473.14 173.76Q460.4 181.82 444.78 181.82Z M503.53 179.4V38H534.07V113.01L565.33 78.4H601.35L563.06 121.83L603.95 179.4H568.44L543.73 143.87L534.07 154.54V179.4Z M619.07 219.8V78.4H647.89L649 91.56Q653.94 84.02 661.42 80Q668.89 75.98 678.72 75.98Q692.82 75.98 703.04 82.36Q713.27 88.74 718.82 100.58Q724.37 112.42 724.37 128.91Q724.37 145.17 718.82 157.12Q713.27 169.06 703.04 175.44Q692.82 181.82 678.72 181.82Q669.05 181.82 661.8 177.96Q654.55 174.09 649.61 167.01V219.8ZM670.77 153.72Q677.1 153.72 681.97 150.52Q686.84 147.31 689.72 141.73Q692.6 136.14 692.6 128.89Q692.6 121.64 689.85 116.08Q687.1 110.51 682.21 107.37Q677.32 104.23 670.97 104.23Q664.76 104.23 659.9 107.38Q655.05 110.52 652.33 116.1Q649.61 121.68 649.61 128.92Q649.61 136.16 652.32 141.77Q655.03 147.39 659.8 150.55Q664.58 153.72 670.77 153.72Z M738.05 179.4V38H768.59V179.4Z M820.22 181.82Q802.29 181.82 792.37 173.78Q782.45 165.74 782.45 150.92Q782.45 134.92 792.85 126.98Q803.26 119.04 822.04 119.04H846.52Q845.43 110.8 841.56 106.18Q837.68 101.55 829.39 101.55Q823.5 101.55 819.05 104.22Q814.61 106.88 811.54 111.69L784.79 102.8Q788.19 95.61 794 89.49Q799.82 83.37 808.53 79.67Q817.23 75.98 829.07 75.98Q844.75 75.98 855.47 81.83Q866.2 87.69 871.59 98.26Q876.99 108.82 876.87 123.12L876.5 179.4H847.94L847.53 168.82Q843.45 175.2 836.57 178.51Q829.68 181.82 820.22 181.82ZM826.69 158.31Q832.59 158.31 837.19 155.77Q841.8 153.22 844.42 148.94Q847.05 144.66 847.05 139.73V139.24H833.35Q822.65 139.24 818.08 142.09Q813.52 144.94 813.52 150.11Q813.52 153.99 816.99 156.15Q820.47 158.31 826.69 158.31Z M918.74 222.22Q912.59 222.22 905.54 219.86Q898.49 217.5 893.55 214.61L904.9 189.88Q907.85 191.75 910.64 192.83Q913.44 193.92 915.61 193.92Q919.47 193.92 922.59 191.92Q925.72 189.91 927.53 185.64L930.69 177.86L884.39 78.4H918.1L944.63 143.52L969.68 78.4H1003.44L958.55 186.04Q954.15 196.67 949.37 204.86Q944.58 213.05 937.49 217.63Q930.4 222.22 918.74 222.22Z"/>
+        </svg>
+        <span class="footer-region-tag mono" id="footer-ddos" hidden>DDoS Shield</span>
+      </div>
+      <nav class="footer-nav-inline" aria-label="Footer navigation">
+        <button type="button" class="footer-link" data-nav="home" data-i18n="navPacks">Packs</button>
+        <button type="button" class="footer-link" data-nav="vault" data-i18n="navVault">Vault</button>
+        <button type="button" class="footer-link" data-nav="rewards" data-i18n="navRewards">Rewards</button>
+        <button type="button" class="footer-link" data-acct-jump="fairness" data-i18n="navFair">Fairness</button>
+      </nav>
+      <div class="footer-tools-inline">
+        <a id="footer-wa-link" class="wa-support-link" hidden style="display:none" target="_blank" rel="noopener noreferrer">
+          <span data-icon="whatsapp"></span><span id="footer-wa-text">WhatsApp</span>
+        </a>
+        <div class="theme-seg" style="margin-top:0" role="group" aria-label="Color theme">
+          <button type="button" class="theme-btn" data-theme-set="auto">Auto</button>
+          <button type="button" class="theme-btn" data-theme-set="dark">Dark</button>
+          <button type="button" class="theme-btn" data-theme-set="light">Light</button>
+        </div>
+      </div>
+    </footer>
+
+    <nav class="mobile-dock" aria-label="Mobile navigation">
+      <button type="button" class="dock-btn active" data-nav="home"><span data-icon="packs"></span><span data-i18n="navPacks">Packs</span></button>
+      <button type="button" class="dock-btn" data-nav="vault"><span class="dock-icon"><span data-icon="vault"></span><span class="nav-count num" data-vault-count>0</span></span><span data-i18n="navVault">Vault</span></button>
+      <button type="button" class="dock-btn" data-nav="rewards"><span class="dock-icon"><span data-icon="rewards"></span><span class="nav-ready-dot hidden" data-rewards-notice aria-hidden="true"></span></span><span data-i18n="navRewards">Rewards</span></button>
+    </nav>
+  </div>
+
+  <div id="binance-theater-root" class="binance-theater-root hidden" role="dialog" aria-modal="true" aria-label="Luckplay Unboxing Theater"></div>
+
+  <!-- C-END PLAYER NOTIFICATION DRAWER & ANNOUNCEMENT POPUP QUEUE (S8.5) -->
+  <div id="notif-drawer-scrim" class="drawer-scrim" aria-hidden="true"></div>
+  <aside id="notif-drawer" class="notif-drawer" role="dialog" aria-modal="true" aria-labelledby="notif-drawer-title" aria-hidden="true"></aside>
+  <div id="player-popup-backdrop" class="lp-popup-backdrop hidden" role="dialog" aria-modal="true" aria-label="Site Announcement"></div>
+
+  <!-- SHARED PLAYER MODAL ROOT -->
+  <div id="pv-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pv-modal-title">
+    <div class="modal-card" id="pv-modal-card">
+      <div class="modal-head">
+        <h2 id="pv-modal-title">Dialog</h2>
+        <button type="button" class="modal-x" id="pv-modal-close" aria-label="Close"><span data-icon="close"></span></button>
+      </div>
+      <div id="pv-modal-body"></div>
+    </div>
+  </div>
+</body>
+</html>

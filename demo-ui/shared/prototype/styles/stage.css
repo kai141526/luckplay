@@ -1,0 +1,196 @@
+/* PACKDRAW PACK OPENING STAGE — WHEEL SPIN (1X HORIZONTAL + X2-X4 VERTICAL) & PACK RIP */
+.stage-shell {
+  border-radius: 18px;
+  background: radial-gradient(ellipse 68% 55% at 50% 28%, rgba(47, 91, 249, 0.14), transparent 68%), #11131B;
+  padding: 20px 22px 22px;
+}
+.stage-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.stage-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.stage-back:hover { color: #FFFFFF; }
+.stage-heading { text-align: center; }
+.stage-heading h1 { margin: 0; font-family: var(--font-display); font-size: 1.38rem; }
+.stage-heading p { margin: 2px 0 0; font-size: 0.82rem; color: var(--ink-muted); }
+.stage-top-actions { display: flex; align-items: center; gap: 8px; }
+
+/* PACK RIP MODE (Borderless Tear-Off + Foil Collector Card Reveal) */
+.rip-arena {
+  min-height: 292px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 48%, rgba(47, 91, 249, 0.2), #0B0C12 65%);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  position: relative;
+  overflow: hidden;
+}
+.rip-pack-wrap { position: relative; width: 208px; cursor: pointer; transition: transform 180ms; }
+.rip-pack-wrap:hover { transform: scale(1.03); }
+.rip-pack-top {
+  height: 34px;
+  border-radius: 12px 12px 0 0;
+  background: linear-gradient(90deg, #25293A, #3C4B78, #25293A);
+  border-bottom: 2px dashed rgba(255, 255, 255, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  transition: transform 520ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 520ms;
+}
+.rip-pack-wrap.tearing .rip-pack-top { transform: translate(36px, -44px) rotate(22deg); opacity: 0; }
+.rip-pack-body { border-radius: 0 0 14px 14px; overflow: hidden; }
+.rip-pack-body img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; }
+
+.rip-reveal-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+.foil-card {
+  width: 210px;
+  border-radius: 14px;
+  padding: 14px;
+  text-align: center;
+  animation: foilPop 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes foilPop { from { transform: scale(0.84); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.foil-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 700; margin-bottom: 10px; }
+.foil-card img { width: 132px; height: 132px; border-radius: 10px; object-fit: cover; display: block; margin: 0 auto 10px; }
+
+/* PACKDRAW CONTROL DOCK (Borderless Flat Slate) */
+.control-dock {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #171923;
+}
+.qty-stepper { display: inline-flex; align-items: center; gap: 8px; }
+.step-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 0;
+  background: #232634;
+  font-size: 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.step-btn:hover:not(:disabled) { background: #2D3143; }
+.step-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.qty-label { min-width: 34px; text-align: center; font-weight: 700; font-size: 0.94rem; }
+.dock-center { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.dock-center .btn-cobalt { min-height: 44px; padding: 0 26px; font-size: 0.94rem; }
+.dock-center .btn-ghost { min-height: 44px; padding: 0 20px; }
+.dock-tools { display: flex; align-items: center; gap: 8px; }
+
+/* POST-OPEN DECISION BAR */
+.result-bar {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #181D31;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.result-left { display: flex; align-items: center; gap: 12px; }
+.result-thumbs { display: flex; align-items: center; }
+.result-thumbs img { width: 54px; height: 54px; border-radius: 10px; object-fit: cover; }
+.result-thumbs img + img { margin-left: -16px; box-shadow: -4px 0 12px rgba(0, 0, 0, 0.55); }
+.result-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 960px) {
+  .control-dock { grid-template-columns: 1fr; justify-items: stretch; }
+  .qty-stepper, .dock-tools { justify-content: center; }
+  .dock-center { flex-direction: column; }
+  .dock-center .btn-cobalt, .dock-center .btn-ghost { width: 100%; }
+}
+
+/* V10.8 PACK STAGE: HEADING PILLS + FANNED 1X-5X FOIL STACK + 4-TIER 1E8 ODDS BAR + UNREVEALED QUEUE */
+.pvs-heading-pills {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 6px;
+}
+.pvs-unrevealed {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  padding: 11px 16px; border-radius: 14px; margin-bottom: 14px;
+  background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(251, 191, 36, 0.38);
+  color: var(--ink-primary); font-size: 0.85rem;
+}
+.pvs-fan {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 316px; padding: 14px 12px 8px; cursor: pointer; outline: none;
+}
+.pvs-fan-row {
+  display: flex; align-items: center; justify-content: center; padding: 8px 6px 4px;
+}
+.pvs-fan-unit {
+  position: relative; width: 184px; flex-shrink: 0;
+  transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pvs-fan.qty-1 .pvs-fan-unit { width: 204px; }
+.pvs-fan.qty-2 .pvs-fan-unit, .pvs-fan.qty-3 .pvs-fan-unit { width: 172px; margin: 0 -18px; }
+.pvs-fan.qty-4 .pvs-fan-unit { width: 154px; margin: 0 -22px; }
+.pvs-fan.qty-5 .pvs-fan-unit { width: 142px; margin: 0 -24px; }
+.pvs-fan:hover .pvs-fan-unit, .pvs-fan:focus-visible .pvs-fan-unit {
+  transform: translateY(calc(var(--fan-y, 0px) - 8px)) rotate(calc(var(--fan-rot, 0deg) * 1.18)) scale(1.03);
+}
+.pvs-foil-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.56)); }
+
+.pvs-odds {
+  width: 100%; max-width: 780px; margin: 4px auto 14px; padding: 10px 14px; border-radius: 14px;
+  background: rgba(15, 21, 38, 0.64); border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.pvs-odds-bar {
+  display: flex; width: 100%; height: 7px; border-radius: 999px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.08); gap: 2px; margin-bottom: 9px;
+}
+.pvs-odds-seg { height: 100%; border-radius: 999px; transition: width 220ms ease; }
+.pvs-odds-seg.is-chase { background: linear-gradient(90deg, #F59E0B, #FDE047); }
+.pvs-odds-seg.is-epic { background: linear-gradient(90deg, #E11D48, #FB7185); }
+.pvs-odds-seg.is-rare { background: linear-gradient(90deg, #2563EB, #60A5FA); }
+.pvs-odds-seg.is-base { background: linear-gradient(90deg, #059669, #34D399); }
+.pvs-odds-legend {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+}
+.pvs-odds-chip {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px;
+  font-size: 0.78rem; color: #E2E8F0;
+}
+.pvs-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+.pvs-odds-chip.is-chase .pvs-dot { background: #FBBF24; }
+.pvs-odds-chip.is-epic .pvs-dot { background: #FB7185; }
+.pvs-odds-chip.is-rare .pvs-dot { background: #60A5FA; }
+.pvs-odds-chip.is-base .pvs-dot { background: #34D399; }
+.pvs-odds-lbl { font-weight: 700; }
+.pvs-onein { color: #94A3B8; font-size: var(--ui-caption, 12px); }
+
+@media (max-width: 960px) {
+  .pvs-fan { min-height: 244px; padding: 8px 4px; }
+  .pvs-fan.qty-1 .pvs-fan-unit { width: 158px; }
+  .pvs-fan.qty-2 .pvs-fan-unit, .pvs-fan.qty-3 .pvs-fan-unit { width: 122px; margin: 0 -14px; }
+  .pvs-fan.qty-4 .pvs-fan-unit { width: 104px; margin: 0 -16px; }
+  .pvs-fan.qty-5 .pvs-fan-unit { width: 92px; margin: 0 -18px; }
+  .pvs-odds-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+}

@@ -1,0 +1,128 @@
+/* Keep the reference price distinct from the amount being paid or received. */
+.fmv-label {display:inline-block;color:var(--vg-muted);font:600 12px/1.15 var(--font-body);letter-spacing:.025em;vertical-align:.06em;}
+.vl-price .fmv-label {display:none;}
+.bt .fmv-label {color:#c2cede;}
+.vl-price,.catalog-value,.bt-cell-v,.share-pull-val {font-variant-numeric:tabular-nums;}
+.vi-fmv {grid-column:1/-1;}
+.vi-fmv summary {list-style:none;min-height:44px;cursor:pointer;}
+.vi-fmv summary::-webkit-details-marker {display:none;}
+.vi-fmv summary > span {display:flex;align-items:center;gap:6px;font-weight:650;}
+.vi-fmv summary svg {color:var(--vg-muted);}
+.vi-fmv summary:is(:hover,:focus-visible) > span,.vi-fmv[open] summary > span,.vi-fmv[open] summary svg {color:var(--accent-link);}
+.vi-fmv p {margin:1px 0 12px;color:var(--vg-body);font:500 14px/1.55 var(--font-body);text-wrap:pretty;}
+.vi-fmv summary:focus-visible {outline:2px solid var(--accent-link);outline-offset:2px;border-radius:6px;}
+.vi-inspect .vi-info {padding-top:7px;}
+#pv-modal-backdrop:has(.vi-inspect) {align-items:safe center;}
+@media (max-width:835px) {
+  .vl-price .fmv-label {display:inline-block;}
+  #pv-modal-backdrop #pv-modal-card:has(.vi-inspect) {padding-bottom:12px;}
+}
+#player-app .catalog-value {white-space:nowrap;}
+#player-app .catalog-name {overflow-wrap:anywhere;text-wrap:pretty;}
+#player-app .live-pull .catalog-meta {font-size:12px;}
+#player-app .pool-odds {font-size:12px;}
+#player-app .pool-tile {row-gap:8px;}
+#player-app .tier-chip {font-size:12px;letter-spacing:.02em;}
+#player-app .contents-grid {scroll-margin-top:140px;}
+#player-app .pool-tile:focus-visible {outline:2px solid var(--accent-link);outline-offset:1px;}
+@media(max-width:375px) {
+  #player-app .pool-tile {padding-inline:7px;}
+  #player-app .pool-tile .catalog-value {font-size:15px;}
+  #player-app .pool-tile .tier-chip {padding-inline:5px;letter-spacing:0;}
+  #player-app .pool-tile .pool-labels {gap:3px;}
+  #player-app .pool-tile .catalog-name {font-size:13px;}
+}
+@media(max-width:350px) {
+  #player-app .pool-tile .catalog-value {font-size:14px;}
+  #player-app .pool-tile .fmv-label {font-size:var(--ui-caption, 12px);}
+}
+
+/* Stable controls occupy one group on both layouts. The illustrated pack itself is never an action. */
+#player-app .cinema-stage {position:relative;}
+#player-app .cinema-stage .compact-stage-controls {
+  display:grid!important;grid-template-columns:minmax(0,1fr) 46px;gap:10px!important;
+  width:100%;max-width:398px;margin-inline:auto;align-items:stretch;
+}
+#player-app .cinema-stage .compact-stage-controls :is(.qty-pill-bar,#paid-open-btn) {grid-column:1/-1;width:100%;}
+#player-app .cinema-stage #demo-open-btn {grid-column:1;}
+#player-app .cinema-stage #paid-open-btn {min-height:50px!important;font-size:16px!important;font-variant-numeric:tabular-nums;}
+#player-app .cinema-stage #stage-fair-jump {width:46px!important;min-height:46px;}
+#player-app .cinema-stage .qty-pill-bar {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;position:relative;isolation:isolate;padding:4px;}
+#player-app .cinema-stage .qty-chip {font:650 14px/1.2 var(--font-body);min-height:44px;width:100%;min-width:0;white-space:nowrap;padding-inline:2px;}
+#player-app .cinema-stage .stage-back {
+  min-width:44px;min-height:44px;padding-inline:11px;font-size:14px;
+}
+#player-app .cinema-stage .stage-heading h1 {text-wrap:balance;letter-spacing:-.025em;}
+@media (min-width:961px) {
+  #player-app .cinema-stage {
+    display:grid;grid-template-columns:minmax(0,604px) minmax(308px,381px);
+    grid-template-rows:1fr auto auto auto 1fr;grid-template-areas:"pack ." "pack title" "pack promo" "pack controls" "pack .";
+    align-items:center;justify-content:center;column-gap:clamp(12px,3vw,54px);row-gap:0;
+    min-height:0;padding:28px clamp(20px,4.5vw,96px) 28px 32px!important;
+    background:radial-gradient(ellipse 36% 88% at 33% 39%,var(--vg-dome),transparent),var(--vg-finish);
+  }
+  #player-app .cinema-stage .stage-header {display:contents!important;}
+  #player-app .cinema-stage .stage-back {position:absolute;left:18px;top:15px;z-index:3;}
+  #player-app .cinema-stage .stage-heading {grid-area:title;align-self:end;width:100%;margin:0 0 20px;}
+  #player-app .stage-heading h1 {font-size:clamp(25px,2.3vw,33px);line-height:1.12;}
+  #player-app .cinema-stage #stage-arena-mount {grid-area:pack;min-width:0;width:100%;}
+  #player-app .cinema-stage .pack-promo-strip {grid-area:promo;max-width:100%;flex-wrap:wrap;margin:0 auto 16px;}
+  #player-app .cinema-stage .compact-stage-controls {grid-area:controls;align-self:start;margin:0;}
+  #player-app .cinema-stage .stage-top-actions {display:none;}
+  #player-app #stage-pack-fan {margin:0;}
+}
+@media (min-width:961px) and (max-width:1160px) {
+  #player-app #stage-pack-fan:is(.qty-4,.qty-5) .pvs-fan-row {scale:.82;}
+  #player-app .cinema-stage .stage-back span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;}
+}
+@media(max-width:960px) {
+  #player-app .cinema-stage {padding:13px 14px 16px;}
+  #player-app .cinema-stage .stage-header {grid-template-columns:44px minmax(0,1fr) 44px!important;align-items:center;gap:8px;margin:0 0 3px;}
+  #player-app .cinema-stage .stage-heading {grid-row:1;grid-column:2;width:100%;}
+  #player-app .cinema-stage .stage-heading h1 {font-size:clamp(18px,5vw,22px);}
+  #player-app .cinema-stage .stage-back {width:44px;height:44px;display:grid;place-items:center;}
+  #player-app .cinema-stage .stage-back span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;}
+  #player-app .cinema-stage .stage-back svg {width:18px;height:18px;}
+  #player-app .cinema-stage .pack-promo-strip {flex-wrap:wrap;font-size:13px;}
+  #player-app .contents-head {gap:7px;}
+}
+@media(max-width:379px) {
+  #player-app #stage-pack-fan.qty-5 .pvs-fan-row {scale:.82;}
+  #player-app .contents-title-grp .contents-thumb {display:none;}
+  #player-app #stage-ticket-table-btn {padding-inline:7px!important;}
+}
+#player-app .qty-chip:focus-visible {outline:2px solid var(--accent-link);outline-offset:1px;}
+#player-app .cinema-stage .qty-pill-bar.is-moving button.active {background:transparent!important;}
+.qty-marker,.vc-marker {pointer-events:none;position:absolute;top:0;left:0;border-radius:8px;z-index:-1;background:var(--vg-ceramic);}
+.vc-rails {position:relative;isolation:isolate;}
+.vc-rails button {padding-inline:4px;}
+.vc-rails button span {min-width:0;text-wrap:balance;overflow-wrap:anywhere;}
+.vc-rails.is-moving [aria-pressed=true] {background:transparent;border-color:transparent;}
+.vc-rails .vc-marker {
+  border:1px solid var(--accent-link);border-radius:11px;
+  background:color-mix(in srgb,var(--accent-link) 8%,transparent);
+}
+.vl-row.is-checked {transition:background-color .22s ease;}
+.vl-receipt {min-width:0;}
+.vl-receipt > span {min-width:0;overflow-wrap:anywhere;}
+.vl-receipt:focus-visible {outline:2px solid var(--accent-link);outline-offset:4px;border-radius:5px;}
+@media(prefers-reduced-motion:reduce) {
+  #player-app .stage-qty-swap,#player-app .lp-case,#player-app .vl-row {transition:none;animation:none;}
+  #player-app .vl .vl-row .lp-case {transform:none;}
+}
+
+/* The result stays read-only. Only the artwork opens the card inspector. */
+.bt-dock:has([data-act=buyback]) {grid-template-columns:minmax(0,.86fr) minmax(0,1.36fr);}
+.bt-dock [data-act=buyback] {font-size:16px;}
+.bt-dock [data-act=buyback] small {font-size:15px;font-variant-numeric:tabular-nums;}
+.bt .bt-cell-media {background:transparent;padding:0;border:0;cursor:zoom-in;}
+.bt .bt-cell-media:focus-visible {outline:2px solid #a6d9ff;outline-offset:4px;}
+.bt .bt-cell {min-width:0;}
+.bt .bt-cell:not(:has(.bt-cell-ribbon)) .bt-cell-media {overflow:visible;}
+.bt .bt-cell .bt-cell-v {font-size:15px;white-space:nowrap;}
+.bt .bt-panel-x {min-width:44px;min-height:44px;}
+.bt .bt-pill.bt-ibtn {min-width:44px;min-height:44px;}
+.bt.reduced .bt-gl-canvas {display:none;}
+.bt.reduced .bt-rig,.bt.reduced .bt-dock,.bt.reduced .bt-outcome-ribbon,.bt.reduced .bt-cell,.bt.reduced .bt-cell-ribbon {animation:none;transition:none;}
+.bt.reduced .bt-cell-ribbon,.bt.reduced .bt-outcome-ribbon.is-on {opacity:1;}
+@media(max-width:360px){.bt .bt-cell .bt-cell-v{font-size:13px;}.bt .bt-cell .fmv-label{font-size:var(--ui-caption, 12px);}}

@@ -1,0 +1,42 @@
+/* Match the existing admin dialog, scoped to product creation. */
+.luka-dialog:has(.np-panel){max-width:536px}
+.np-panel{color:#171717;font-size:14px;line-height:1.5}
+.np-head,.np-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.np-head{margin-bottom:12px}
+.np-head h2{font-size:18px;line-height:1.35;margin:0;font-weight:650}
+.np-choices{border-block:1px solid #e5e5e5}
+.np-choices button{cursor:pointer;display:grid;grid-template-columns:28px 1fr 16px;align-items:center;gap:14px;min-height:74px;padding:14px 8px;text-align:left;width:100%;border:0;background:none;color:inherit;font:inherit}
+.np-choices button+button{border-top:1px solid #e5e5e5}
+.np-choices button:hover{background:#f6f6f7}
+.np-panel button:focus-visible,.np-panel select:focus-visible,.np-panel input:focus-visible{outline:2px solid #245dda;outline-offset:1px;z-index:1}
+.np-choices button svg{width:100%;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.np-choices button svg:last-child{color:#696969}
+.np-choices strong{font-weight:600;font-size:15px}
+.np-panel small,#new-status{display:block;font-size:13px;color:#525252;line-height:1.55;margin:2px 0 0}
+.np-panel [hidden]{display:none!important}
+#new-form,.np-grade,.np-find{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.np-find{grid-template-columns:minmax(110px,1fr) minmax(0,2fr)}
+.np-grade{grid-template-columns:repeat(2,minmax(0,1fr))}
+#new-tier{grid-column:1/-1}
+#new-form label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}
+#new-form :is(input,select){min-width:0;width:100%;max-width:100%;height:40px;text-overflow:ellipsis;font-weight:400;color:#171717;background:#fff;border:1px solid #d4d4d4}
+#new-form input::placeholder{color:#606060}
+#new-summary{display:grid;grid-template-columns:68px minmax(0,1fr);gap:14px;align-items:center;overflow-wrap:anywhere;padding:12px}
+#new-price{margin-top:5px;font-size:13px;font-variant-numeric:tabular-nums}
+#new-art{font-size:13px;color:#525252}
+#new-art img{display:block;width:100%;height:94px;object-fit:contain}
+.np-actions{padding-top:14px;border-top:1px solid #e5e5e5}
+@media(max-width:640px){
+ .np-panel :is(button,.luka-icon-btn),#new-form :is(input,select){min-height:44px}
+ .np-panel .luka-icon-btn{min-width:44px}
+ #new-form :is(input,select){font-size:16px;padding-inline:8px}
+ .np-choices button{padding-inline:3px;gap:11px}
+ .np-find,.np-grade{gap:10px}
+}
+
+
+.np-inspect{max-width:min(420px,92%);text-align:center}
+.np-inspect h2,.np-panel h2{font-size:18px}
+.np-inspect::backdrop{background:#19223766}
+.np-panel .np-grade input{width:100%;max-width:100%}
+.np-panel .np-grade label{min-width:0}

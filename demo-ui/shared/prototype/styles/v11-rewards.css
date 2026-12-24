@@ -1,0 +1,112 @@
+:root { --status-inset: 8px; }
+.reward-art { display: block; width: 48px; height: 48px; object-fit: contain; flex: none; }
+.reward-chip {
+  position: absolute; inset-block-start: var(--status-inset); inset-inline-end: var(--status-inset);
+  display: inline-flex; align-items: center; padding: 3px 7px; border-radius: 20px;
+  font: 650 var(--ui-caption, 12px)/1.35 var(--font-body); font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary); background: var(--bg-subtle); white-space: nowrap;
+}
+.reward-chip.positive, .reward-chip.ok { color: var(--ok-ink); background: var(--ok-bg); }
+.reward-chip.err { color: var(--err-ink); background: var(--err-bg); }
+.reward-chip .icon { width: 14px; height: 14px; }
+.weekly-day .reward-art { width: 64px; height: 64px; }
+.weekly-day:has(.day-claim):hover { border-color: var(--accent-link); }
+.rew-growth-card, .rew-event-poster, .vch-flat-row, .vch-picker,
+.acct-card:has(.reward-chip), .ord-card { position: relative; }
+.rew-growth-card { grid-template-columns: minmax(0,1fr) clamp(96px,12vw,176px); }
+.rew-growth-card h3 { margin: 0; font: 700 20px/1.2 var(--font-display); }
+.rew-growth-card > .reward-art, .rew-poster-art > .reward-art { width: 100%; height: auto; }
+
+.rew-growth-split:empty { display: none; }
+.vch-flat-main { grid-column: 2; }
+.vch-flat-row > button { min-height: 44px !important; }
+.vch-picker { padding-top: var(--space-stack); }
+.vch-picker-head { min-height: 22px; }
+.vch-opt .reward-art { width: 36px; height: 36px; }
+.vch-flat-ico { border: 0; background: none; }
+.vch-flat-row .reward-chip { font-size: var(--ui-caption, 12px); }
+.dep-perk-banner .reward-art { width: 68px; height: 68px; }
+#toast-prize:empty { display: none; }
+#toast-prize .reward-art, .receipt-box .reward-art { width: 40px; height: 40px; }
+.acct-card-title-grp > .reward-art { width: 56px; height: 56px; }
+.vault-toolbar label { min-height: 44px; }
+:where(.vault-item-row) input[type=checkbox] { position: relative; }
+.vault-item-row input[type=checkbox]::after, .luka-switch::after, .deposit-cta::before {
+  content: ''; position: absolute; top: 50%; left: 50%; width: max(100%,44px);
+  height: max(100%,44px); transform: translate(-50%,-50%);
+}
+#player-app :is(.brand-link,.pv-select-trigger,.balance-pill,.avatar-btn,.c-arrow,.cat-chip,
+.footer-link,.theme-btn,.wa-support-link,.seg-btn,.stage-back,.qty-chip,.ord-action,.ord-tracking),
+.pv-select-opt, #toast-close { min-width: 44px; min-height: 44px; }
+.c-arrow, #toast-close { display: inline-grid; place-items: center; }
+/* Tabs/segmented filters stay borderless in both themes (DESIGN §4): the light button-border rule applies to buttons only. */
+[data-theme=light] button:is(.seg-btn,.cat-chip):not(.active) { color: var(--ink-secondary); }
+#admin-app :is(.luka-input,.luka-select,.luka-btn:not(.sm),.pv-select-trigger.is-admin) { min-height: 36px; }
+#admin-app .luka-btn.sm { min-height: 30px; }
+#admin-app:has([data-cms-tab]) :is(.luka-btn:not(.primary),.luka-input,.luka-select,.luka-scope-select) { border-color: #727986; }
+#admin-app .reward-art { width: 34px; height: 34px; display: inline-block; vertical-align: middle; }
+.admin-prize-choice { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.admin-prize-picker { min-width: 130px; }
+.admin-prize-picker summary { list-style-position: inside; cursor: pointer; }
+.admin-prize-picker button { width: 100%; justify-content: flex-start; }
+/* The title and state share one baseline group above the copy/art columns. */
+.reward-head {
+  align-self: start; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  grid-column: 1 / -1; justify-self: stretch; min-width: 0;
+}
+.reward-head .reward-chip { position: static; flex: none; }
+.reward-head .rew-poster-meta { align-self: center; }
+.rew-event-poster, .rew-growth-card { row-gap: 10px; }
+.rew-event-poster h3 { margin-top: 0; }
+.rew-growth-card .panel-desc { margin: 0 0 12px; }
+.reward-copy { min-width: 0; }
+.weekly-day .reward-head { gap: 4px; }
+@container (max-width: 840px) {
+  .weekly-day[aria-current] .reward-art { grid-row: 2 / span 2; }
+}
+@media (max-width: 760px) {
+  .rew-growth-card { grid-template-columns: minmax(0,1fr) clamp(70px,22vw,112px); }
+}
+@container (max-width: 480px) {
+  .weekly-day:not([aria-current]) { padding-top: 8px; }
+  .weekly-day:not([aria-current]) .reward-art { width: 46px; height: 46px; }
+  .weekly-day .reward-chip { padding-inline: 3px; }
+  .weekly-day:not([aria-current]) .weekly-day-head { font-size: var(--ui-caption, 12px); }
+}
+@container (max-width: 315px) {
+  .weekly-days { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+.vault-item-row { position: relative; }
+#toast-text { flex: 1; }
+.dep-ch-ico .reward-art { width: 40px; height: 40px; }
+
+#deposit-label { position: relative; inset-inline-start: -2px; }
+[data-theme=light] .cinema-stage :is(.stage-back,.qty-chip:not(.active)) {
+  border: 1px solid #91a1b7; border-radius: 8px; background: #273142;
+}
+[data-theme=light] :is(.pv-select-trigger.is-pill,.pv-select-trigger.is-field) { border-color: var(--secondary-border); }
+
+/* The tinted group owns the inset around the separate deposit button. */
+.header-right { --control-height: 42px; }
+#player-app .header-right :is(.wallet-glass-group,.lang-pill,.lang-pill .pv-select-trigger,.balance-pill,.avatar-btn) {
+  height: var(--control-height); min-height: var(--control-height); box-sizing: border-box;
+}
+.header-right .wallet-glass-group { padding: 4px; }
+#player-app .header-right .avatar-btn { width: var(--control-height); min-width: var(--control-height); overflow: visible; position: relative; }
+.header-right .avatar-btn img { border-radius: inherit; }
+.header-right .deposit-cta {
+  height: calc(var(--control-height) - 8px); min-height: 0 !important;
+  padding-inline: 12px 16px !important;
+}
+.header-right .perk-gift { right: -6px; top: -5px; }
+@media (max-width: 960px) {
+  .header-right { --control-height: 40px; }
+  .header-right :is(.balance-pill,.avatar-btn)::after {
+    content: ''; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%,-50%);
+    width: max(100%,44px); height: 44px;
+  }
+}
+
+.weekly-edit { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.weekly-edit label { display: grid; gap: 4px; font-size: 12px; }
+.weekly-edit input { width: 9em; }

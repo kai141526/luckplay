@@ -1,0 +1,60 @@
+/* The same optical stage and ceramic action for full pages and embedded lists. */
+#player-app .pv-empty-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: clamp(32px, 5vw, 68px) clamp(16px, 3vw, 36px);
+  text-align: center;
+  background: var(--vg-well);
+  border: 1px solid var(--vg-edge);
+  border-radius: 16px;
+}
+#player-app .pv-empty-card .reward-art {
+  display: block;
+  width: clamp(112px, 20vw, 148px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  margin: 0 0 6px;
+}
+#player-app .pv-empty-card .acct-empty-title { margin: 0; font: 700 clamp(20px, 2vw, 28px)/1.2 var(--font-display); }
+#player-app .pv-empty-card .acct-empty-desc { margin: 0; max-width: 58ch; color: var(--vg-body); text-wrap: pretty; }
+#player-app .pv-empty-card .acct-empty-cta { margin: 10px 0 0; min-height: 44px; }
+#player-app .acct-card:has(> .pv-empty-card:only-child) { padding: 0; }
+#player-app :is(.acct-seg-bar, .rew-zone-filters, .checkout-seg, .theme-seg, .trophy-ranks, .qty-pill-bar, .sub-tabs) {
+  display: grid !important;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: minmax(0, 1fr);
+}
+#player-app :is(.acct-seg-bar, .rew-zone-filters, .checkout-seg, .theme-seg, .trophy-ranks, .qty-pill-bar) > button {
+  min-width: 0;
+  width: 100%;
+  justify-content: center;
+  white-space: nowrap;
+}
+#player-app .acct-seg-btn.active .acct-seg-cnt { background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; }
+#player-app .acct-seg-bar.is-orders-nav .ord-tab-full, #player-app .orders-mob-dd { display: none; }
+#player-app .acct-seg-bar.is-orders-nav .ord-tab-short { display: inline; }
+
+.is-btn-waiting:disabled { cursor: progress; }
+.is-btn-waiting .bt-btn-dots { vertical-align: middle; }
+
+@media (max-width: 960px) {
+  #player-app .acct-seg-bar.is-orders-nav { gap: 2px; padding: 3px; }
+  #player-app .acct-seg-bar.is-orders-nav .acct-seg-btn { padding: 0 2px; font-size: .75rem; }
+  #player-app .rew-zone-filters > button { padding-inline: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-btn-waiting .bt-btn-dots i { animation: none; }
+}
+
+#pv-modal-card .mc-method-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: minmax(0, 1fr);
+}
+#footer-ddos[hidden] { display: none; }
