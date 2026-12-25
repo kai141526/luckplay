@@ -71,8 +71,15 @@ type ServerConfig struct {
 	MediaStorageDir      string
 	PublicMediaBaseURL   string
 	AdminBaseURL         string
-	EventBusWorkers      int
-	EventBusPollInterval time.Duration
+	EventBusWorkers            int
+	EventBusPollInterval       time.Duration
+	RequirePackUnpublishCoSign bool
+	OverloadPublicMaxInFlight  int64
+	OverloadAdminMaxInFlight   int64
+	OverloadDBPoolTripPct      int
+	OverloadMemSoftLimitMB     int
+	OverloadIPRatePerSec       float64
+	OverloadIPBurst            float64
 
 	RedisClient *redis.Client
 	Clock       httpx.ClockFunc
@@ -106,8 +113,10 @@ type AppDeps struct {
 	JobOps      *jobops.Service
 	AdminNotif  *adminnotif.Service
 	PlayerNotif *playernotif.Service
-	AntiAbuse   *antiabuse.Service
-	Nonces      signing.NonceStore
+	AntiAbuse      *antiabuse.Service
+	Nonces         signing.NonceStore
+	PublicOverload *httpx.OverloadGuard
+	AdminOverload  *httpx.OverloadGuard
 }
 
 type warehouseSupplyLookupAdapter struct {
@@ -482,6 +491,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	}
 	warehouseSvc := warehouse.NewService(warehouseRepo, siteRepo, gen, adminSvc, packRepo, clock)
 	packSvc := packstudio.NewService(packRepo, catalogRepo, catalogSvc, warehouseRepo, siteRepo, gen, adminSvc, clock)
+	packSvc.SetUnpublishCoSign(cfg.RequirePackUnpublishCoSign, cfg.AllowDevDualCoSign)
 
 	var drawSvc *draw.Service
 	if drawRepo != nil {
@@ -706,6 +716,46 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		}
 	}
 
+	pubMax := cfg.OverloadPublicMaxInFlight
+	if pubMax <= 0 {
+		pubMax = 150
+	}
+	admMax := cfg.OverloadAdminMaxInFlight
+	if admMax <= 0 {
+		admMax = 60
+	}
+	memSoftBytes := uint64(cfg.OverloadMemSoftLimitMB) * 1024 * 1024
+	if memSoftBytes == 0 {
+		memSoftBytes = 512 * 1024 * 1024
+	}
+	memTripBytes := (memSoftBytes * 85) / 100
+	var dbStats httpx.DBStatsProvider
+	if dbConn != nil {
+		dbStats = dbConn
+	}
+	pubOverload := httpx.NewOverloadGuard(httpx.OverloadConfig{
+		Name:               "public-9999",
+		MaxInFlight:        pubMax,
+		DB:                 dbStats,
+		DBPoolTripPct:      cfg.OverloadDBPoolTripPct,
+		MemSoftLimitBytes:  memSoftBytes,
+		MemTripBytes:       memTripBytes,
+		IPRatePerSec:       cfg.OverloadIPRatePerSec,
+		IPBurst:            cfg.OverloadIPBurst,
+		ExemptPathPrefixes: []string{"/healthz"},
+		Clock:              clock,
+	})
+	admOverload := httpx.NewOverloadGuard(httpx.OverloadConfig{
+		Name:               "admin-9443",
+		MaxInFlight:        admMax,
+		DB:                 dbStats,
+		DBPoolTripPct:      cfg.OverloadDBPoolTripPct,
+		MemSoftLimitBytes:  memSoftBytes,
+		MemTripBytes:       memTripBytes,
+		ExemptPathPrefixes: []string{"/admin/healthz", "/api/v1/admin/system/overload-status", "/api/v1/admin/auth/me"},
+		Clock:              clock,
+	})
+
 	return &AppDeps{
 		IDGen:       gen,
 		AdminAuth:   adminSvc,
@@ -734,8 +784,10 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		JobOps:      jobOpsSvc,
 		AdminNotif:  adminNotifSvc,
 		PlayerNotif: playerNotifSvc,
-		AntiAbuse:   antiAbuseSvc,
-		Nonces:      nonceStore,
+		AntiAbuse:      antiAbuseSvc,
+		Nonces:         nonceStore,
+		PublicOverload: pubOverload,
+		AdminOverload:  admOverload,
 	}, nil
 }
 
@@ -840,7 +892,11 @@ func NewPublicHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.AntiAbuse != nil {
 		antiabuse.NewHTTPHandler(deps.AntiAbuse, deps.SiteConfig, cfg.DefaultSite).RegisterPublicRoutes(pr)
 	}
-	return pr.Handler()
+	h := pr.Handler()
+	if deps != nil && deps.PublicOverload != nil {
+		h = httpx.Middleware(cfg.Clock)(deps.PublicOverload.Middleware(h))
+	}
+	return h
 }
 
 // NewAdminHandler constructs the Zone 5 internal admin HTTP router (:9443) using the deny-by-default AdminRouter.
@@ -928,7 +984,23 @@ func NewAdminHandler(cfg ServerConfig, deps *AppDeps) http.Handler {
 	if deps != nil && deps.AntiAbuse != nil {
 		antiabuse.NewHTTPHandler(deps.AntiAbuse, deps.SiteConfig, cfg.DefaultSite).RegisterAdminRoutes(ar)
 	}
-	return ar.Handler()
+	if deps != nil && (deps.PublicOverload != nil || deps.AdminOverload != nil) {
+		ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/system/overload-status", "ops:jobs:read", func(w http.ResponseWriter, r *http.Request) {
+			out := map[string]any{}
+			if deps.PublicOverload != nil {
+				out["public"] = deps.PublicOverload.Snapshot()
+			}
+			if deps.AdminOverload != nil {
+				out["admin"] = deps.AdminOverload.Snapshot()
+			}
+			httpx.WriteOK(w, r, out)
+		})
+	}
+	h := ar.Handler()
+	if deps != nil && deps.AdminOverload != nil {
+		h = httpx.Middleware(cfg.Clock)(deps.AdminOverload.Middleware(h))
+	}
+	return h
 }
 
 func defaultClock() time.Time {

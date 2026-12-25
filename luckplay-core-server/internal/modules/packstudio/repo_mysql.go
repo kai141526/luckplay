@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
+	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/catalog"
 	"luckplay-core-server/internal/modules/fxrates"
 	"luckplay-core-server/internal/modules/siteconfig"
@@ -1192,6 +1193,25 @@ func (r *MySQLRepository) UnpublishTx(ctx context.Context, params UnpublishTxPar
 	}
 	if p.LatestVersionNo == 0 || p.Status == PackStatusDraft {
 		return Pack{}, fmt.Errorf("%w: cannot unpublish a DRAFT pack that has never been published", ErrConflict)
+	}
+	if params.RequireCoSign {
+		if params.ApprovalID == nil || params.ApprovalID.IsZero() {
+			return Pack{}, ErrCoSignRequired
+		}
+		// Atomically lock & consume the 2/2 maker-checker approval inside the same SQL transaction.
+		if _, err := adminauth.ConsumeApprovalTx(
+			ctx,
+			tx,
+			*params.ApprovalID,
+			params.CoSignSiteCode,
+			params.CoSignActionType,
+			params.CoSignTargetDigest,
+			params.AllowDevDualCoSign,
+			params.NowUTC.UTC(),
+			params.Actor,
+		); err != nil {
+			return Pack{}, ErrInvalidCoSign
+		}
 	}
 	lmap, err := loadListingsQ(ctx, tx, []idgen.ID{params.PackID}, true)
 	if err != nil {

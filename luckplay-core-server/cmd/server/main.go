@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -148,10 +149,20 @@ func main() {
 		MediaStorageDir:      envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
 		PublicMediaBaseURL:   strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
 		AdminBaseURL:         envOrDefault("ADMIN_BASE_URL", "https://admin.luckplay.internal"),
-		EventBusWorkers:      envIntRange("EVENTBUS_WORKERS", 2, 1, 8),
-		EventBusPollInterval: envDurationRange("EVENTBUS_POLL_INTERVAL", 2*time.Second, 1*time.Second, 5*time.Second),
-		RedisClient:          redisClient,
-		Clock:               defaultClock,
+		EventBusWorkers:            envIntRange("EVENTBUS_WORKERS", 2, 1, 8),
+		EventBusPollInterval:       envDurationRange("EVENTBUS_POLL_INTERVAL", 2*time.Second, 1*time.Second, 5*time.Second),
+		RequirePackUnpublishCoSign: envBool("REQUIRE_PACK_UNPUBLISH_COSIGN", true),
+		OverloadPublicMaxInFlight:  int64(envIntRange("OVERLOAD_PUBLIC_MAX_INFLIGHT", 150, 10, 2000)),
+		OverloadAdminMaxInFlight:   int64(envIntRange("OVERLOAD_ADMIN_MAX_INFLIGHT", 60, 5, 500)),
+		OverloadDBPoolTripPct:      envIntRange("OVERLOAD_DB_POOL_TRIP_PCT", 90, 50, 100),
+		OverloadMemSoftLimitMB:     envIntRange("OVERLOAD_MEM_SOFT_LIMIT_MB", 512, 128, 8192),
+		OverloadIPRatePerSec:       float64(envIntRange("OVERLOAD_IP_RPS", 0, 0, 5000)),
+		OverloadIPBurst:            float64(envIntRange("OVERLOAD_IP_BURST", 0, 0, 10000)),
+		RedisClient:                redisClient,
+		Clock:                      defaultClock,
+	}
+	if cfg.OverloadMemSoftLimitMB > 0 {
+		debug.SetMemoryLimit(int64(cfg.OverloadMemSoftLimitMB) * 1024 * 1024)
 	}
 
 	var dbConn *sql.DB
@@ -164,9 +175,12 @@ func main() {
 		if err != nil {
 			log.Fatalf("[luckplay-core-server] sql.Open failed: %v", err)
 		}
-		conn.SetMaxOpenConns(25)
-		conn.SetMaxIdleConns(10)
+		maxOpen := envIntRange("MYSQL_MAX_OPEN_CONNS", 50, 10, 200)
+		maxIdle := envIntRange("MYSQL_MAX_IDLE_CONNS", 25, 5, maxOpen)
+		conn.SetMaxOpenConns(maxOpen)
+		conn.SetMaxIdleConns(maxIdle)
 		conn.SetConnMaxLifetime(5 * time.Minute)
+		conn.SetConnMaxIdleTime(2 * time.Minute)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if err := platformdb.VerifySessionUTC(ctx, conn); err != nil {
 			cancel()
@@ -340,11 +354,19 @@ func main() {
 		Addr:              cfg.PublicAddr,
 		Handler:           NewPublicHandler(cfg, deps),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 	adminSrv := &http.Server{
 		Addr:              cfg.AdminAddr,
 		Handler:           NewAdminHandler(cfg, deps),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	errCh := make(chan error, 2)

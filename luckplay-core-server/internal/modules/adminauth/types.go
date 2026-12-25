@@ -141,10 +141,14 @@ type Approval struct {
 	DestHash          string           `json:"dest_hash"`
 	TargetDigest      string           `json:"target_digest"`
 	AuthMode          ApprovalAuthMode `json:"auth_mode"`
-	MakerOperatorID   idgen.ID         `json:"maker_operator_id"`
-	MakerSignedAt     time.Time        `json:"maker_signed_at"`
-	CheckerOperatorID *idgen.ID        `json:"checker_operator_id,omitempty"`
-	CheckerSignedAt   *time.Time       `json:"checker_signed_at,omitempty"`
+	MakerOperatorID    idgen.ID         `json:"maker_operator_id"`
+	MakerUsername      string           `json:"maker_username,omitempty"`
+	MakerDisplayName   string           `json:"maker_display_name,omitempty"`
+	MakerSignedAt      time.Time        `json:"maker_signed_at"`
+	CheckerOperatorID  *idgen.ID        `json:"checker_operator_id,omitempty"`
+	CheckerUsername    string           `json:"checker_username,omitempty"`
+	CheckerDisplayName string           `json:"checker_display_name,omitempty"`
+	CheckerSignedAt    *time.Time       `json:"checker_signed_at,omitempty"`
 	Status            ApprovalStatus   `json:"status"`
 	ExpiresAt         time.Time        `json:"expires_at"`
 	ConsumedAt        *time.Time       `json:"consumed_at,omitempty"`

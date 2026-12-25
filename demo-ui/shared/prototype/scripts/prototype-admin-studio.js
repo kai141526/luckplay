@@ -672,9 +672,15 @@ window.PV_ADMIN_STUDIO = (function () {
           return;
         }
       }
+      if (pack.published !== false) {
+        const okCoSign = window.confirm(
+          `2/2 异员双签确认（pack:studio:unpublish）：\n卡包「${pack.title}」当前在售，确认已由 1签发起人提交申请并由异员 2签复核通过后执行下架停抽？`
+        );
+        if (!okCoSign) return;
+      }
       pack.published = pack.published === false;
       if (pack.published) { pack.isNewDraft = false; pack.everPublished = true; }
-      state.opsToastType = 'info'; state.opsToast = `卡包「${pack.title}」已${pack.published ? '上架恢复开抽' : '下架停抽'}并同步消费端。`;
+      state.opsToastType = 'info'; state.opsToast = `卡包「${pack.title}」已${pack.published ? '上架恢复开抽' : '通过 2/2 异员双签下架停抽'}并同步消费端。`;
     }
     drafts.bind(mount, ps, state, togglePublished, rerender);
     const openAfBtn = document.getElementById('ps-open-autofill');

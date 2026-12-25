@@ -29,13 +29,19 @@ type PublishTxParams struct {
 }
 
 type UnpublishTxParams struct {
-	PackID           idgen.ID
-	ExpectedRevision uint32
-	Mode             UnpublishMode
-	Reason           string
-	SiteCodes        []string
-	NowUTC           time.Time
-	Actor            string
+	PackID             idgen.ID
+	ExpectedRevision   uint32
+	Mode               UnpublishMode
+	Reason             string
+	SiteCodes          []string
+	ApprovalID         *idgen.ID
+	RequireCoSign      bool
+	AllowDevDualCoSign bool
+	CoSignSiteCode     string
+	CoSignActionType   string
+	CoSignTargetDigest string
+	NowUTC             time.Time
+	Actor              string
 }
 
 type Repository interface {

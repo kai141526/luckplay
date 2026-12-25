@@ -158,8 +158,8 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     setLoading(true);
     try {
       const [ipRes, whRes, packRes] = await Promise.all([
-        adminFetch<{ items: CatalogIP[] }>('/api/v1/admin/ips?active_only=1'),
-        adminFetch<{ items: WarehouseItem[] }>(`/api/v1/admin/warehouses?site_code=${encodeURIComponent(activeSite)}`),
+        adminFetch<{ items: CatalogIP[] }>('/api/v1/admin/ips?active_only=1').catch(() => ({ items: [] })),
+        adminFetch<{ items: WarehouseItem[] }>(`/api/v1/admin/warehouses?site_code=${encodeURIComponent(activeSite)}`).catch(() => ({ items: [] })),
         adminFetch<{ items: PackRecord[] }>(`/api/v1/admin/packs?site_code=${encodeURIComponent(activeSite)}`),
       ]);
       const ipList = ipRes.items ?? [];
@@ -1069,6 +1069,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                       type="button"
                       className="luka-btn sm danger-ghost"
                       disabled={!canUnpublish}
+                      title={!canUnpublish ? '缺少 pack:studio:unpublish 权限' : undefined}
                       onClick={() => setUnpublishOpen(true)}
                     >
                       下架 / 紧急停售
@@ -1829,10 +1830,13 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
         onApply={handleApplyPickedSkus}
       />
 
-      {/* S2.4 Unpublish / Emergency Halt Modal */}
+      {/* S2.4 Unpublish / Emergency Halt Modal (with 2/2 dual-sign) */}
       <PackUnpublishModal
         open={unpublishOpen}
         pack={selectedPack}
+        operator={operator}
+        perms={perms}
+        activeSite={activeSite}
         onClose={() => setUnpublishOpen(false)}
         onDone={(updated) => {
           setUnpublishOpen(false);

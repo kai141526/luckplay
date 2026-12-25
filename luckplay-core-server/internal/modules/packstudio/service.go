@@ -16,14 +16,22 @@ import (
 )
 
 type Service struct {
-	repo        Repository
-	catalogRepo catalog.Repository
-	catalogSvc  *catalog.Service
-	whRepo      warehouse.Repository
-	siteRepo    siteconfig.Repository
-	idgen       *idgen.Generator
-	auth        *adminauth.Service
-	clock       func() time.Time
+	repo                   Repository
+	catalogRepo            catalog.Repository
+	catalogSvc             *catalog.Service
+	whRepo                 warehouse.Repository
+	siteRepo               siteconfig.Repository
+	idgen                  *idgen.Generator
+	auth                   *adminauth.Service
+	clock                  func() time.Time
+	requireUnpublishCoSign bool
+	allowDevDualCoSign     bool
+}
+
+// SetUnpublishCoSign configures whether manual pack unpublish requires a verified 2/2 maker-checker approval.
+func (s *Service) SetUnpublishCoSign(require, allowDevDualCoSign bool) {
+	s.requireUnpublishCoSign = require
+	s.allowDevDualCoSign = allowDevDualCoSign
 }
 
 func NewService(

@@ -201,7 +201,13 @@ export interface ApprovalRecord {
   target_digest: string;
   auth_mode: string;
   maker_operator_id: string;
+  maker_username?: string;
+  maker_display_name?: string;
+  maker_signed_at?: string;
   checker_operator_id?: string;
+  checker_username?: string;
+  checker_display_name?: string;
+  checker_signed_at?: string;
   status: string;
   expires_at: string;
   consumed_at?: string;

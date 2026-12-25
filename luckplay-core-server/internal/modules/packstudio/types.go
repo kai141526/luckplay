@@ -40,6 +40,8 @@ var (
 	ErrPoolWeights       = errors.New("pool weights invalid or do not sum to 100,000,000 (T0-5)")
 	ErrNoTargetSites     = errors.New("at least one target site listing is required to compile or publish")
 	ErrPoolHalted        = errors.New("pool version is halted or unpublished (grace window revoked)")
+	ErrCoSignRequired    = errors.New("2/2 maker-checker dual approval is required to unpublish a live pack")
+	ErrInvalidCoSign     = errors.New("dual-sign approval missing, expired, already consumed, or target mismatch")
 )
 
 type PackMode string
@@ -328,6 +330,7 @@ type UnpublishPackRequest struct {
 	Mode             UnpublishMode `json:"mode"`
 	Reason           string        `json:"reason"`
 	SiteCodes        []string      `json:"site_codes,omitempty"`
+	ApprovalID       *idgen.ID     `json:"approval_id,omitempty"`
 }
 
 type RelistPackRequest struct {

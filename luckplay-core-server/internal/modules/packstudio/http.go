@@ -321,6 +321,10 @@ func writePackErr(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusConflict, "PACK_HISTORY_IMMUTABLE", err.Error())
 	case errors.Is(err, ErrPoolHalted):
 		httpx.WriteError(w, r, http.StatusConflict, "POOL_HALTED", err.Error())
+	case errors.Is(err, ErrCoSignRequired):
+		httpx.WriteError(w, r, http.StatusPreconditionRequired, "PACK_UNPUBLISH_COSIGN_REQUIRED", err.Error())
+	case errors.Is(err, ErrInvalidCoSign):
+		httpx.WriteError(w, r, http.StatusForbidden, "PACK_UNPUBLISH_INVALID_COSIGN", err.Error())
 	case errors.Is(err, ErrVersionConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "VERSION_CONFLICT", err.Error())
 	case errors.Is(err, ErrConflict):

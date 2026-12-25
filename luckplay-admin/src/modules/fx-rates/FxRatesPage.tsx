@@ -559,8 +559,10 @@ export function FxRatesPage({ operator, perms, sites = [], activeSite }: FxRates
                       <td className="luka-mono">{a.target_order_id}</td>
                       <td>{a.auth_mode}</td>
                       <td className="luka-num-nowrap">
-                        op:{a.maker_operator_id}
-                        {a.checker_operator_id ? ` → op:${a.checker_operator_id}` : ''}
+                        {a.maker_username ? `${a.maker_username} (op:${a.maker_operator_id})` : `op:${a.maker_operator_id}`}
+                        {a.checker_operator_id
+                          ? ` → ${a.checker_username ? `${a.checker_username} (op:${a.checker_operator_id})` : `op:${a.checker_operator_id}`}`
+                          : ''}
                       </td>
                       <td>
                         <span

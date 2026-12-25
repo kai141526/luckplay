@@ -237,10 +237,14 @@ func (r *MySQLRepository) CreateApproval(ctx context.Context, a Approval, actor 
 
 func (r *MySQLRepository) GetApprovalByID(ctx context.Context, id idgen.ID) (Approval, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, approval_no, site_code, action_type, target_order_id, amount_minor, currency, dest_hash, target_digest,
-		       auth_mode, maker_operator_id, maker_signed_at, checker_operator_id, checker_signed_at, status, expires_at, consumed_at
-		FROM sys_maker_checker_approvals
-		WHERE id = ? AND is_delete = 0`, id)
+		SELECT a.id, a.approval_no, a.site_code, a.action_type, a.target_order_id, a.amount_minor, a.currency, a.dest_hash, a.target_digest,
+		       a.auth_mode, a.maker_operator_id, COALESCE(mk.username, ''), COALESCE(mk.display_name, ''), a.maker_signed_at,
+		       a.checker_operator_id, COALESCE(ck.username, ''), COALESCE(ck.display_name, ''), a.checker_signed_at,
+		       a.status, a.expires_at, a.consumed_at
+		FROM sys_maker_checker_approvals a
+		LEFT JOIN sys_operators mk ON mk.id = a.maker_operator_id
+		LEFT JOIN sys_operators ck ON ck.id = a.checker_operator_id
+		WHERE a.id = ? AND a.is_delete = 0`, id)
 	return scanApproval(row)
 }
 
@@ -251,7 +255,9 @@ func scanApproval(s interface{ Scan(...any) error }) (Approval, error) {
 	var checkerSignedAt, consumedAt sql.NullTime
 	if err := s.Scan(
 		&a.ID, &a.ApprovalNo, &a.SiteCode, &a.ActionType, &a.TargetOrderID, &a.AmountMinor, &a.Currency, &a.DestHash, &a.TargetDigest,
-		&authMode, &a.MakerOperatorID, &a.MakerSignedAt, &checkerID, &checkerSignedAt, &status, &a.ExpiresAt, &consumedAt,
+		&authMode, &a.MakerOperatorID, &a.MakerUsername, &a.MakerDisplayName, &a.MakerSignedAt,
+		&checkerID, &a.CheckerUsername, &a.CheckerDisplayName, &checkerSignedAt,
+		&status, &a.ExpiresAt, &consumedAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Approval{}, ErrNotFound
@@ -277,11 +283,15 @@ func scanApproval(s interface{ Scan(...any) error }) (Approval, error) {
 
 func (r *MySQLRepository) ListApprovals(ctx context.Context, siteCode string, limit int) ([]Approval, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, approval_no, site_code, action_type, target_order_id, amount_minor, currency, dest_hash, target_digest,
-		       auth_mode, maker_operator_id, maker_signed_at, checker_operator_id, checker_signed_at, status, expires_at, consumed_at
-		FROM sys_maker_checker_approvals
-		WHERE site_code = ? AND is_delete = 0
-		ORDER BY id DESC
+		SELECT a.id, a.approval_no, a.site_code, a.action_type, a.target_order_id, a.amount_minor, a.currency, a.dest_hash, a.target_digest,
+		       a.auth_mode, a.maker_operator_id, COALESCE(mk.username, ''), COALESCE(mk.display_name, ''), a.maker_signed_at,
+		       a.checker_operator_id, COALESCE(ck.username, ''), COALESCE(ck.display_name, ''), a.checker_signed_at,
+		       a.status, a.expires_at, a.consumed_at
+		FROM sys_maker_checker_approvals a
+		LEFT JOIN sys_operators mk ON mk.id = a.maker_operator_id
+		LEFT JOIN sys_operators ck ON ck.id = a.checker_operator_id
+		WHERE a.site_code = ? AND a.is_delete = 0
+		ORDER BY a.id DESC
 		LIMIT ?`, siteCode, limit)
 	if err != nil {
 		return nil, err
