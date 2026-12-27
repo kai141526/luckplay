@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AppProvider } from './store';
+import { MessageHost } from '../shared/message';
 import { ShellLayout } from '../modules/shell/ShellLayout';
 import { RewardsPage } from '../modules/rewards/RewardsPage';
 import { FaqPage } from '../modules/faq/FaqPage';
@@ -14,6 +15,7 @@ export function App() {
   return (
     <BrowserRouter>
       <AppProvider>
+        <MessageHost />
         <Routes>
           <Route element={<ShellLayout />}>
             <Route path="/" element={<Navigate to="/packs" replace />} />

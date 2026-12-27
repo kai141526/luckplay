@@ -1,17 +1,32 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   ApiError,
   formatMinorAmount,
   generateNonce,
+  getSessionSignKey,
   webApi,
   type PublicPackDetail,
   type PublicPoolItem,
   type VaultItemDTO,
 } from '../../app/api';
+import {
+  buildUserCacheScope,
+  buildVaultFilterKey,
+  getPackDetailCache,
+  invalidateAfterDraw,
+  isCacheStale,
+  PACK_DETAIL_STALE_MS,
+  setPackDetailCache,
+  setVaultCache,
+} from '../../app/dataCache';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
+import { isAuthRequiredError, notifyFriendlyError, toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { appMessage } from '../../shared/message';
+import { PackDetailSkeleton } from '../../shared/PageSkeletons';
 import { PackCoverView, SlabCardView } from '../../shared/renderKit';
+import { CardInspectModal, type CardInspectTag } from '../../shared/CardInspectModal';
 import { FairnessModal } from '../fairness/FairnessModal';
 import {
   computeTotalDrawPriceMinor,
@@ -21,14 +36,18 @@ import {
   TOTAL_WEIGHT_SCALE,
 } from '../fairness/verify';
 import { RevealStageModal } from '../reveal-stage/RevealStageModal';
+import { unlockAudio } from '../reveal-stage/audio';
 
 export function PackDetailPage() {
   const { packId = '' } = useParams();
   const navigate = useNavigate();
-  const { bootstrap, locale, user, wallet, openAuthModal, refreshWalletAndTopups } = useApp();
+  const { bootstrap, locale, user, wallet, accountEpoch, openAuthModal, refreshWalletAndTopups, refreshVaultCount, resolveIpLabel } = useApp();
 
-  const [detail, setDetail] = useState<PublicPackDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const siteCode = bootstrap?.site_code;
+  const initialCache = packId ? getPackDetailCache(siteCode, packId) : undefined;
+
+  const [detail, setDetail] = useState<PublicPackDetail | null>(() => initialCache?.data ?? null);
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
   const [quantity, setQuantity] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [drawing, setDrawing] = useState(false);
@@ -46,24 +65,48 @@ export function PackDetailPage() {
     isDemo: boolean;
   }>({ open: false, items: [], drawId: null, orderNo: null, isDemo: false });
 
-  const loadDetail = useCallback(async () => {
-    if (!packId) return;
-    setLoading(true);
-    setError(null);
-    setActionAlert(null);
-    try {
-      const res = await webApi.getPublicPack(packId);
-      setDetail(res);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [packId]);
+  const loadDetail = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!packId) return;
+      const silent = Boolean(opts?.silent);
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+        setActionAlert(null);
+      }
+      try {
+        const res = await webApi.getPublicPack(packId);
+        setDetail(res);
+        setError(null);
+        setPackDetailCache(siteCode, packId, res);
+      } catch (err) {
+        if (!silent) {
+          setError(toFriendlyErrorMessage(err, locale));
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [packId, siteCode, locale],
+  );
 
   useEffect(() => {
-    void loadDetail();
-  }, [loadDetail]);
+    if (!packId) return;
+    const cached = getPackDetailCache(siteCode, packId);
+    if (cached) {
+      setDetail(cached.data);
+      setLoading(false);
+      setError(null);
+      if (isCacheStale(cached, PACK_DETAIL_STALE_MS)) {
+        void loadDetail({ silent: true });
+      }
+    } else {
+      setDetail(null);
+      void loadDetail({ silent: false });
+    }
+  }, [packId, siteCode, loadDetail]);
 
   const decimals = bootstrap?.display_decimals ?? 2;
   const symbol = bootstrap?.display_symbol ?? '';
@@ -72,11 +115,6 @@ export function PackDetailPage() {
     if (!detail) return 0;
     return computeTotalDrawPriceMinor(detail.pack.local_price_minor, quantity);
   }, [detail, quantity]);
-
-  const sortedTiers = useMemo(() => {
-    if (!detail) return [];
-    return [...(detail.pack.tiers ?? [])].sort((a, b) => a.sort_order - b.sort_order);
-  }, [detail]);
 
   const sortedPoolItems = useMemo(() => {
     if (!detail) return [];
@@ -91,6 +129,7 @@ export function PackDetailPage() {
   // Client-only Demo simulation (no login required, ZERO charge, ZERO DB write)
   function handleDemoDraw() {
     if (!detail || detail.items.length === 0) return;
+    unlockAudio();
     setActionAlert(null);
     const orderedByTicket = [...detail.items].sort((a, b) => a.ticket_start - b.ticket_start);
     const simulated: VaultItemDTO[] = [];
@@ -154,14 +193,23 @@ export function PackDetailPage() {
   async function handlePaidDraw() {
     if (!detail || drawing) return;
     if (!user) {
+      appMessage.info(t(locale, 'msg.loginToContinue'));
       openAuthModal();
       return;
     }
+    if (!getSessionSignKey()) {
+      appMessage.warning(t(locale, 'msg.authRequired'));
+      openAuthModal();
+      return;
+    }
+    unlockAudio();
     setActionAlert(null);
     if (wallet && wallet.playable_balance_minor < totalCostMinor) {
+      const msg = t(locale, 'pack.insufficientBalance');
+      appMessage.warning(msg);
       setActionAlert({
         kind: 'warn',
-        text: t(locale, 'pack.insufficientBalance'),
+        text: msg,
         showTopup: true,
       });
       return;
@@ -178,7 +226,23 @@ export function PackDetailPage() {
         },
         idemKey,
       );
+      invalidateAfterDraw(detail.pack.id);
       void refreshWalletAndTopups().catch(() => {});
+      void refreshVaultCount().catch(() => {});
+      // Silently pre-warm the player's default Vault view so navigating to Vault right after draw shows new cards immediately with zero flicker
+      const userScope = buildUserCacheScope(accountEpoch, user.id, siteCode);
+      const defaultVaultKey = buildVaultFilterKey({ status: 'KEPT', sort: 'newest' });
+      void webApi
+        .listVaultItems({ status: 'KEPT', sort: 'newest', limit: 24 })
+        .then((vRes) => {
+          setVaultCache(userScope, defaultVaultKey, {
+            items: vRes.items ?? [],
+            summary: vRes.summary ?? null,
+            nextCursor: vRes.next_cursor ?? '',
+            hasMore: Boolean(vRes.has_more),
+          });
+        })
+        .catch(() => {});
       setRevealState({
         open: true,
         items: receipt.items,
@@ -187,11 +251,19 @@ export function PackDetailPage() {
         isDemo: false,
       });
     } catch (err) {
+      if (isAuthRequiredError(err)) {
+        // Global auth interceptor already clears ghost session, pops friendly warning, and opens Login Modal
+        return;
+      }
       if (err instanceof ApiError) {
         if (err.status === 402 || err.code === 'INSUFFICIENT_BALANCE') {
-          setActionAlert({ kind: 'warn', text: t(locale, 'pack.insufficientBalance'), showTopup: true });
+          const msg = t(locale, 'pack.insufficientBalance');
+          appMessage.warning(msg);
+          setActionAlert({ kind: 'warn', text: msg, showTopup: true });
         } else if (err.code === 'FREE_LOCKED_NO_MIX') {
-          setActionAlert({ kind: 'warn', text: t(locale, 'pack.freeLockedNoMix'), showTopup: true });
+          const msg = t(locale, 'pack.freeLockedNoMix');
+          appMessage.warning(msg);
+          setActionAlert({ kind: 'warn', text: msg, showTopup: true });
         } else if (
           err.status === 409 &&
           (err.code === 'PRICE_CHANGED' ||
@@ -199,26 +271,32 @@ export function PackDetailPage() {
             err.code === 'POOL_HALTED' ||
             err.code === 'POOL_OUT_OF_STOCK')
         ) {
+          const msg = t(locale, 'pack.versionOrPriceChanged');
+          appMessage.warning(msg);
           setActionAlert({
             kind: 'warn',
-            text: t(locale, 'pack.versionOrPriceChanged'),
+            text: msg,
             showRefresh: true,
           });
         } else if (err.status === 503 || err.code === 'SOLVENCY_GUARD_HOLD') {
-          setActionAlert({ kind: 'err', text: t(locale, 'pack.solvencyHold') });
+          const msg = t(locale, 'pack.solvencyHold');
+          appMessage.error(msg);
+          setActionAlert({ kind: 'err', text: msg });
         } else {
-          setActionAlert({ kind: 'err', text: err.message });
+          const msg = notifyFriendlyError(err, locale);
+          if (msg) setActionAlert({ kind: 'err', text: msg });
         }
       } else {
-        setActionAlert({ kind: 'err', text: String(err) });
+        const msg = notifyFriendlyError(err, locale);
+        if (msg) setActionAlert({ kind: 'err', text: msg });
       }
     } finally {
       setDrawing(false);
     }
   }
 
-  if (loading) {
-    return <div className="lp-empty-box">{t(locale, 'common.loading')}</div>;
+  if (loading && !detail) {
+    return <PackDetailSkeleton />;
   }
 
   if (error || !detail) {
@@ -233,161 +311,224 @@ export function PackDetailPage() {
   }
 
   const { pack } = detail;
+  const isZh = locale === 'zh-Hans' || locale === 'zh-Hant';
+  const fanIndices = Array.from({ length: quantity }, (_, i) => i);
+  const fanMid = (quantity - 1) / 2;
+
+  const packCoverConfig = {
+    templateCode: pack.template_code,
+    customMediaUrl: pack.cover_image_url || undefined,
+    title: pack.display_name,
+    showTitleOnCover: pack.cover_config_json?.showTitleOnCover ?? true,
+    layers: pack.cover_config_json?.layers ?? [],
+  };
+
+  function rankToTierKey(rank: 0 | 1 | 2 | 3): 'base' | 'rare' | 'epic' | 'chase' {
+    if (rank === 3) return 'chase';
+    if (rank === 2) return 'epic';
+    if (rank === 1) return 'rare';
+    return 'base';
+  }
 
   return (
     <div className="lp-pack-detail-page">
-      <div className="lp-breadcrumb-row">
-        <Link to="/packs" className="lp-back-link">
-          ← {t(locale, 'pack.backToLobby')}
-        </Link>
-        <button
-          type="button"
-          className="lp-btn lp-btn-ghost"
-          onClick={() => {
-            setFairnessDrawId(null);
-            setFairnessOpen(true);
-          }}
-        >
-          {t(locale, 'fairness.openBtn')}
-        </button>
-      </div>
-
-      <div className="lp-pack-detail-grid">
-        {/* Left: Non-clickable pack showcase + explicit price-labeled CTA */}
-        <section className="lp-pack-buy-panel">
-          <div className="lp-pack-showcase">
-            {pack.tag_label && <span className="lp-pack-tag">{pack.tag_label}</span>}
-            <span className="lp-pack-ip-badge">{pack.ip_code}</span>
-            <PackCoverView
-              config={{
-                templateCode: pack.template_code,
-                customMediaUrl: pack.cover_image_url || undefined,
-                title: pack.display_name,
-                showTitleOnCover: pack.cover_config_json?.showTitleOnCover ?? true,
-                layers: pack.cover_config_json?.layers ?? [],
-              }}
-            />
-          </div>
-
-          <div className="lp-pack-buy-info">
+      {/* 1. TOP: Reference Cinema Stage (Fanned 1x-5x Non-Clickable Foil Stack + Controls) */}
+      <section className="lp-cinema-stage">
+        <div className="lp-stage-header">
+          <Link to="/packs" className="lp-stage-back">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+            <span>{t(locale, 'pack.backToLobby')}</span>
+          </Link>
+          <div className="lp-stage-heading">
             <h1>{pack.display_name}</h1>
-            <div className="lp-pack-meta-line">
-              <span className="lp-chip">{pack.ip_code}</span>
-              <span className="lp-chip">v{pack.active_version_no}</span>
-              <span className="lp-chip mono">Pool {pack.pool_hash.slice(0, 10)}…</span>
-            </div>
-
-            <div className="lp-qty-row" role="group" aria-label="Draw quantity">
-              {([1, 2, 3, 4, 5] as const).map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  className={`lp-qty-btn${quantity === q ? ' is-active' : ''}`}
-                  disabled={drawing}
-                  onClick={() => setQuantity(q)}
-                >
-                  {q}x
-                </button>
-              ))}
-            </div>
-
-            {actionAlert && (
-              <div className={`lp-banner ${actionAlert.kind === 'warn' ? 'is-warn' : 'is-err'}`}>
-                <span>{actionAlert.text}</span>
-                <div className="lp-banner-actions">
-                  {actionAlert.showRefresh && (
-                    <button
-                      type="button"
-                      className="lp-btn lp-btn-secondary"
-                      onClick={() => void loadDetail()}
-                    >
-                      {t(locale, 'pack.refreshPrice')}
-                    </button>
-                  )}
-                  {actionAlert.showTopup && (
-                    <button
-                      type="button"
-                      className="lp-btn lp-btn-primary"
-                      onClick={() => navigate('/cashier')}
-                    >
-                      {t(locale, 'nav.topUp')}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              className="lp-btn lp-btn-primary lp-btn-lg lp-cta-full"
-              disabled={drawing}
-              onClick={() => void handlePaidDraw()}
-            >
-              {drawing
-                ? t(locale, 'pack.drawing')
-                : `${t(locale, 'pack.openPackBtn')} (${quantity}x) · ${formatMinorAmount(
-                    totalCostMinor,
-                    decimals,
-                    symbol,
-                    pack.currency,
-                  )}`}
-            </button>
-
-            <button
-              type="button"
-              className="lp-btn lp-btn-secondary lp-cta-full"
-              disabled={drawing}
-              onClick={handleDemoDraw}
-            >
-              {t(locale, 'pack.demoTryBtn')} ({quantity}x)
-            </button>
-            <p className="lp-muted lp-small-note">{t(locale, 'pack.demoDisclaimer')}</p>
           </div>
-        </section>
+          <div className="lp-stage-top-spacer" aria-hidden="true" />
+        </div>
 
-        {/* Right: Tier Summary + Exact 1e8 Pool Odds */}
-        <section className="lp-pool-panel">
-          <div className="lp-panel-head">
+        <div className="lp-stage-meta">
+          {pack.tag_label && <span className="lp-stage-tag-pill">{pack.tag_label}</span>}
+          <span className="lp-chip">{resolveIpLabel(pack.ip_code)}</span>
+          <span className="lp-chip">v{pack.active_version_no}</span>
+          <span className="lp-chip mono">Pool {pack.pool_hash.slice(0, 10)}…</span>
+        </div>
+
+        <div className="lp-stage-arena">
+          <div key={quantity} className={`lp-stage-fan qty-${quantity}`}>
+            <div className="lp-stage-fan-row">
+              {fanIndices.map((idx) => {
+                const off = idx - fanMid;
+                const rot = quantity === 1 ? 0 : Number((off * (quantity <= 3 ? 8 : 6.5)).toFixed(1));
+                const y = quantity === 1 ? 0 : Math.round(off * off * (quantity <= 3 ? 6 : 4.5));
+                const z = 10 - Math.abs(Math.round(off * 2));
+                const unitStyle = {
+                  '--fan-rot': `${rot}deg`,
+                  '--fan-y': `${y}px`,
+                  zIndex: z,
+                } as CSSProperties;
+                return (
+                  <div key={idx} className="lp-stage-fan-unit" style={unitStyle}>
+                    <div className="lp-stage-fan-float">
+                      <PackCoverView
+                        config={{
+                          ...packCoverConfig,
+                          showTitleOnCover: false,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="lp-stage-controls">
+          <div className="lp-qty-pill-bar" role="group" aria-label="Draw quantity">
+            {([1, 2, 3, 4, 5] as const).map((q) => (
+              <button
+                key={q}
+                type="button"
+                className={`lp-qty-chip num${quantity === q ? ' is-active' : ''}`}
+                aria-pressed={quantity === q}
+                disabled={drawing}
+                onClick={() => setQuantity(q)}
+              >
+                {isZh ? `${q} 包` : `${q}x`}
+              </button>
+            ))}
+          </div>
+
+          {actionAlert && (
+            <div className={`lp-banner ${actionAlert.kind === 'warn' ? 'is-warn' : 'is-err'}`}>
+              <span>{actionAlert.text}</span>
+              <div className="lp-banner-actions">
+                {actionAlert.showRefresh && (
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-secondary"
+                    onClick={() => void loadDetail()}
+                  >
+                    {t(locale, 'pack.refreshPrice')}
+                  </button>
+                )}
+                {actionAlert.showTopup && (
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-primary"
+                    onClick={() => navigate('/cashier')}
+                  >
+                    {t(locale, 'nav.topUp')}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="lp-btn lp-btn-primary lp-stage-paid-btn"
+            disabled={drawing}
+            onClick={() => void handlePaidDraw()}
+          >
+            {drawing
+              ? t(locale, 'pack.drawing')
+              : `${t(locale, 'pack.openPackBtn')} (${quantity}x) · ${formatMinorAmount(
+                  totalCostMinor,
+                  decimals,
+                  symbol,
+                  pack.currency,
+                )}`}
+          </button>
+
+          <button
+            type="button"
+            className="lp-btn lp-stage-demo-btn"
+            disabled={drawing}
+            onClick={handleDemoDraw}
+          >
+            {t(locale, 'pack.demoTryBtn')} ({quantity}x)
+          </button>
+
+          <button
+            type="button"
+            className="lp-stage-fair-btn"
+            title={t(locale, 'fairness.openBtn')}
+            aria-label={t(locale, 'fairness.openBtn')}
+            onClick={() => {
+              setFairnessDrawId(null);
+              setFairnessOpen(true);
+            }}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          </button>
+
+          <p className="lp-stage-note">{t(locale, 'pack.demoDisclaimer')}</p>
+        </div>
+      </section>
+
+      {/* 2. BOTTOM: Full-Width 6-Col SKU Vitrine (Per-SKU Exact Odds + Optical Rarity Card Borders; Tier Totals Hidden) */}
+      <section className="lp-contents-section">
+        <div className="lp-contents-head">
+          <div className="lp-contents-title-grp">
+            <span className="lp-contents-thumb" aria-hidden="true">
+              <PackCoverView config={{ ...packCoverConfig, showTitleOnCover: false }} />
+            </span>
             <h2>{t(locale, 'pack.oddsTitle')}</h2>
-            <span className="lp-muted num">
-              {detail.items.length} {t(locale, 'pack.itemsCount')} · 100,000,000 {t(locale, 'pack.ticketsScale')}
+            <span className="lp-contents-count-pill num">{detail.items.length}</span>
+            <span className="lp-muted num" style={{ fontSize: '0.82rem' }}>
+              100,000,000 {t(locale, 'pack.ticketsScale')}
             </span>
           </div>
+          <button
+            type="button"
+            className="lp-contents-ticket-btn"
+            onClick={() => {
+              setFairnessDrawId(null);
+              setFairnessOpen(true);
+            }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <span>{t(locale, 'fairness.openBtn')}</span>
+          </button>
+        </div>
 
-          <div className="lp-tier-bar-list">
-            {sortedTiers.map((tr) => {
-              const rank = resolveTierRank(tr.tier_code);
-              return (
-                <div key={tr.tier_code} className={`lp-tier-stat is-tier-${rank}`}>
-                  <span className="lp-tier-stat-name">{tr.label || tr.tier_code}</span>
-                  <strong className="num">{formatWeightPercent(tr.weight)}</strong>
-                  <span className="lp-muted num">
-                    {tr.item_count} {t(locale, 'pack.cardsUnit')}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+        <div className="lp-contents-grid">
+          {sortedPoolItems.map((it, idx) => {
+            const rank = resolveTierRank(it.tier_code);
+            const tierKey = rankToTierKey(rank);
+            const tierBadgeText = (it.tier_code || tierKey).trim().toUpperCase();
+            const isRawCard = it.sku.card_render_mode === 'DIRECT_PHOTO';
+            const orbitId = `lp-rim-${pack.id.slice(0, 6)}-${idx}`;
+            const attrs = (it.sku.attributes_json ?? {}) as Record<string, unknown>;
+            const pkgUnit = typeof attrs.package_unit === 'string' ? attrs.package_unit : '';
+            const containedQty = typeof attrs.contained_qty === 'number' ? attrs.contained_qty : 0;
 
-          <div className="lp-pool-cards-grid">
-            {sortedPoolItems.map((it) => {
-              const rank = resolveTierRank(it.tier_code);
-              const attrs = (it.sku.attributes_json ?? {}) as Record<string, unknown>;
-              const pkgUnit = typeof attrs.package_unit === 'string' ? attrs.package_unit : '';
-              const containedQty = typeof attrs.contained_qty === 'number' ? attrs.contained_qty : 0;
+            return (
+              <button
+                key={`${it.sku.id}-${it.ticket_start}`}
+                type="button"
+                className="lp-pool-tile"
+                data-tier={tierKey}
+                onClick={() => setInspectItem(it)}
+              >
+                <span className="lp-pool-labels">
+                  <span className="lp-tier-chip">{tierBadgeText}</span>
+                  <span className="lp-sku-odds-badge num">{formatWeightPercent(it.weight)}</span>
+                </span>
 
-              return (
-                <button
-                  key={`${it.sku.id}-${it.ticket_start}`}
-                  type="button"
-                  className={`lp-pool-item-card is-tier-${rank}`}
-                  onClick={() => setInspectItem(it)}
-                >
-                  <div className="lp-pool-item-top">
-                    <span className={`lp-tier-pill is-tier-${rank}`}>{it.tier_code}</span>
-                    <span className="lp-odds-pill num">{formatWeightPercent(it.weight)}</span>
-                  </div>
-                  <div className="lp-pool-item-art">
+                <span className="lp-pool-art-wrap">
+                  <span
+                    className={`lp-optical-frame${isRawCard ? ' is-raw-card' : ''}`}
+                    data-finish={tierKey}
+                  >
                     <SlabCardView
                       frontImageUrl={it.sku.front_image_url}
                       backImageUrl={it.sku.back_image_url || undefined}
@@ -399,93 +540,102 @@ export function PackDetailPage() {
                       size="grid"
                       allowFlip={false}
                     />
-                  </div>
-                  <div className="lp-pool-item-info">
-                    <div className="lp-pool-item-name">{it.sku.display_name}</div>
-                    <div className="lp-pool-item-fmv num">
-                      FMV {formatMinorAmount(it.fmv_minor, decimals, symbol, it.fmv_currency)}
-                    </div>
-                    <div className="lp-pool-item-tags">
-                      <span className="lp-micro-tag">{t(locale, `skuType.${it.sku.sku_type}`)}</span>
-                      {it.sku.sku_type === 'RAW_CARD' && (
-                        <span className="lp-micro-tag">{t(locale, 'pack.rawConditionNote')}</span>
-                      )}
-                      {it.sku.delivery_mode === 'RANDOM' && (
-                        <span className="lp-micro-tag">{t(locale, 'pack.randomShort')}</span>
-                      )}
-                      {containedQty > 0 && (
-                        <span className="lp-micro-tag">
-                          {containedQty} {pkgUnit || t(locale, 'pack.unitsShort')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      </div>
-
-      {/* Single-Card 3D Inspector Modal (raw card natural aspect centered, no crop; hides flip when back_image_url empty) */}
-      {inspectItem && (
-        <div className="lp-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setInspectItem(null)}>
-          <div className="lp-inspect-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="lp-modal-head">
-              <div>
-                <h3>{inspectItem.sku.display_name}</h3>
-                <p className="lp-muted">
-                  {inspectItem.tier_code} · {formatWeightPercent(inspectItem.weight)} · #
-                  {inspectItem.ticket_start.toLocaleString()}–{inspectItem.ticket_end.toLocaleString()}
-                </p>
-              </div>
-              <button type="button" className="lp-icon-btn" onClick={() => setInspectItem(null)} aria-label="Close">
-                ✕
-              </button>
-            </div>
-
-            <div className={`lp-inspect-stage${inspectItem.sku.sku_type === 'RAW_CARD' ? ' is-raw-natural' : ''}`}>
-              <SlabCardView
-                frontImageUrl={inspectItem.sku.front_image_url}
-                backImageUrl={inspectItem.sku.back_image_url || undefined}
-                renderMode={inspectItem.sku.card_render_mode}
-                gradeEntity={inspectItem.sku.grade_entity}
-                gradeScore={inspectItem.sku.grade_score}
-                gradeLabel={inspectItem.sku.grade_label}
-                title={inspectItem.sku.display_name}
-                series={inspectItem.sku.set_code}
-                printing={inspectItem.sku.print_lang}
-                size="inspector"
-                allowFlip={Boolean(inspectItem.sku.back_image_url)}
-              />
-            </div>
-
-            <div className="lp-inspect-meta">
-              <div className="lp-spotlight-fmv num">
-                FMV {formatMinorAmount(inspectItem.fmv_minor, decimals, symbol, inspectItem.fmv_currency)}
-              </div>
-              <div className="lp-spotlight-meta">
-                <span className="lp-chip">{t(locale, `skuType.${inspectItem.sku.sku_type}`)}</span>
-                {inspectItem.sku.grade_entity && (
-                  <span className="lp-chip">
-                    {inspectItem.sku.grade_entity}{' '}
-                    {inspectItem.sku.grade_score ? (inspectItem.sku.grade_score / 10).toFixed(inspectItem.sku.grade_score % 10 === 0 ? 0 : 1) : ''}
+                    <span className="lp-optical-facet" aria-hidden="true" />
+                    <svg className="lp-optical-orbit" aria-hidden="true" focusable="false">
+                      <defs>
+                        <rect id={orbitId} x="0" y="0" width="100%" height="100%" rx="9" ry="9" pathLength={100} />
+                      </defs>
+                      <g className="lp-optical-beam" strokeLinecap="round" fill="none">
+                        <use href={`#${orbitId}`} stroke="var(--lp-ray)" strokeWidth="4" strokeOpacity="0.30" strokeDasharray="15 39 7 39" />
+                        <use href={`#${orbitId}`} stroke="var(--lp-ray)" strokeWidth="2.4" strokeOpacity="0.62" strokeDasharray="10 42 5 43" />
+                        <use href={`#${orbitId}`} stroke="white" strokeWidth="1.4" strokeOpacity="0.85" strokeDasharray="7 44 3 46" />
+                        <use href={`#${orbitId}`} stroke="white" strokeWidth="2.2" strokeDasharray="3 97" />
+                      </g>
+                    </svg>
                   </span>
-                )}
-                {inspectItem.sku.sku_type === 'RAW_CARD' && (
-                  <span className="lp-chip">{t(locale, 'pack.rawConditionNote')}</span>
-                )}
-                {inspectItem.sku.delivery_mode === 'RANDOM' && (
-                  <span className="lp-chip">{t(locale, 'pack.randomDisclaimer')}</span>
-                )}
-                {!inspectItem.sku.back_image_url && (
-                  <span className="lp-muted">{t(locale, 'pack.frontOnlyNote')}</span>
-                )}
-              </div>
-            </div>
-          </div>
+                </span>
+
+                <span className="lp-pool-tile-name">{it.sku.display_name}</span>
+
+                <span className="lp-pool-tile-foot">
+                  <strong className="lp-pool-tile-fmv num">
+                    <small className="lp-fmv-label">FMV</small>
+                    {formatMinorAmount(it.fmv_minor, decimals, symbol, it.fmv_currency)}
+                  </strong>
+                  <span className="lp-sku-ticket-sub mono">
+                    #{it.ticket_start.toLocaleString()}–{it.ticket_end.toLocaleString()}
+                  </span>
+                  <span className="lp-pool-item-tags">
+                    <span className="lp-micro-tag">{t(locale, `skuType.${it.sku.sku_type}`)}</span>
+                    {it.sku.sku_type === 'RAW_CARD' && (
+                      <span className="lp-micro-tag">{t(locale, 'pack.rawConditionNote')}</span>
+                    )}
+                    {it.sku.delivery_mode === 'RANDOM' && (
+                      <span className="lp-micro-tag">{t(locale, 'pack.randomShort')}</span>
+                    )}
+                    {containedQty > 0 && (
+                      <span className="lp-micro-tag">
+                        {containedQty} {pkgUnit || t(locale, 'pack.unitsShort')}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </div>
-      )}
+      </section>
+
+      {/* Zero-scrollbar Single-Card 3D Tilt Inspector Modal */}
+      {inspectItem && (() => {
+        const iRank = resolveTierRank(inspectItem.tier_code);
+        const iTier = rankToTierKey(iRank);
+        const attrs = inspectItem.sku.attributes_json;
+        const yrRaw = attrs && typeof attrs === 'object' ? (attrs.year ?? attrs.release_year) : undefined;
+        const yr = yrRaw ? String(yrRaw) : '';
+        const tags: CardInspectTag[] = [];
+        if (yr) tags.push({ label: yr });
+        if (inspectItem.sku.set_code) tags.push({ label: inspectItem.sku.set_code });
+        if (inspectItem.sku.grade_entity) {
+          const scoreStr = inspectItem.sku.grade_score
+            ? (inspectItem.sku.grade_score / 10).toFixed(inspectItem.sku.grade_score % 10 === 0 ? 0 : 1)
+            : '';
+          tags.push({ label: `${inspectItem.sku.grade_entity}${scoreStr ? ' ' + scoreStr : ''}`, highlight: true });
+        } else {
+          tags.push({ label: t(locale, `skuType.${inspectItem.sku.sku_type}`) });
+        }
+        tags.push({ label: formatWeightPercent(inspectItem.weight), highlight: true, mono: true });
+        tags.push({
+          label: `#${inspectItem.ticket_start.toLocaleString()}–${inspectItem.ticket_end.toLocaleString()}`,
+          mono: true,
+        });
+        return (
+          <CardInspectModal
+            open
+            onClose={() => setInspectItem(null)}
+            title={inspectItem.sku.display_name}
+            frontImageUrl={inspectItem.sku.front_image_url}
+            backImageUrl={inspectItem.sku.back_image_url || undefined}
+            renderMode={inspectItem.sku.card_render_mode}
+            gradeEntity={inspectItem.sku.grade_entity}
+            gradeScore={inspectItem.sku.grade_score}
+            gradeLabel={inspectItem.sku.grade_label}
+            tierKey={iTier}
+            year={yr}
+            series={inspectItem.sku.set_code}
+            printing={inspectItem.sku.print_lang}
+            tags={tags}
+            fmvText={formatMinorAmount(inspectItem.fmv_minor, decimals, symbol, inspectItem.fmv_currency)}
+            noteText={
+              inspectItem.sku.delivery_mode === 'RANDOM'
+                ? t(locale, 'pack.randomDisclaimer')
+                : inspectItem.sku.sku_type === 'RAW_CARD'
+                  ? t(locale, 'pack.rawConditionNote')
+                  : undefined
+            }
+          />
+        );
+      })()}
 
       <RevealStageModal
         open={revealState.open}
@@ -504,9 +654,7 @@ export function PackDetailPage() {
           setFairnessOpen(true);
         }}
         onDrawAgain={() => {
-          const wasDemo = revealState.isDemo;
-          setRevealState((prev) => ({ ...prev, open: false }));
-          if (wasDemo) {
+          if (revealState.isDemo) {
             handleDemoDraw();
           } else {
             void handlePaidDraw();

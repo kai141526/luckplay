@@ -5,8 +5,10 @@ import {
   setSessionSignKey,
   webApi,
   type PaymentAttempt,
+  type PlayerProfileDTO,
   type PlayerRewardsHubDTO,
   type PlayerUser,
+  type PublicIPDTO,
   type SiteBootstrap,
   type VerificationStatusDTO,
   type VerifyOTPData,
@@ -16,8 +18,11 @@ import {
   getSupportedMenuLocales,
   persistLocale,
   resolveInitialLocale,
+  t,
   type WebLocale,
 } from '../i18n';
+import { appMessage } from '../shared/message';
+import { clearAccountCaches } from './dataCache';
 
 export type ThemeMode = 'dark' | 'light' | 'auto';
 export type ResolvedTheme = 'dark' | 'light';
@@ -29,6 +34,8 @@ interface AppContextValue {
   bootstrap: SiteBootstrap | null;
   bootstrapLoading: boolean;
   bootstrapError: string | null;
+  publicIPs: PublicIPDTO[];
+  resolveIpLabel: (ipCode: string | undefined | null) => string;
   locale: WebLocale;
   menuLocales: WebLocale[];
   setLocale: (loc: WebLocale) => void;
@@ -37,6 +44,8 @@ interface AppContextValue {
   setThemeMode: (mode: ThemeMode) => void;
 
   user: PlayerUser | null;
+  profile: PlayerProfileDTO | null;
+  vaultCount: number;
   authChecked: boolean;
   wallet: WalletSummary | null;
   rewardsHub: PlayerRewardsHubDTO | null;
@@ -57,6 +66,8 @@ interface AppContextValue {
   refreshVerificationStatus: () => Promise<void>;
 
   handleAuthSuccess: (data: VerifyOTPData) => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  refreshVaultCount: () => Promise<void>;
   refreshWalletAndTopups: () => Promise<void>;
   refreshRewardsHub: () => Promise<void>;
   loadMoreTopups: () => Promise<void>;
@@ -89,12 +100,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [bootstrap, setBootstrap] = useState<SiteBootstrap | null>(null);
   const [bootstrapLoading, setBootstrapLoading] = useState(true);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [publicIPs, setPublicIPs] = useState<PublicIPDTO[]>([]);
 
   const [locale, setLocaleState] = useState<WebLocale>(() => resolveInitialLocale());
   const [themeMode, setThemeModeState] = useState<ThemeMode>(readInitialThemeMode);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolveSystemTheme(readInitialThemeMode()));
 
   const [user, setUser] = useState<PlayerUser | null>(null);
+  const [profile, setProfile] = useState<PlayerProfileDTO | null>(null);
+  const [vaultCount, setVaultCount] = useState<number>(0);
   const [authChecked, setAuthChecked] = useState(false);
   const [wallet, setWallet] = useState<WalletSummary | null>(null);
   const [rewardsHub, setRewardsHub] = useState<PlayerRewardsHubDTO | null>(null);
@@ -137,8 +151,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Zero-residue account cleanup on logout or account switch (§S1.4)
   const wipeAccountClientState = useCallback(() => {
+    clearAccountCaches();
     setSessionSignKey(null);
     setUser(null);
+    setProfile(null);
+    setVaultCount(0);
     setWallet(null);
     setRewardsHub(null);
     setTopups([]);
@@ -151,6 +168,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sessionStorage.removeItem(CASHIER_DRAFT_KEY);
     } catch {
       // ignore
+    }
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    try {
+      const p = await webApi.getProfile();
+      setProfile(p);
+    } catch {
+      // ignore if guest or transient failure
+    }
+  }, []);
+
+  const refreshVaultCount = useCallback(async () => {
+    try {
+      const res = await webApi.listVaultItems({ status: 'KEPT', limit: 1 });
+      setVaultCount(res.summary?.kept_count ?? 0);
+    } catch {
+      // ignore if guest or transient failure
     }
   }, []);
 
@@ -183,9 +218,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const boot = await webApi.getSiteBootstrap();
+        const [boot, ipsRes] = await Promise.all([
+          webApi.getSiteBootstrap(),
+          webApi.listPublicIPs().catch(() => ({ items: [] as PublicIPDTO[] })),
+        ]);
         if (cancelled) return;
         setBootstrap(boot);
+        setPublicIPs(ipsRes.items ?? []);
         setBootstrapError(null);
         setLocaleState(resolveInitialLocale(boot.languages, boot.default_language));
       } catch (err) {
@@ -200,16 +239,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const me = await webApi.getMe();
         if (cancelled) return;
         setUser(me.user);
-        const [w, list, hub] = await Promise.all([
+        const [w, list, hub, prof, vaultRes] = await Promise.all([
           webApi.getWalletSummary(),
           webApi.listTopups(undefined, 20),
           webApi.getPlayerRewardsHub().catch(() => null),
+          webApi.getProfile().catch(() => null),
+          webApi.listVaultItems({ status: 'KEPT', limit: 1 }).catch(() => null),
         ]);
         if (cancelled) return;
         setWallet(w);
         setTopups(list.items ?? []);
         setTopupNextCursor(list.next_cursor ?? '');
         if (hub) setRewardsHub(hub);
+        if (prof) setProfile(prof);
+        if (vaultRes) setVaultCount(vaultRes.summary?.kept_count ?? 0);
       } catch {
         if (!cancelled) {
           setUser(null);
@@ -233,13 +276,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSessionSignKey(data.session_sign_key);
       setUser(data.user);
       setAuthModalOpen(false);
+      appMessage.success(t(locale, 'msg.loginSuccess'));
       try {
-        await refreshWalletAndTopups();
+        await Promise.all([refreshWalletAndTopups(), refreshProfile(), refreshVaultCount(), refreshRewardsHub()]);
       } catch {
         // wallet summary will still refresh on next interaction
       }
     },
-    [refreshWalletAndTopups, wipeAccountClientState],
+    [locale, refreshWalletAndTopups, refreshProfile, refreshVaultCount, refreshRewardsHub, wipeAccountClientState],
   );
 
   const refreshVerificationStatus = useCallback(async () => {
@@ -250,6 +294,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // ignore if guest
     }
   }, []);
+
+  // Automatically intercept 401 / SIGN_KEY_MISSING across all authenticated operations:
+  // clear stale ghost session, show friendly warning toast, and open the Login Modal immediately.
+  useEffect(() => {
+    const onAuthRequired = () => {
+      wipeAccountClientState();
+      appMessage.warning(t(locale, 'msg.authRequired'));
+      setAuthModalOpen(true);
+    };
+    window.addEventListener('luckplay:auth-required', onAuthRequired);
+    return () => window.removeEventListener('luckplay:auth-required', onAuthRequired);
+  }, [locale, wipeAccountClientState]);
 
   // Automatically intercept 403 PHONE_VERIFICATION_REQUIRED / PHONE_REAUTH_REQUIRED across all write calls
   useEffect(() => {
@@ -300,11 +356,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const menuLocales = useMemo(() => getSupportedMenuLocales(bootstrap?.languages), [bootstrap?.languages]);
 
+  const resolveIpLabel = useCallback(
+    (ipCode: string | undefined | null): string => {
+      const code = (ipCode ?? '').trim().toUpperCase();
+      if (!code) return '';
+      const matched = publicIPs.find((it) => it.ip_code.toUpperCase() === code);
+      if (!matched) return code;
+      const localized = matched.name_i18n?.[locale]?.trim();
+      return localized || matched.name_en?.trim() || matched.ip_code;
+    },
+    [publicIPs, locale],
+  );
+
   const value = useMemo<AppContextValue>(
     () => ({
       bootstrap,
       bootstrapLoading,
       bootstrapError,
+      publicIPs,
+      resolveIpLabel,
       locale,
       menuLocales,
       setLocale,
@@ -312,6 +382,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       resolvedTheme,
       setThemeMode,
       user,
+      profile,
+      vaultCount,
       authChecked,
       wallet,
       rewardsHub,
@@ -332,6 +404,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       closePhoneVerifyModal: () => setPhoneModalMode(null),
       refreshVerificationStatus,
       handleAuthSuccess,
+      refreshProfile,
+      refreshVaultCount,
       refreshWalletAndTopups,
       refreshRewardsHub,
       loadMoreTopups,
@@ -341,6 +415,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       bootstrap,
       bootstrapLoading,
       bootstrapError,
+      publicIPs,
+      resolveIpLabel,
       locale,
       menuLocales,
       setLocale,
@@ -348,6 +424,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       resolvedTheme,
       setThemeMode,
       user,
+      profile,
+      vaultCount,
       authChecked,
       wallet,
       rewardsHub,
@@ -360,6 +438,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       phoneModalMode,
       refreshVerificationStatus,
       handleAuthSuccess,
+      refreshProfile,
+      refreshVaultCount,
       refreshWalletAndTopups,
       refreshRewardsHub,
       loadMoreTopups,

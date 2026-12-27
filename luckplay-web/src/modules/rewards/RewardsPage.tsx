@@ -10,6 +10,8 @@ import {
 } from '../../app/api';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
+import { notifyFriendlyError } from '../../shared/errorHandler';
+import { appMessage } from '../../shared/message';
 import {
   computeWeeklyProgressPct,
   filterVouchers,
@@ -89,14 +91,19 @@ export function RewardsPage() {
         expected_day_no: day.day_no,
         expected_reward_type: day.reward_type,
       });
-      setNotice({ kind: 'ok', text: t(locale, 'rewards.claimSuccess', { day: String(day.day_no) }) });
+      const okMsg = t(locale, 'rewards.claimSuccess', { day: String(day.day_no) });
+      setNotice({ kind: 'ok', text: okMsg });
+      appMessage.success(okMsg);
       await Promise.all([refreshRewardsHub(), refreshWalletAndTopups(), loadPersonalData()]);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'DAY_CHANGED') {
-        setNotice({ kind: 'err', text: t(locale, 'rewards.dayChanged') });
+        const msg = t(locale, 'rewards.dayChanged');
+        appMessage.warning(msg);
+        setNotice({ kind: 'err', text: msg });
         await refreshRewardsHub();
       } else {
-        setNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+        const msg = notifyFriendlyError(err, locale);
+        if (msg) setNotice({ kind: 'err', text: msg });
       }
     } finally {
       setClaimingDay(null);
@@ -106,6 +113,7 @@ export function RewardsPage() {
   const handleRedeem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
+      appMessage.info(t(locale, 'msg.loginToContinue'));
       openAuthModal();
       return;
     }
@@ -116,15 +124,15 @@ export function RewardsPage() {
     try {
       const res = await webApi.redeemPromoCode(clean);
       setCodeInput('');
-      setNotice({
-        kind: 'ok',
-        text: t(locale, 'rewards.redeemSuccess', {
-          amount: formatMinorAmount(res.reward_minor, decimals, symbol, res.currency || currency),
-        }),
+      const okMsg = t(locale, 'rewards.redeemSuccess', {
+        amount: formatMinorAmount(res.reward_minor, decimals, symbol, res.currency || currency),
       });
+      setNotice({ kind: 'ok', text: okMsg });
+      appMessage.success(okMsg);
       await Promise.all([refreshWalletAndTopups(), refreshRewardsHub(), loadPersonalData()]);
     } catch (err) {
-      setNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+      const msg = notifyFriendlyError(err, locale);
+      if (msg) setNotice({ kind: 'err', text: msg });
     } finally {
       setRedeeming(false);
     }

@@ -1,12 +1,49 @@
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { formatMinorAmount } from '../../app/api';
 import { useApp, type ThemeMode } from '../../app/store';
 import { LOCALE_LABELS, t, type WebLocale } from '../../i18n';
+import {
+  LobbyPageSkeleton,
+  OrdersListSkeleton,
+  PackDetailSkeleton,
+  VaultPageSkeleton,
+} from '../../shared/PageSkeletons';
+import { AddressBookModal } from '../addresses/AddressBookModal';
 import { AuthModal } from '../auth/AuthModal';
 import { PhoneVerifyModal } from '../auth/PhoneVerifyModal';
+import { PayoutAccountsModal } from '../cashout/PayoutAccountsModal';
+import { FairnessModal } from '../fairness/FairnessModal';
 import { AnnouncementPopupModal } from '../notifications/AnnouncementPopupModal';
 import { NotificationBellDrawer } from '../notifications/NotificationBellDrawer';
+import { renderPixelAvatarDataURI } from '../profile/pixelAvatars';
 import { formatBpsPercent } from '../rewards/rewardsUtils';
+import { AccountDrawer } from './AccountDrawer';
+
+const PacksIcon = () => (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="4" y="3" width="16" height="18" rx="2.5" />
+    <path d="M4 8h16" />
+    <path d="M9 13h6" />
+  </svg>
+);
+
+const VaultIcon = () => (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+    <path d="m3.3 7 8.7 5 8.7-5" />
+    <path d="M12 22V12" />
+  </svg>
+);
+
+const RewardsIcon = () => (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="8" width="18" height="4" rx="1" />
+    <path d="M12 8v13" />
+    <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
+    <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5" />
+  </svg>
+);
 
 export function ShellLayout() {
   const {
@@ -20,17 +57,29 @@ export function ShellLayout() {
     resolvedTheme,
     setThemeMode,
     user,
+    profile,
+    vaultCount,
     wallet,
     rewardsHub,
     verificationStatus,
     openAuthModal,
     openPhoneVerifyModal,
-    logout,
   } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [payoutModalOpen, setPayoutModalOpen] = useState(false);
+  const [addressModalOpen, setAddressModalOpen] = useState(false);
+  const [fairnessModalOpen, setFairnessModalOpen] = useState(false);
 
   const logoSrc =
     resolvedTheme === 'light' ? '/assets/brands/luckplay-lockup-light.svg' : '/assets/brands/luckplay-lockup-dark.svg';
+
+  const avatarSrc =
+    profile?.avatar_kind === 'UPLOAD' && profile.avatar_media_url
+      ? profile.avatar_media_url
+      : renderPixelAvatarDataURI(profile?.avatar_preset_id || 'px-01');
 
   const balanceLabel = wallet
     ? formatMinorAmount(wallet.playable_balance_minor, wallet.display_decimals, wallet.display_symbol, wallet.currency)
@@ -38,105 +87,105 @@ export function ShellLayout() {
       ? formatMinorAmount(0, bootstrap.display_decimals, bootstrap.display_symbol, bootstrap.currency)
       : '--';
 
+  const hasFirstDepositPerk = Boolean(rewardsHub?.first_deposit?.show_top_banner_hint);
+
   return (
     <div className="lp-app">
       <header className="lp-topbar">
         <div className="lp-topbar-inner">
-          <NavLink to="/packs" className="lp-brand" aria-label="Luckplay Home">
-            <img src={logoSrc} alt="Luckplay" />
-          </NavLink>
+          <div className="lp-header-left">
+            <NavLink to="/packs" className="lp-brand" aria-label="Luckplay Home">
+              <img src={logoSrc} alt="Luckplay" />
+            </NavLink>
+          </div>
 
           <nav className="lp-nav" aria-label="Primary Navigation">
             <NavLink to="/packs" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
-              {t(locale, 'nav.packs')}
+              <PacksIcon />
+              <span>{t(locale, 'nav.packs')}</span>
             </NavLink>
             <NavLink to="/vault" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
-              {t(locale, 'nav.vault')}
+              <VaultIcon />
+              <span>{t(locale, 'nav.vault')}</span>
+              {user && <span className="lp-nav-count num">{vaultCount}</span>}
             </NavLink>
-            <NavLink to="/orders" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
-              {t(locale, 'nav.orders')}
-            </NavLink>
-            <NavLink to="/rewards" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`} style={{ position: 'relative' }}>
-              {t(locale, 'nav.rewards')}
+            <NavLink to="/rewards" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
+              <RewardsIcon />
+              <span>{t(locale, 'nav.rewards')}</span>
               {rewardsHub?.has_claimable_reward && (
-                <span
-                  aria-label="Claimable reward"
-                  style={{
-                    position: 'absolute',
-                    top: 6,
-                    right: 4,
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: '#ef4444',
-                  }}
-                />
+                <span className="lp-nav-ready-dot" aria-label="Claimable reward" />
               )}
-            </NavLink>
-            <NavLink to="/cashier" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
-              {t(locale, 'nav.cashier')}
-            </NavLink>
-            <NavLink to="/faq" className={({ isActive }) => `lp-nav-link ${isActive ? 'active' : ''}`}>
-              {t(locale, 'nav.faq')}
             </NavLink>
           </nav>
 
           <div className="lp-actions">
-            {/* 4-language selector ordered strictly by cnf_sites.languages_json */}
-            <select
-              aria-label="Language"
-              className="lp-select"
-              value={locale}
-              onChange={(e) => setLocale(e.target.value as WebLocale)}
-            >
-              {menuLocales.map((loc) => (
-                <option key={loc} value={loc}>
-                  {LOCALE_LABELS[loc]}
-                </option>
-              ))}
-            </select>
-
-            {/* Style B Theme Switcher (Dark / Light / Auto) */}
-            <select
-              aria-label="Theme"
-              className="lp-select"
-              value={themeMode}
-              onChange={(e) => setThemeMode(e.target.value as ThemeMode)}
-            >
-              <option value="dark">{t(locale, 'theme.dark')}</option>
-              <option value="light">{t(locale, 'theme.light')}</option>
-              <option value="auto">{t(locale, 'theme.auto')}</option>
-            </select>
+            <div className="lp-lang-pill" title="Display language">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+                <path d="M2 12h20" />
+              </svg>
+              <select
+                aria-label="Language"
+                className="lp-lang-select"
+                value={locale}
+                onChange={(e) => setLocale(e.target.value as WebLocale)}
+              >
+                {menuLocales.map((loc) => (
+                  <option key={loc} value={loc}>
+                    {LOCALE_LABELS[loc]}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             {user ? (
               <>
-                <div className="lp-balance-chip" title={user.public_uid}>
-                  <span className="num">{balanceLabel}</span>
+                <div className="lp-wallet-glass-group">
                   <button
                     type="button"
-                    className="lp-balance-topup"
+                    className="lp-balance-pill num"
+                    title={t(locale, 'wallet.balance')}
                     onClick={() => navigate('/cashier')}
                   >
-                    + {t(locale, 'wallet.topUp')}
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
+                      <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+                    </svg>
+                    <span>{balanceLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`lp-deposit-cta${hasFirstDepositPerk ? ' is-first-perk' : ''}`}
+                    onClick={() => navigate('/cashier')}
+                  >
+                    {t(locale, 'wallet.topUp')}
                   </button>
                 </div>
+
                 <NotificationBellDrawer />
+
                 <button
                   type="button"
-                  className="lp-pill mono"
-                  title={t(locale, 'nav.profile')}
-                  onClick={() => navigate('/profile')}
+                  className="lp-avatar-btn"
+                  aria-label={t(locale, 'drawer.openAccount')}
+                  aria-controls="lp-account-drawer"
+                  aria-expanded={drawerOpen}
+                  title={profile?.display_name || user.public_uid}
+                  onClick={() => setDrawerOpen(true)}
                 >
-                  {user.public_uid}
-                </button>
-                <button type="button" className="lp-pill" onClick={() => void logout(false)}>
-                  {t(locale, 'auth.logout')}
+                  <img src={avatarSrc} alt={profile?.display_name || user.public_uid} />
                 </button>
               </>
             ) : (
-              <button type="button" className="lp-btn-primary" onClick={openAuthModal}>
-                {t(locale, 'auth.signIn')}
-              </button>
+              <div className="lp-guest-actions">
+                <button type="button" className="lp-btn-ghost lp-guest-login" onClick={openAuthModal}>
+                  {t(locale, 'auth.loginShort')}
+                </button>
+                <button type="button" className="lp-btn-ceramic lp-guest-signup" onClick={openAuthModal}>
+                  {t(locale, 'auth.signupShort')}
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -144,9 +193,15 @@ export function ShellLayout() {
 
       <main className="lp-main">
         {bootstrapLoading ? (
-          <div className="lp-card" style={{ textAlign: 'center', color: 'var(--ink-muted)' }}>
-            Loading...
-          </div>
+          location.pathname.startsWith('/vault') ? (
+            <VaultPageSkeleton />
+          ) : location.pathname.startsWith('/orders') ? (
+            <OrdersListSkeleton />
+          ) : /^\/packs\/.+/.test(location.pathname) ? (
+            <PackDetailSkeleton />
+          ) : (
+            <LobbyPageSkeleton />
+          )
         ) : bootstrapError || !bootstrap ? (
           <section className="lp-card" style={{ maxWidth: 640, margin: '0 auto' }}>
             <div className="lp-banner-warn">
@@ -156,34 +211,12 @@ export function ShellLayout() {
           </section>
         ) : (
           <>
-            <div style={{ marginBottom: 14, fontSize: 12, color: 'var(--ink-muted)' }} className="mono">
-              {t(locale, 'shell.siteMeta', {
-                site: bootstrap.site_code,
-                currency: bootstrap.currency,
-                tz: bootstrap.iana_timezone,
-              })}
-            </div>
             {user && verificationStatus?.verification_required && (
-              <div
-                style={{
-                  marginBottom: 14,
-                  padding: '10px 14px',
-                  borderRadius: 12,
-                  border: '1px solid rgba(245, 158, 11, 0.5)',
-                  background: 'rgba(245, 158, 11, 0.12)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                  fontSize: 13,
-                }}
-              >
+              <div className="lp-alert-strip is-warn">
                 <strong>{t(locale, 'phone.bannerPrompt')}</strong>
                 <button
                   type="button"
-                  className="lp-btn-primary"
-                  style={{ padding: '5px 12px', fontSize: 12 }}
+                  className="lp-btn-primary lp-btn-sm"
                   onClick={() => openPhoneVerifyModal('bind')}
                 >
                   {t(locale, 'phone.verifyNowBtn')}
@@ -191,21 +224,7 @@ export function ShellLayout() {
               </div>
             )}
             {bootstrap && rewardsHub?.first_deposit?.show_top_banner_hint && (
-              <div
-                style={{
-                  marginBottom: 14,
-                  padding: '10px 14px',
-                  borderRadius: 12,
-                  border: '1px solid rgba(212, 175, 55, 0.45)',
-                  background: 'linear-gradient(90deg, rgba(212,175,55,0.16), rgba(212,175,55,0.04))',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                  fontSize: 13,
-                }}
-              >
+              <div className="lp-alert-strip is-gold">
                 <strong>
                   {t(locale, 'rewards.firstDepositBanner', {
                     pct: formatBpsPercent(rewardsHub.first_deposit.bonus_bps),
@@ -222,7 +241,11 @@ export function ShellLayout() {
                       })
                     : ''}
                 </strong>
-                <button type="button" className="lp-btn-primary" style={{ padding: '5px 12px', fontSize: 12 }} onClick={() => navigate('/cashier')}>
+                <button
+                  type="button"
+                  className="lp-btn-ceramic lp-btn-sm"
+                  onClick={() => navigate('/cashier')}
+                >
                   {t(locale, 'rewards.goTopup')}
                 </button>
               </div>
@@ -232,6 +255,87 @@ export function ShellLayout() {
         )}
       </main>
 
+      <footer className="lp-site-footer">
+        <div className="lp-footer-brand-zone">
+          <img src={logoSrc} alt="Luckplay" className="lp-footer-logo" />
+          {bootstrap && (
+            <span className="lp-footer-region-tag mono">
+              {bootstrap.site_code} · {bootstrap.currency}
+            </span>
+          )}
+        </div>
+
+        <nav className="lp-footer-nav" aria-label="Footer navigation">
+          <button type="button" className="lp-footer-link" onClick={() => navigate('/packs')}>
+            {t(locale, 'nav.packs')}
+          </button>
+          <button type="button" className="lp-footer-link" onClick={() => navigate('/vault')}>
+            {t(locale, 'nav.vault')}
+          </button>
+          <button type="button" className="lp-footer-link" onClick={() => navigate('/rewards')}>
+            {t(locale, 'nav.rewards')}
+          </button>
+          <button type="button" className="lp-footer-link" onClick={() => setFairnessModalOpen(true)}>
+            {t(locale, 'footer.fairness')}
+          </button>
+          <button type="button" className="lp-footer-link" onClick={() => navigate('/faq')}>
+            {t(locale, 'footer.faq')}
+          </button>
+        </nav>
+
+        <div className="lp-footer-tools">
+          <div className="lp-theme-seg" role="group" aria-label="Color theme">
+            {(['auto', 'dark', 'light'] as ThemeMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`lp-theme-btn${themeMode === mode ? ' active' : ''}`}
+                aria-pressed={themeMode === mode}
+                onClick={() => setThemeMode(mode)}
+              >
+                {t(locale, `theme.${mode}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </footer>
+
+      <nav className="lp-mobile-dock" aria-label="Mobile navigation">
+        <NavLink to="/packs" className={({ isActive }) => `lp-dock-btn${isActive ? ' active' : ''}`}>
+          <PacksIcon />
+          <span>{t(locale, 'nav.packs')}</span>
+        </NavLink>
+        <NavLink to="/vault" className={({ isActive }) => `lp-dock-btn${isActive ? ' active' : ''}`}>
+          <span className="lp-dock-icon">
+            <VaultIcon />
+            {user && <span className="lp-nav-count num">{vaultCount}</span>}
+          </span>
+          <span>{t(locale, 'nav.vault')}</span>
+        </NavLink>
+        <NavLink to="/rewards" className={({ isActive }) => `lp-dock-btn${isActive ? ' active' : ''}`}>
+          <span className="lp-dock-icon">
+            <RewardsIcon />
+            {rewardsHub?.has_claimable_reward && <span className="lp-nav-ready-dot" aria-hidden="true" />}
+          </span>
+          <span>{t(locale, 'nav.rewards')}</span>
+        </NavLink>
+      </nav>
+
+      <AccountDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onOpenPayoutAccounts={() => setPayoutModalOpen(true)}
+        onOpenAddressBook={() => setAddressModalOpen(true)}
+        onOpenFairness={() => setFairnessModalOpen(true)}
+      />
+
+      {user && (
+        <>
+          <PayoutAccountsModal open={payoutModalOpen} onClose={() => setPayoutModalOpen(false)} />
+          <AddressBookModal open={addressModalOpen} onClose={() => setAddressModalOpen(false)} />
+        </>
+      )}
+      <FairnessModal open={fairnessModalOpen} onClose={() => setFairnessModalOpen(false)} />
       <AuthModal />
       <PhoneVerifyModal />
       <AnnouncementPopupModal />

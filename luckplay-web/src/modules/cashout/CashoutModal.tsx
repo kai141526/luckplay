@@ -10,6 +10,7 @@ import {
 } from '../../app/api';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
+import { isAuthRequiredError, notifyFriendlyError, toFriendlyErrorMessage } from '../../shared/errorHandler';
 import { formatMicroUSD, formatWireAmount } from './cashoutUtils';
 
 function newCashoutIdemKey(): string {
@@ -70,7 +71,9 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
         setQuote(q);
       } catch (err) {
         setQuote(null);
-        setError(err instanceof ApiError ? err.message : String(err));
+        if (!isAuthRequiredError(err)) {
+          setError(toFriendlyErrorMessage(err, locale));
+        }
       } finally {
         setLoadingQuote(false);
       }
@@ -113,7 +116,8 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
         setStaleWarning(t(locale, 'cashout.quoteStaleWarning'));
         await loadAccountsAndQuote(primaryAccId, overflowAccId);
       } else {
-        setError(err instanceof ApiError ? err.message : String(err));
+        const msg = notifyFriendlyError(err, locale);
+        if (msg) setError(msg);
       }
     } finally {
       setSubmitting(false);
@@ -124,8 +128,18 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
   const usdtAccounts = accounts.filter((a) => a.rail === 'CRYPTO_USDT');
 
   return (
-    <div className="lp-modal-backdrop" role="dialog" aria-modal="true" aria-label={t(locale, 'cashout.modalTitle')}>
-      <div className="lp-modal-card" style={{ maxWidth: 660, width: '95%' }}>
+    <div
+      className="lp-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t(locale, 'cashout.modalTitle')}
+      onClick={() => !submitting && onClose()}
+    >
+      <div
+        className="lp-modal-card"
+        style={{ maxWidth: 660, width: '95%' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="lp-modal-head">
           <div>
             <h3>{t(locale, 'cashout.modalTitle')}</h3>
@@ -153,10 +167,14 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
             {/* Destination selectors */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
-                <span className="lp-muted">{t(locale, 'cashout.overflowDestLabel')}</span>
+                <span className="lp-muted">
+                  {t(locale, 'cashout.overflowDestLabel')}
+                  <span className="lp-req">*</span>
+                </span>
                 <select
                   className="lp-select"
                   value={overflowAccId}
+                  required
                   onChange={(e) => {
                     const v = e.target.value;
                     setOverflowAccId(v);
@@ -172,7 +190,10 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
               </label>
 
               <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
-                <span className="lp-muted">{t(locale, 'cashout.primaryDestLabel')}</span>
+                <span className="lp-muted">
+                  {t(locale, 'cashout.primaryDestLabel')}
+                  <span className="lp-req">*</span>
+                </span>
                 <select
                   className="lp-select"
                   value={primaryAccId}

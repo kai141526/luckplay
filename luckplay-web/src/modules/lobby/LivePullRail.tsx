@@ -10,7 +10,7 @@ interface Props {
 }
 
 export function LivePullRail({ pulls, onInspect }: Props) {
-  const { bootstrap, locale } = useApp();
+  const { bootstrap, locale, resolveIpLabel } = useApp();
   const decimals = bootstrap?.display_decimals ?? 2;
   const symbol = bootstrap?.display_symbol ?? '';
   const currency = bootstrap?.currency ?? '';
@@ -44,7 +44,7 @@ export function LivePullRail({ pulls, onInspect }: Props) {
                   {item.front_image_url ? (
                     <img src={item.front_image_url} alt={item.sku_name} />
                   ) : (
-                    <span>{item.ip_code}</span>
+                    <span>{resolveIpLabel(item.ip_code)}</span>
                   )}
                 </button>
                 <div className="lp-live-meta">

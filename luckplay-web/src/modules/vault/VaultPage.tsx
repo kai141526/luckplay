@@ -1,16 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
-  ApiError,
   formatMinorAmount,
   webApi,
   type VaultListItemDTO,
   type VaultSummaryDTO,
 } from '../../app/api';
 import { serverNowMs } from '../../app/serverClock';
+import {
+  buildUserCacheScope,
+  buildVaultFilterKey,
+  getVaultCache,
+  invalidateAfterVaultMutation,
+  isCacheStale,
+  setVaultCache,
+  VAULT_STALE_MS,
+} from '../../app/dataCache';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
-import { SlabCardView } from '../../shared/renderKit';
+import { notifyFriendlyError, toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { appMessage } from '../../shared/message';
+import { VaultGridSkeleton, VaultPageSkeleton } from '../../shared/PageSkeletons';
+import { getTierKey, SlabCardView } from '../../shared/renderKit';
+import { CardInspectModal } from '../../shared/CardInspectModal';
 import { resolveTierRank } from '../fairness/verify';
 import {
   computeShipCountdown,
@@ -37,16 +49,7 @@ function newSellbackIdemKey(): string {
 }
 
 export function VaultPage() {
-  const { bootstrap, locale, user, openAuthModal, refreshWalletAndTopups } = useApp();
-
-  const [items, setItems] = useState<VaultListItemDTO[]>([]);
-  const [summary, setSummary] = useState<VaultSummaryDTO | null>(null);
-  const [nextCursor, setNextCursor] = useState<string>('');
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { bootstrap, locale, user, authChecked, accountEpoch, openAuthModal, refreshWalletAndTopups, refreshVaultCount, publicIPs, resolveIpLabel } = useApp();
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<'KEPT' | 'ALL'>('KEPT');
@@ -56,6 +59,27 @@ export function VaultPage() {
   const [sortMode, setSortMode] = useState<'newest' | 'fmv_desc' | 'fmv_asc'>('newest');
   const [searchText, setSearchText] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
+
+  const userScope = buildUserCacheScope(accountEpoch, user?.id, bootstrap?.site_code);
+  const filterKey = buildVaultFilterKey({
+    status: statusFilter,
+    ip_code: ipFilter,
+    sku_type: skuTypeFilter,
+    tier_code: tierFilter,
+    q: appliedQuery,
+    sort: sortMode,
+  });
+  const initialCache = user ? getVaultCache(userScope, filterKey) : undefined;
+  const useInitialCache = Boolean(initialCache && !(initialCache.dirty && initialCache.data.items.length === 0));
+
+  const [items, setItems] = useState<VaultListItemDTO[]>(() => (useInitialCache ? initialCache!.data.items : []));
+  const [summary, setSummary] = useState<VaultSummaryDTO | null>(() => (useInitialCache ? initialCache!.data.summary : null));
+  const [nextCursor, setNextCursor] = useState<string>(() => (useInitialCache ? initialCache!.data.nextCursor : ''));
+  const [hasMore, setHasMore] = useState(() => (useInitialCache ? initialCache!.data.hasMore : false));
+  const [loading, setLoading] = useState(() => Boolean(user && !useInitialCache));
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Selection & modals
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -81,11 +105,12 @@ export function VaultPage() {
   const currency = summary?.currency ?? bootstrap?.currency ?? '';
 
   const loadVault = useCallback(
-    async (append: boolean, cursor?: string) => {
+    async (append: boolean, cursor?: string, opts?: { silent?: boolean }) => {
       if (!user) return;
+      const silent = Boolean(opts?.silent) && !append;
       if (append) setLoadingMore(true);
-      else setLoading(true);
-      setError(null);
+      else if (!silent) setLoading(true);
+      if (!silent) setError(null);
       try {
         const res = await webApi.listVaultItems({
           status: statusFilter,
@@ -97,32 +122,62 @@ export function VaultPage() {
           cursor: append ? cursor : undefined,
           limit: 24,
         });
+        const nextList = res.items ?? [];
+        const nextCur = res.next_cursor ?? '';
+        const nextMore = Boolean(res.has_more);
         setSummary(res.summary);
-        setNextCursor(res.next_cursor ?? '');
-        setHasMore(Boolean(res.has_more));
-        setItems((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
-        if (!append) {
+        setNextCursor(nextCur);
+        setHasMore(nextMore);
+        setError(null);
+        setItems((prev) => {
+          const merged = append ? [...prev, ...nextList] : nextList;
+          setVaultCache(userScope, filterKey, {
+            items: merged,
+            summary: res.summary ?? null,
+            nextCursor: nextCur,
+            hasMore: nextMore,
+          });
+          return merged;
+        });
+        if (!append && !silent) {
           setSelectedIds(new Set());
         }
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : String(err));
+        if (!silent) {
+          setError(toFriendlyErrorMessage(err, locale));
+        }
       } finally {
         setLoading(false);
         setLoadingMore(false);
       }
     },
-    [user, statusFilter, ipFilter, skuTypeFilter, tierFilter, appliedQuery, sortMode],
+    [user, userScope, filterKey, statusFilter, ipFilter, skuTypeFilter, tierFilter, appliedQuery, sortMode, locale],
   );
 
   useEffect(() => {
-    if (user) {
-      void loadVault(false);
-    } else {
+    if (!user) {
       setItems([]);
       setSummary(null);
       setSelectedIds(new Set());
+      setLoading(false);
+      return;
     }
-  }, [user, loadVault]);
+    const cached = getVaultCache(userScope, filterKey);
+    const canHydrateImmediately = Boolean(cached && !(cached.dirty && cached.data.items.length === 0));
+    if (canHydrateImmediately && cached) {
+      setItems(cached.data.items);
+      setSummary(cached.data.summary);
+      setNextCursor(cached.data.nextCursor);
+      setHasMore(cached.data.hasMore);
+      setLoading(false);
+      setError(null);
+      if (isCacheStale(cached, VAULT_STALE_MS)) {
+        void loadVault(false, undefined, { silent: true });
+      }
+    } else {
+      void loadVault(false, undefined, { silent: false });
+    }
+  }, [user, userScope, filterKey, loadVault]);
 
   const keptItems = useMemo(() => items.filter((it) => it.can_sellback), [items]);
   const nowForShip = serverNowMs();
@@ -218,20 +273,26 @@ export function VaultPage() {
       );
       setConfirmTarget(null);
       setSelectedIds(new Set());
-      setNotice(
-        t(locale, 'vault.sellbackSuccess', {
-          count: String(receipt.order.item_count),
-          amount: formatMinorAmount(receipt.order.total_credit_minor, decimals, symbol, currency),
-          orderNo: receipt.order.order_no,
-        }),
-      );
-      await Promise.all([loadVault(false), refreshWalletAndTopups()]);
+      const okMsg = t(locale, 'vault.sellbackSuccess', {
+        count: String(receipt.order.item_count),
+        amount: formatMinorAmount(receipt.order.total_credit_minor, decimals, symbol, currency),
+        orderNo: receipt.order.order_no,
+      });
+      setNotice(okMsg);
+      appMessage.success(okMsg);
+      invalidateAfterVaultMutation();
+      await Promise.all([loadVault(false, undefined, { silent: true }), refreshWalletAndTopups(), refreshVaultCount()]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      const msg = notifyFriendlyError(err, locale);
+      if (msg) setError(msg);
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (!authChecked) {
+    return <VaultPageSkeleton />;
+  }
 
   if (!user) {
     return (
@@ -245,6 +306,10 @@ export function VaultPage() {
         </div>
       </section>
     );
+  }
+
+  if (loading && !summary && items.length === 0) {
+    return <VaultPageSkeleton />;
   }
 
   const nowMs = serverNowMs();
@@ -342,9 +407,11 @@ export function VaultPage() {
             onChange={(e) => setIpFilter(e.target.value)}
           >
             <option value="">{t(locale, 'lobby.allIps')}</option>
-            <option value="PKM">PKM</option>
-            <option value="OP">OP</option>
-            <option value="YGO">YGO</option>
+            {publicIPs.map((ip) => (
+              <option key={ip.id} value={ip.ip_code}>
+                {resolveIpLabel(ip.ip_code)}
+              </option>
+            ))}
           </select>
 
           <select
@@ -418,11 +485,7 @@ export function VaultPage() {
       {error && <div className="lp-banner is-err">{error}</div>}
 
       {loading ? (
-        <div className="lp-vault-grid">
-          {[1, 2, 3, 4].map((k) => (
-            <div key={k} className="lp-vault-card lp-skeleton-card" />
-          ))}
-        </div>
+        <VaultGridSkeleton count={4} />
       ) : items.length === 0 ? (
         <div className="lp-empty-box">
           <h3>{t(locale, 'vault.emptyTitle')}</h3>
@@ -448,7 +511,7 @@ export function VaultPage() {
                   <div className="lp-vault-card-top">
                     <div className="lp-vault-card-badges">
                       <span className={`lp-tier-pill is-tier-${rank}`}>{it.tier_code}</span>
-                      <span className="lp-micro-tag">{it.ip_code}</span>
+                      <span className="lp-micro-tag">{resolveIpLabel(it.ip_code)}</span>
                       <span className="lp-micro-tag">{t(locale, `skuType.${it.sku_type}`)}</span>
                     </div>
                     {shipMode ? (
@@ -641,67 +704,45 @@ export function VaultPage() {
         </div>
       )}
 
-      {/* 3D Readonly Card Inspector Modal */}
+      {/* Zero-scrollbar 3D Readonly Card Inspector Modal */}
       {inspectItem && (
-        <div className="lp-modal-backdrop" onClick={() => setInspectItem(null)}>
-          <div className="lp-inspect-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="lp-modal-head">
-              <div>
-                <h3>{inspectItem.sku_name}</h3>
-                <span className="lp-muted mono">{inspectItem.item_no} · {inspectItem.sku_code}</span>
-              </div>
+        <CardInspectModal
+          open
+          onClose={() => setInspectItem(null)}
+          title={inspectItem.sku_name}
+          frontImageUrl={inspectItem.item_snapshot.front_image_url}
+          backImageUrl={inspectItem.item_snapshot.back_image_url || undefined}
+          renderMode={inspectItem.item_snapshot.card_render_mode}
+          gradeEntity={inspectItem.item_snapshot.grade_entity}
+          gradeScore={inspectItem.item_snapshot.grade_score}
+          gradeLabel={inspectItem.item_snapshot.grade_label}
+          tierKey={getTierKey(resolveTierRank(inspectItem.tier_code))}
+          printing={inspectItem.item_snapshot.print_lang}
+          tags={[
+            { label: inspectItem.tier_code, highlight: true },
+            { label: resolveIpLabel(inspectItem.ip_code) },
+            { label: t(locale, `skuType.${inspectItem.sku_type}`) },
+            { label: inspectItem.item_no, mono: true },
+          ]}
+          fmvText={formatMinorAmount(inspectItem.frozen_fmv_minor, decimals, symbol, currency)}
+          footerAction={
+            inspectItem.can_sellback ? (
               <button
                 type="button"
-                className="lp-icon-btn"
-                aria-label="Close"
-                onClick={() => setInspectItem(null)}
+                className="lp-btn lp-btn-primary lp-btn-sm"
+                onClick={() => {
+                  const target = inspectItem;
+                  setInspectItem(null);
+                  openSingleSellbackConfirm(target);
+                }}
               >
-                ✕
+                {t(locale, 'vault.sellbackOneBtn', {
+                  amount: formatMinorAmount(inspectItem.compiled_max_credit_minor, decimals, symbol, currency),
+                })}
               </button>
-            </div>
-            <div className={`lp-inspect-stage${inspectItem.item_snapshot.card_render_mode === 'DIRECT_PHOTO' ? ' is-raw-natural' : ''}`}>
-              <SlabCardView
-                frontImageUrl={inspectItem.item_snapshot.front_image_url}
-                backImageUrl={inspectItem.item_snapshot.back_image_url || undefined}
-                renderMode={inspectItem.item_snapshot.card_render_mode}
-                gradeEntity={inspectItem.item_snapshot.grade_entity}
-                gradeScore={inspectItem.item_snapshot.grade_score}
-                gradeLabel={inspectItem.item_snapshot.grade_label}
-                title={inspectItem.sku_name}
-                printing={inspectItem.item_snapshot.print_lang}
-                size="inspector"
-                allowFlip={Boolean(inspectItem.item_snapshot.back_image_url)}
-              />
-            </div>
-            <div className="lp-inspect-meta">
-              <div className="lp-vault-card-badges">
-                <span className={`lp-tier-pill is-tier-${resolveTierRank(inspectItem.tier_code)}`}>
-                  {inspectItem.tier_code}
-                </span>
-                <span className="lp-chip">{inspectItem.ip_code}</span>
-                <span className="lp-chip">{t(locale, `skuType.${inspectItem.sku_type}`)}</span>
-                <span className="lp-chip mono">
-                  FMV {formatMinorAmount(inspectItem.frozen_fmv_minor, decimals, symbol, currency)}
-                </span>
-              </div>
-              {inspectItem.can_sellback && (
-                <button
-                  type="button"
-                  className="lp-btn lp-btn-primary"
-                  onClick={() => {
-                    const target = inspectItem;
-                    setInspectItem(null);
-                    openSingleSellbackConfirm(target);
-                  }}
-                >
-                  {t(locale, 'vault.sellbackOneBtn', {
-                    amount: formatMinorAmount(inspectItem.compiled_max_credit_minor, decimals, symbol, currency),
-                  })}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+            ) : undefined
+          }
+        />
       )}
 
       {/* S7.2 Vault FAQ (auto-hides gracefully when 0 vault FAQs published) */}
@@ -811,7 +852,9 @@ export function VaultPage() {
           if (res.cashier_url) {
             window.open(res.cashier_url, '_blank', 'noopener,noreferrer');
           }
-          void loadVault(false);
+          invalidateAfterVaultMutation();
+          void refreshVaultCount();
+          void loadVault(false, undefined, { silent: true });
         }}
       />
 
@@ -825,14 +868,16 @@ export function VaultPage() {
         onSuccess={(order) => {
           setCashoutItems([]);
           setSelectedIds(new Set());
-          setNotice(
-            t(locale, 'cashout.orderCreatedNotice', {
-              orderNo: order.order_no,
-              status: order.status,
-              amount: formatMinorAmount(order.total_net_minor, decimals, symbol, order.currency || currency),
-            }),
-          );
-          void loadVault(false);
+          const okMsg = t(locale, 'cashout.orderCreatedNotice', {
+            orderNo: order.order_no,
+            status: order.status,
+            amount: formatMinorAmount(order.total_net_minor, decimals, symbol, order.currency || currency),
+          });
+          setNotice(okMsg);
+          appMessage.success(okMsg);
+          invalidateAfterVaultMutation();
+          void refreshVaultCount();
+          void loadVault(false, undefined, { silent: true });
         }}
       />
     </div>

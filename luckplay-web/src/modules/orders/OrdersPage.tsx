@@ -14,8 +14,17 @@ import {
   type SellbackOrderItemDTO,
   type TopupOrderRowDTO,
 } from '../../app/api';
+import {
+  buildUserCacheScope,
+  getOrdersCache,
+  isCacheStale,
+  ORDERS_STALE_MS,
+  setOrdersCache,
+} from '../../app/dataCache';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
+import { toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { OrdersListSkeleton } from '../../shared/PageSkeletons';
 import { SlabCardView } from '../../shared/renderKit';
 import { FairnessModal } from '../fairness/FairnessModal';
 import { resolveTierRank } from '../fairness/verify';
@@ -36,18 +45,21 @@ function resolveMediaUrl(raw?: string | null): string {
 }
 
 export function OrdersPage() {
-  const { bootstrap, locale, user, openAuthModal } = useApp();
+  const { bootstrap, locale, user, authChecked, accountEpoch, openAuthModal, resolveIpLabel } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (() => {
     const q = searchParams.get('tab');
     return q && (ORDER_TABS as string[]).includes(q) ? (q as OrderTab) : 'buyback';
   })();
   const [activeTab, setActiveTab] = useState<OrderTab>(initialTab);
-  const [rows, setRows] = useState<unknown[]>([]);
-  const [slotStatus, setSlotStatus] = useState<string>('');
-  const [nextCursor, setNextCursor] = useState('');
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const userScope = buildUserCacheScope(accountEpoch, user?.id, bootstrap?.site_code);
+  const initialCache = user ? getOrdersCache(userScope, activeTab) : undefined;
+
+  const [rows, setRows] = useState<unknown[]>(() => initialCache?.data.rows ?? []);
+  const [slotStatus, setSlotStatus] = useState<string>(() => initialCache?.data.slotStatus ?? '');
+  const [nextCursor, setNextCursor] = useState(() => initialCache?.data.nextCursor ?? '');
+  const [hasMore, setHasMore] = useState(() => initialCache?.data.hasMore ?? false);
+  const [loading, setLoading] = useState(() => Boolean(user && !initialCache));
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,39 +94,59 @@ export function OrdersPage() {
   const currency = bootstrap?.currency ?? '';
 
   const loadTab = useCallback(
-    async (tab: OrderTab, append: boolean, cursor?: string) => {
+    async (tab: OrderTab, append: boolean, cursor?: string, opts?: { silent?: boolean }) => {
       if (!user) return;
+      const silent = Boolean(opts?.silent) && !append;
       if (append) setLoadingMore(true);
-      else setLoading(true);
-      setError(null);
+      else if (!silent) setLoading(true);
+      if (!silent) setError(null);
       try {
+        let nextSlot = '';
+        let nextCur = '';
+        let nextMore = false;
+        let nextItems: unknown[] = [];
+
         if (tab === 'cashout') {
           const res = await webApi.listCashoutOrders(append ? cursor : undefined, 20);
-          setSlotStatus('');
-          setNextCursor(res.next_cursor ?? '');
-          setHasMore(Boolean(res.has_more));
-          setRows((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+          nextCur = res.next_cursor ?? '';
+          nextMore = Boolean(res.has_more);
+          nextItems = res.items ?? [];
         } else if (tab === 'shipping') {
           const res = await webApi.listShippingParcels(append ? cursor : undefined, 20);
-          setSlotStatus('');
-          setNextCursor(res.next_cursor ?? '');
-          setHasMore(Boolean(res.has_more));
-          setRows((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+          nextCur = res.next_cursor ?? '';
+          nextMore = Boolean(res.has_more);
+          nextItems = res.items ?? [];
         } else {
           const res = await webApi.listOrdersByTab(tab, append ? cursor : undefined, 20);
-          setSlotStatus(res.slot_status ?? '');
-          setNextCursor(res.next_cursor ?? '');
-          setHasMore(Boolean(res.has_more));
-          setRows((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
+          nextSlot = res.slot_status ?? '';
+          nextCur = res.next_cursor ?? '';
+          nextMore = Boolean(res.has_more);
+          nextItems = res.items ?? [];
         }
+        setSlotStatus(nextSlot);
+        setNextCursor(nextCur);
+        setHasMore(nextMore);
+        setError(null);
+        setRows((prev) => {
+          const merged = append ? [...prev, ...nextItems] : nextItems;
+          setOrdersCache(userScope, tab, {
+            rows: merged,
+            slotStatus: nextSlot,
+            nextCursor: nextCur,
+            hasMore: nextMore,
+          });
+          return merged;
+        });
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : String(err));
+        if (!silent) {
+          setError(toFriendlyErrorMessage(err, locale));
+        }
       } finally {
         setLoading(false);
         setLoadingMore(false);
       }
     },
-    [user],
+    [user, userScope, locale],
   );
 
   useEffect(() => {
@@ -139,12 +171,27 @@ export function OrdersPage() {
   }, [user, searchParams]);
 
   useEffect(() => {
-    if (user) {
-      void loadTab(activeTab, false);
-    } else {
+    if (!user) {
       setRows([]);
+      setLoading(false);
+      return;
     }
-  }, [user, activeTab, loadTab]);
+    const cached = getOrdersCache(userScope, activeTab);
+    const canHydrate = Boolean(cached && !(cached.dirty && cached.data.rows.length === 0));
+    if (canHydrate && cached) {
+      setRows(cached.data.rows);
+      setSlotStatus(cached.data.slotStatus);
+      setNextCursor(cached.data.nextCursor);
+      setHasMore(cached.data.hasMore);
+      setLoading(false);
+      setError(null);
+      if (isCacheStale(cached, ORDERS_STALE_MS)) {
+        void loadTab(activeTab, false, undefined, { silent: true });
+      }
+    } else {
+      void loadTab(activeTab, false, undefined, { silent: false });
+    }
+  }, [user, userScope, activeTab, loadTab]);
 
   const openSellbackDetail = async (order: SellbackOrderDTO, append = false, cursor?: string) => {
     setDetailOrder(order);
@@ -225,6 +272,10 @@ export function OrdersPage() {
     }
   };
 
+  if (!authChecked) {
+    return <OrdersListSkeleton count={4} />;
+  }
+
   if (!user) {
     return (
       <section className="lp-card lp-empty-box" style={{ maxWidth: 620, margin: '24px auto' }}>
@@ -269,7 +320,7 @@ export function OrdersPage() {
       {error && <div className="lp-banner is-err">{error}</div>}
 
       {loading ? (
-        <div className="lp-empty-box">Loading...</div>
+        <OrdersListSkeleton count={4} />
       ) : slotStatus ? (
         <div className="lp-empty-box">
           <span className="lp-pill-muted">{slotStatus}</span>
@@ -665,7 +716,7 @@ export function OrdersPage() {
                     <span className={`lp-tier-pill is-tier-${resolveTierRank(it.tier_code)}`}>
                       {it.tier_code}
                     </span>
-                    <span className="lp-micro-tag">{it.ip_code}</span>
+                    <span className="lp-micro-tag">{resolveIpLabel(it.ip_code)}</span>
                   </div>
                   <div className="lp-hist-item-art">
                     <SlabCardView

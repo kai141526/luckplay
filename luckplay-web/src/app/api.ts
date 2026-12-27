@@ -438,6 +438,55 @@ interface RequestOptions {
   body?: unknown;
   headers?: Record<string, string>;
   signed?: boolean;
+  silentAuth?: boolean;
+}
+
+const AUTH_REQUIRED_CODES = new Set([
+  'SIGN_KEY_MISSING',
+  'AUTH_REQUIRED',
+  'UNAUTHORIZED',
+  'SESSION_EXPIRED',
+  'SESSION_REVOKED',
+  'SESSION_NOT_FOUND',
+  'INVALID_SIGNATURE',
+  'SIGNATURE_INVALID',
+  'SIGNATURE_MISSING',
+]);
+
+function isSilentAuthProbe(pathWithQuery: string, silentAuth?: boolean): boolean {
+  if (silentAuth) return true;
+  const pure = pathWithQuery.split('?')[0];
+  return (
+    pure === '/api/v1/auth/me' ||
+    pure.startsWith('/api/v1/auth/otp/')
+  );
+}
+
+function sanitizeRawApiMessage(status: number, code: string, rawMsg: string): string {
+  const upper = code.toUpperCase();
+  if (AUTH_REQUIRED_CODES.has(upper) || status === 401) {
+    return '登录状态已失效，请重新登录';
+  }
+  if (status === 0 || upper === 'NETWORK_ERROR') {
+    return '网络连接异常，请检查网络后重试';
+  }
+  if (status >= 500 || upper === 'INTERNAL_ERROR' || upper === 'HTTP_ERROR') {
+    return '操作异常，请稍后重试';
+  }
+  const s = (rawMsg || '').trim();
+  if (
+    !s ||
+    /signing\s*key|failed to fetch|sql:|mysql|dial tcp|nil pointer|runtime error|unexpected token|cannot unmarshal|internal server error/i.test(s)
+  ) {
+    return '操作异常，请稍后重试';
+  }
+  return s;
+}
+
+function emitAuthRequired(code: string): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('luckplay:auth-required', { detail: { code } }));
+  }
 }
 
 export async function apiRequest<T>(pathWithQuery: string, opts: RequestOptions = {}): Promise<T> {
@@ -454,7 +503,10 @@ export async function apiRequest<T>(pathWithQuery: string, opts: RequestOptions 
   if (opts.signed) {
     const signKey = getSessionSignKey();
     if (!signKey) {
-      throw new ApiError(401, 'SIGN_KEY_MISSING', 'session signing key missing');
+      if (!isSilentAuthProbe(pathWithQuery, opts.silentAuth)) {
+        emitAuthRequired('SIGN_KEY_MISSING');
+      }
+      throw new ApiError(401, 'SIGN_KEY_MISSING', '登录状态已失效，请重新登录');
     }
     const tsMs = String(serverNowMs());
     const nonce = generateNonce();
@@ -467,12 +519,17 @@ export async function apiRequest<T>(pathWithQuery: string, opts: RequestOptions 
     headers['X-Signature'] = sig;
   }
 
-  const res = await fetch(pathWithQuery, {
-    method,
-    credentials: 'include',
-    headers,
-    body: opts.body !== undefined ? rawBody : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(pathWithQuery, {
+      method,
+      credentials: 'include',
+      headers,
+      body: opts.body !== undefined ? rawBody : undefined,
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'NETWORK_ERROR');
+  }
 
   syncServerTimeFromResponse(res);
 
@@ -488,16 +545,22 @@ export async function apiRequest<T>(pathWithQuery: string, opts: RequestOptions 
   }
 
   if (!res.ok || !env || env.code !== 'OK') {
-    const errCode = env?.code ?? 'HTTP_ERROR';
-    const errMsg = env?.message ?? res.statusText;
+    const errCode = env?.code ?? (res.status === 401 ? 'AUTH_REQUIRED' : 'HTTP_ERROR');
+    const rawMsg = env?.message ?? res.statusText;
+    const safeMsg = sanitizeRawApiMessage(res.status, errCode, rawMsg);
     if (
       res.status === 403 &&
       (errCode === 'PHONE_VERIFICATION_REQUIRED' || errCode === 'PHONE_REAUTH_REQUIRED') &&
       typeof window !== 'undefined'
     ) {
-      window.dispatchEvent(new CustomEvent('luckplay:phone-verify-required', { detail: { code: errCode, message: errMsg } }));
+      window.dispatchEvent(new CustomEvent('luckplay:phone-verify-required', { detail: { code: errCode, message: safeMsg } }));
+    } else if (
+      (res.status === 401 || AUTH_REQUIRED_CODES.has(errCode.toUpperCase())) &&
+      !isSilentAuthProbe(pathWithQuery, opts.silentAuth)
+    ) {
+      emitAuthRequired(errCode);
     }
-    throw new ApiError(res.status, errCode, errMsg);
+    throw new ApiError(res.status, errCode, safeMsg);
   }
 
   return env.data;
@@ -1020,6 +1083,9 @@ export const webApi = {
       body: payload,
     }),
 
+  // Public IP dictionary (active IPs sorted by sort_order)
+  listPublicIPs: () => apiRequest<{ items: PublicIPDTO[] }>('/api/v1/public/ips'),
+
   // S7.1 Marketing Rewards Hub, Weekly Check-in, Vouchers & Redeem Codes
   getPublicRewardsHub: (siteCode?: string) => {
     const qs = siteCode ? `?site_code=${encodeURIComponent(siteCode)}` : '';
@@ -1106,7 +1172,8 @@ export const webApi = {
   uploadProfileAvatar: async (file: File): Promise<PlayerProfileDTO> => {
     const signKey = getSessionSignKey();
     if (!signKey) {
-      throw new ApiError(401, 'SIGN_KEY_MISSING', 'session signing key missing');
+      emitAuthRequired('SIGN_KEY_MISSING');
+      throw new ApiError(401, 'SIGN_KEY_MISSING', '登录状态已失效，请重新登录');
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const path = '/api/v1/account/profile/avatar';
@@ -1114,19 +1181,24 @@ export const webApi = {
     const nonce = generateNonce();
     const deviceId = getOrCreateDeviceId();
     const sig = await computeWriteSignature(signKey, 'POST', path, tsMs, nonce, bytes);
-    const res = await fetch(path, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'X-Site-Country': getActiveSiteHeader(),
-        'Content-Type': file.type || 'application/octet-stream',
-        'X-Timestamp-Ms': tsMs,
-        'X-Nonce': nonce,
-        'X-Device-Id': deviceId,
-        'X-Signature': sig,
-      },
-      body: bytes,
-    });
+    let res: Response;
+    try {
+      res = await fetch(path, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'X-Site-Country': getActiveSiteHeader(),
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-Timestamp-Ms': tsMs,
+          'X-Nonce': nonce,
+          'X-Device-Id': deviceId,
+          'X-Signature': sig,
+        },
+        body: bytes,
+      });
+    } catch {
+      throw new ApiError(0, 'NETWORK_ERROR', 'NETWORK_ERROR');
+    }
     syncServerTimeFromResponse(res);
     let env: ApiEnvelope<PlayerProfileDTO> | null = null;
     try {
@@ -1138,7 +1210,12 @@ export const webApi = {
       syncServerTime(env.server_time_ms);
     }
     if (!res.ok || !env || env.code !== 'OK') {
-      throw new ApiError(res.status, env?.code ?? 'HTTP_ERROR', env?.message ?? res.statusText);
+      const errCode = env?.code ?? (res.status === 401 ? 'AUTH_REQUIRED' : 'HTTP_ERROR');
+      const safeMsg = sanitizeRawApiMessage(res.status, errCode, env?.message ?? res.statusText);
+      if (res.status === 401 || AUTH_REQUIRED_CODES.has(errCode.toUpperCase())) {
+        emitAuthRequired(errCode);
+      }
+      throw new ApiError(res.status, errCode, safeMsg);
     }
     return env.data;
   },
@@ -1834,6 +1911,15 @@ export interface ReferralClaimResultDTO {
   claimed_minor: number;
   claimed_friends_count: number;
   credit_bucket: string;
+}
+
+export interface PublicIPDTO {
+  id: string;
+  ip_code: string;
+  name_en: string;
+  name_i18n?: Record<string, string>;
+  icon_url?: string;
+  sort_order: number;
 }
 
 export interface PublicFAQDTO {

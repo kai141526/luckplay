@@ -12,6 +12,8 @@ import {
 import { serverNowMs } from '../../app/serverClock';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
+import { isAuthRequiredError, toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { appMessage } from '../../shared/message';
 
 function formatCountdown(msRemaining: number): string {
   const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
@@ -131,10 +133,9 @@ export function CashierPage() {
     if (err instanceof ApiError) {
       const key = `err.${err.code}`;
       const localized = t(locale, key);
-      if (localized) return localized;
-      return err.message || t(locale, 'err.generic');
+      if (localized && localized !== key) return localized;
     }
-    return t(locale, 'err.generic');
+    return toFriendlyErrorMessage(err, locale);
   };
 
   const handleCreateOrder = async (e: React.FormEvent) => {
@@ -143,7 +144,9 @@ export function CashierPage() {
 
     const minor = parseMajorToMinor(amountInput, decimals);
     if (minor === null || minor < selectedChannel.min_credit_minor || minor > selectedChannel.max_credit_minor) {
-      setErrorMsg(t(locale, 'err.invalidAmount'));
+      const msg = t(locale, 'err.invalidAmount');
+      appMessage.warning(msg);
+      setErrorMsg(msg);
       return;
     }
 
@@ -160,7 +163,10 @@ export function CashierPage() {
       setNowMs(serverNowMs());
       await refreshWalletAndTopups();
     } catch (err) {
-      setErrorMsg(mapError(err));
+      if (isAuthRequiredError(err)) return;
+      const msg = mapError(err);
+      appMessage.error(msg);
+      setErrorMsg(msg);
     } finally {
       setSubmitting(false);
     }

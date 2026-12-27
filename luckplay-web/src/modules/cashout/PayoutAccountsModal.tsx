@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ApiError, webApi, type PayoutAccountDTO } from '../../app/api';
+import { webApi, type PayoutAccountDTO } from '../../app/api';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
+import { isAuthRequiredError, notifyFriendlyError, toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { appMessage } from '../../shared/message';
 import { validatePayoutAccountForm } from './cashoutUtils';
 
 interface PayoutAccountsModalProps {
@@ -36,11 +38,13 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
       setAccounts(list);
       onChanged?.(list);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      if (!isAuthRequiredError(err)) {
+        setError(toFriendlyErrorMessage(err, locale));
+      }
     } finally {
       setLoading(false);
     }
-  }, [onChanged]);
+  }, [locale, onChanged]);
 
   useEffect(() => {
     if (open) {
@@ -74,10 +78,13 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
         set_default: setDefault,
       });
       setAccountTarget('');
-      setNotice(t(locale, 'cashout.accountBoundOk'));
+      const okMsg = t(locale, 'cashout.accountBoundOk');
+      setNotice(okMsg);
+      appMessage.success(okMsg);
       await loadAccounts();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      const msg = notifyFriendlyError(err, locale);
+      if (msg) setError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -89,7 +96,8 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
       await webApi.setDefaultPayoutAccount(id);
       await loadAccounts();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      const msg = notifyFriendlyError(err, locale);
+      if (msg) setError(msg);
     }
   };
 
@@ -97,16 +105,29 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
     setError(null);
     try {
       await webApi.disablePayoutAccount(id);
-      setNotice(t(locale, 'cashout.accountDisabledOk'));
+      const okMsg = t(locale, 'cashout.accountDisabledOk');
+      setNotice(okMsg);
+      appMessage.success(okMsg);
       await loadAccounts();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      const msg = notifyFriendlyError(err, locale);
+      if (msg) setError(msg);
     }
   };
 
   return (
-    <div className="lp-modal-backdrop" role="dialog" aria-modal="true" aria-label={t(locale, 'cashout.accountsTitle')}>
-      <div className="lp-modal-card" style={{ maxWidth: 640, width: '95%' }}>
+    <div
+      className="lp-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t(locale, 'cashout.accountsTitle')}
+      onClick={() => !submitting && onClose()}
+    >
+      <div
+        className="lp-modal-card"
+        style={{ maxWidth: 640, width: '95%' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="lp-modal-head">
           <div>
             <h3>{t(locale, 'cashout.accountsTitle')}</h3>
@@ -185,11 +206,15 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
           ) : (
             <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
               <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                <span>{t(locale, 'cashout.channelLabel')}</span>
+                <span>
+                  {t(locale, 'cashout.channelLabel')}
+                  <span className="lp-req">*</span>
+                </span>
                 <select
                   className="lp-select"
                   value={selectedChannel?.channel_code ?? ''}
                   onChange={(e) => setChannelCode(e.target.value)}
+                  required
                 >
                   {channels.map((c) => (
                     <option key={c.channel_code} value={c.channel_code}>

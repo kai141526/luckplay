@@ -5,7 +5,7 @@ import { t } from '../../i18n';
 import { PIXEL_AVATAR_PRESETS, renderPixelAvatarDataURI } from './pixelAvatars';
 
 export function ProfilePage() {
-  const { locale, user, accountEpoch, openAuthModal, verificationStatus, openPhoneVerifyModal } = useApp();
+  const { locale, user, accountEpoch, openAuthModal, verificationStatus, openPhoneVerifyModal, refreshProfile } = useApp();
 
   const [profile, setProfile] = useState<PlayerProfileDTO | null>(null);
   const [nickname, setNickname] = useState('');
@@ -86,6 +86,7 @@ export function ProfilePage() {
       setProfile(updated);
       setAvatarKind(updated.avatar_kind === 'UPLOAD' ? 'UPLOAD' : 'PRESET');
       setNotice({ kind: 'ok', text: t(locale, 'profile.savedNotice') });
+      void refreshProfile();
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
     } finally {
@@ -103,6 +104,7 @@ export function ProfilePage() {
       setProfile(updated);
       setAvatarKind('UPLOAD');
       setNotice({ kind: 'ok', text: t(locale, 'profile.savedNotice') });
+      void refreshProfile();
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
     } finally {

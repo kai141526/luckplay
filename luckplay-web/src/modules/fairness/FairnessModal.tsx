@@ -178,7 +178,7 @@ export function FairnessModal({ open, initialDrawId, onClose }: FairnessModalPro
                 openAuthModal();
               }}
             >
-              {t(locale, 'nav.signIn')}
+              {t(locale, 'auth.signIn')}
             </button>
           </div>
         ) : (
