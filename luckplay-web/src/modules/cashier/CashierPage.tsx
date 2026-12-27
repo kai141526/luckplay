@@ -1,3 +1,4 @@
+import { UnlockHint } from '../invite/OfferHints';
 import { effectiveStatus } from './effectiveStatus';
 import React, { useEffect, useState } from 'react';
 import {
@@ -112,19 +113,22 @@ export function CashierPage() {
       setQuotePreview(null);
       return;
     }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      webApi
-        .quoteTopup(selectedChannel.channel_code, minor, selectedVoucherId || undefined)
-        .then((res) => {
-          if (!cancelled) setQuotePreview(res);
-        })
-        .catch(() => {
-          if (!cancelled) setQuotePreview(null);
-        });
-    }, 250);
+    // An open cashier may outlive a campaign or an operator's switch change.
+    setQuotePreview(null);
+    let sequence = 0;
+    const refresh = async () => {
+      if (document.hidden) return;
+      const id = ++sequence;
+      const quote = await webApi.quoteTopup(selectedChannel.channel_code, minor, selectedVoucherId || undefined).catch(() => null);
+      if (id === sequence) setQuotePreview(quote);
+    };
+    const timer = window.setTimeout(refresh, 250);
+    const poll = window.setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
     return () => {
-      cancelled = true;
+      ++sequence;
+      window.removeEventListener('focus', refresh);
+      window.clearInterval(poll);
       window.clearTimeout(timer);
     };
   }, [user, topupOpen, selectedChannel, amountInput, decimals, selectedVoucherId]);
@@ -227,7 +231,7 @@ export function CashierPage() {
                 {formatMinorAmount(wallet.playable_balance_minor, wallet.display_decimals, wallet.display_symbol, wallet.currency)}
               </div>
               <div style={{ fontSize: 12, color: wallet.first_deposit_completed ? 'var(--ok-ink)' : 'var(--warn-ink)' }}>
-                {wallet.first_deposit_completed ? t(locale, 'wallet.firstDepositDone') : t(locale, 'wallet.firstDepositPending')}
+                {wallet.first_deposit_completed ? t(locale, 'wallet.firstDepositDone') : <UnlockHint />}
               </div>
             </div>
           )}
@@ -325,7 +329,7 @@ export function CashierPage() {
                 {quotePreview.benefit.bonus_minor > 0 && (
                   <div style={{ fontWeight: 700, color: 'var(--ok-ink)' }}>
                     {t(locale, 'cashier.bestOfPreview', {
-                      source: quotePreview.benefit.winning_label || quotePreview.benefit.winning_source,
+                      source: quotePreview.benefit.winning_source === 'INVITEE_FIRST_DEPOSIT' ? t(locale,'invite.giftTitle') : quotePreview.benefit.winning_label || quotePreview.benefit.winning_source,
                       amount: formatMinorAmount(quotePreview.benefit.bonus_minor, decimals, symbol, currency),
                     })}
                   </div>

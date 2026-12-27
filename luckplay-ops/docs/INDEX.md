@@ -10,9 +10,9 @@
 ## 当前进度断点（一秒捡起）
 
 - **当前进行中**：`无` → **下一片待启动**：[S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)（`Risk: HIGH` · S9 第 1 批）
-- **最近已完成**：[S10.2 统一到期任务、订单过期与调度中心](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md)（0024，隔离库验证通过，已部署至本机开发环境）
+- **最近已完成**：[S10.3 邀请链接、受邀人首充礼与赠金解锁提示](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.3-invite-and-first-deposit.md)（0025，默认关闭受邀人加赠）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 8/10`（总计 `40/42`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 9/11`（总计 `41/43`）
 
 ---
 
@@ -85,9 +85,10 @@
 | **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
 | [S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core / web | 无 | 替换 Mock OTP / Captcha（Turnstile）与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
 | [S9.2 真 YubiKey 双签与 5-Zone 生产硬化部署](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) | `HIGH` | 全部 5 仓 | 无 | 关闭 Dev 开关、拆出 Zone 4 物流节点、气隙防火墙与压测 | `⬜ 待开工` |
-| **[S10 总览](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/README.md)** | — | core / admin / web | `0023～0024` | Admin 常规迭代（后台 RBAC 治理与体验增强） | `✅ 已完成` |
+| **[S10 总览](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/README.md)** | — | core / admin / web | `0023～0025` | Admin 常规迭代（后台 RBAC、到期调度、邀请与首充权益） | `✅ 已完成` |
 | [S10.1 管理员、角色、菜单与授权站点管理页](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.1-admin-rbac-operators-roles-menus.md) | `HIGH` | core / admin | `0023`: `sys_menus` 种子 | 菜单/角色/管理员三页签、新建账号分配角色与站点、强密码校验、超管重置密码与离职停用踢会话 | `✅ 已完成` |
 | [S10.2 统一到期任务与调度中心](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md) | HIGH | core / admin / web | 0024 | 充值、运费、藏品发货期限、改期、补偿、秒级调频 | ✅ 已完成 |
+| [S10.3 邀请链接、受邀人首充礼与赠金解锁提示](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.3-invite-and-first-deposit.md) | HIGH | core / admin / web / demo-ui | 0025 | 受邀首充择优、开关、动态门槛、有效汇率 | ✅ 已完成 |
 
 ---
 

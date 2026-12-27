@@ -47,9 +47,9 @@ const (
 	RefTypeRedeemClaim    = "REDEEM_CLAIM"
 	RefTypeAdminGrant     = "ADMIN_GRANT"
 
-	WeeklyRewardCredits         = "CREDITS"
-	WeeklyRewardShipping1Box    = "SHIPPING_1BOX_FREE"
-	WeeklyRewardTopupBonus      = "TOPUP_BONUS"
+	WeeklyRewardCredits      = "CREDITS"
+	WeeklyRewardShipping1Box = "SHIPPING_1BOX_FREE"
+	WeeklyRewardTopupBonus   = "TOPUP_BONUS"
 
 	AdminGrantTypeDirectCredit = "DIRECT_CREDIT"
 	AdminGrantTypeVoucher      = "VOUCHER"
@@ -65,32 +65,33 @@ const (
 )
 
 var (
-	ErrInvalidInput              = errors.New("marketing: invalid input")
-	ErrNotFound                  = errors.New("marketing: resource not found")
-	ErrAccountFrozen             = errors.New("marketing: target player account is frozen")
-	ErrEscrowPoolNotFound        = errors.New("marketing: escrow pool not found or inactive")
-	ErrEscrowBudgetInsufficient  = errors.New("marketing: escrow pool budget insufficient")
-	ErrApprovalDistinctRequired  = errors.New("marketing: checker operator must differ from maker operator")
-	ErrApprovalInvalidState      = errors.New("marketing: maker-checker approval is not pending or expired")
-	ErrApprovalDigestMismatch    = errors.New("marketing: maker-checker target digest mismatch")
-	ErrVoucherNotEligible        = errors.New("marketing: voucher not found, wrong domain, expired, or unavailable")
-	ErrShippingVoucherNeedsBox   = errors.New("marketing: shipping voucher requires at least 1 card box (0-box sealed parcels ineligible)")
-	ErrCampaignWindowOverlap     = errors.New("marketing: active campaign time window overlaps existing campaign")
-	ErrWeeklyDayChanged          = errors.New("marketing: weekly check-in day, week, or reward has changed (409 DAY_CHANGED)")
-	ErrWeeklyNotConfigured       = errors.New("marketing: weekly check-in is not active for current week")
-	ErrWeeklyTopupThreshold      = errors.New("marketing: weekly qualifying paid top-up threshold not met")
-	ErrWeeklyAlreadyClaimed      = errors.New("marketing: today's weekly check-in reward already claimed")
-	ErrWeeklyLockedDayImmutable  = errors.New("marketing: past week, past days, or already-claimed days cannot be modified")
-	ErrRedeemCodeInvalid         = errors.New("marketing: redeem code not found, inactive, or expired")
-	ErrRedeemCodeExhausted       = errors.New("marketing: redeem code usage limit reached")
-	ErrRedeemCodeAlreadyUsed     = errors.New("marketing: player has already redeemed this code")
-	ErrRedeemRequiresFirstTopup  = errors.New("marketing: redeem code requires completed first deposit")
-	ErrDuplicateTicket           = errors.New("marketing: admin grant ticket_no already exists")
-	ErrDuplicateCode             = errors.New("marketing: redeem code already exists")
-	ErrVersionConflict           = errors.New("marketing: optimistic lock version conflict")
-	ErrUnsupportedStrategy       = errors.New("marketing: unsupported voucher or campaign strategy")
-	ErrVoucherCannotVoid         = errors.New("marketing: only AVAILABLE vouchers can be voided")
-	ErrPromoRiskRestricted       = errors.New("marketing: account is restricted from promotional rewards")
+	ErrInvalidInput             = errors.New("marketing: invalid input")
+	ErrNotFound                 = errors.New("marketing: resource not found")
+	ErrAccountFrozen            = errors.New("marketing: target player account is frozen")
+	ErrFXUnavailable            = errors.New("marketing: effective exchange rate required")
+	ErrEscrowPoolNotFound       = errors.New("marketing: escrow pool not found or inactive")
+	ErrEscrowBudgetInsufficient = errors.New("marketing: escrow pool budget insufficient")
+	ErrApprovalDistinctRequired = errors.New("marketing: checker operator must differ from maker operator")
+	ErrApprovalInvalidState     = errors.New("marketing: maker-checker approval is not pending or expired")
+	ErrApprovalDigestMismatch   = errors.New("marketing: maker-checker target digest mismatch")
+	ErrVoucherNotEligible       = errors.New("marketing: voucher not found, wrong domain, expired, or unavailable")
+	ErrShippingVoucherNeedsBox  = errors.New("marketing: shipping voucher requires at least 1 card box (0-box sealed parcels ineligible)")
+	ErrCampaignWindowOverlap    = errors.New("marketing: active campaign time window overlaps existing campaign")
+	ErrWeeklyDayChanged         = errors.New("marketing: weekly check-in day, week, or reward has changed (409 DAY_CHANGED)")
+	ErrWeeklyNotConfigured      = errors.New("marketing: weekly check-in is not active for current week")
+	ErrWeeklyTopupThreshold     = errors.New("marketing: weekly qualifying paid top-up threshold not met")
+	ErrWeeklyAlreadyClaimed     = errors.New("marketing: today's weekly check-in reward already claimed")
+	ErrWeeklyLockedDayImmutable = errors.New("marketing: past week, past days, or already-claimed days cannot be modified")
+	ErrRedeemCodeInvalid        = errors.New("marketing: redeem code not found, inactive, or expired")
+	ErrRedeemCodeExhausted      = errors.New("marketing: redeem code usage limit reached")
+	ErrRedeemCodeAlreadyUsed    = errors.New("marketing: player has already redeemed this code")
+	ErrRedeemRequiresFirstTopup = errors.New("marketing: redeem code requires completed first deposit")
+	ErrDuplicateTicket          = errors.New("marketing: admin grant ticket_no already exists")
+	ErrDuplicateCode            = errors.New("marketing: redeem code already exists")
+	ErrVersionConflict          = errors.New("marketing: optimistic lock version conflict")
+	ErrUnsupportedStrategy      = errors.New("marketing: unsupported voucher or campaign strategy")
+	ErrVoucherCannotVoid        = errors.New("marketing: only AVAILABLE vouchers can be voided")
+	ErrPromoRiskRestricted      = errors.New("marketing: account is restricted from promotional rewards")
 )
 
 // ==================== Typed Strategy Specs (zero floats, pure integers) ====================
@@ -114,8 +115,8 @@ type TopupBonusPeriodRule struct {
 }
 
 type WeeklyDayConfig struct {
-	DayNo             int             `json:"day_no"` // 1=Mon..7=Sun
-	RewardType        string          `json:"reward_type"` // CREDITS | SHIPPING_1BOX_FREE | TOPUP_BONUS
+	DayNo             int             `json:"day_no"`       // 1=Mon..7=Sun
+	RewardType        string          `json:"reward_type"`  // CREDITS | SHIPPING_1BOX_FREE | TOPUP_BONUS
 	AmountMinor       int64           `json:"amount_minor"` // credit amount or shipping max cap / topup max bonus
 	TemplateID        *idgen.ID       `json:"template_id,omitempty"`
 	BenefitSpecJSON   json.RawMessage `json:"benefit_spec_json,omitempty"`

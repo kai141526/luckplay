@@ -1,3 +1,4 @@
+import { UnlockHint } from '../invite/OfferHints';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -320,6 +321,7 @@ export function VaultPage() {
         <div>
           <span className="lp-kicker">{t(locale, 'vault.kicker')}</span>
           <h1>{t(locale, 'vault.title')}</h1>
+          <UnlockHint />
           <p className="lp-muted">{t(locale, 'vault.subtitle')}</p>
         </div>
         <div className="lp-vault-head-actions">

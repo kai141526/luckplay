@@ -1,3 +1,6 @@
+import { GiftHint, useReferralOffer } from '../invite/OfferHints';
+import { normalizedCode } from '../invite/inviteRules';
+import { appMessage } from '../../shared/message';
 import React, { useEffect, useState } from 'react';
 import { ApiError, webApi } from '../../app/api';
 import { serverNowMs } from '../../app/serverClock';
@@ -6,8 +9,42 @@ import { t } from '../../i18n';
 import { getCaptchaToken } from './captcha';
 
 export function AuthModal() {
-  const { authModalOpen, closeAuthModal, locale, resolvedTheme, handleAuthSuccess, accountEpoch } = useApp();
+  const { authModalOpen, closeAuthModal, locale, resolvedTheme, handleAuthSuccess, accountEpoch, authChecked, user, openAuthModal, verificationStatus } = useApp();
 
+  const [invite, setInvite] = useState('');
+  const [pending,setPending] = useState<{userID:string;code:string} | null>(null);
+  const offer = useReferralOffer(authModalOpen);
+  // Consume the URL only once, after the cookie probe. Never apply it to an existing session.
+  useEffect(()=>{
+    if(!authChecked) return;
+    const url=new URL(window.location.href);
+    if(!url.searchParams.has('ref')) return;
+    const code=normalizedCode(url.searchParams.get('ref') ?? '');
+    url.searchParams.delete('ref');
+    window.history.replaceState(window.history.state,'',url.href);
+    if(!user && code){setInvite(code);openAuthModal();}
+  },[authChecked,user,openAuthModal]);
+  // A gated bind may only resume for the same newly registered player.
+  useEffect(()=>{
+    if(!pending) return;
+    if(user?.id!==pending.userID){setPending(null);return;}
+    if(!verificationStatus?.phone_verified) return;
+    setPending(null);
+    void bind(pending.code,pending.userID,false);
+  },[pending,user?.id,verificationStatus?.phone_verified]);
+
+  async function bind(code:string,userID:string,allowPhone:boolean){
+    try {
+      const result=await webApi.bindReferralCode(code);
+      appMessage.success(t(locale,'invite.bindSuccess',{uid:result.inviter_uid}));
+      window.dispatchEvent(new Event('luckplay:referral-bound'));
+    } catch(err) {
+      if(allowPhone && err instanceof ApiError && err.code==='PHONE_VERIFICATION_REQUIRED'){
+        setPending({code,userID});
+        appMessage.warning(t(locale,'invite.phonePending'));
+      } else appMessage.warning(t(locale,'invite.notBound'));
+    }
+  }
   const [step, setStep] = useState<'email' | 'otp'>('email');
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
@@ -97,7 +134,12 @@ export function AuthModal() {
     setErrorMsg(null);
     try {
       const data = await webApi.verifyOTP(email.trim(), cleanOtp);
-      await handleAuthSuccess(data);
+      const code=offer?.enabled ? normalizedCode(invite) : '';
+      setInvite('');
+      // handleAuthSuccess installs the new session key synchronously. Bind before background refreshes can race logout.
+      void handleAuthSuccess(data);
+      if (data.is_new_user && code) await bind(code,data.user.id,true);
+      else if (invite && data.is_new_user) appMessage.warning(t(locale,'invite.notBound'));
     } catch (err) {
       setErrorMsg(mapError(err));
     } finally {
@@ -111,7 +153,7 @@ export function AuthModal() {
   return (
     <div className="lp-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="lp-auth-heading">
       <div className="lp-auth-modal">
-        <button type="button" className="lp-auth-close" onClick={closeAuthModal} aria-label="Close">
+        <button type="button" className="lp-auth-close" onClick={()=>{setInvite('');closeAuthModal();}} aria-label="Close">
           ×
         </button>
 
@@ -135,6 +177,12 @@ export function AuthModal() {
 
           {step === 'email' ? (
             <form onSubmit={handleSendOTP}>
+              {offer?.enabled && <div className="lp-field">
+                <label htmlFor="lp-invite-code">{t(locale,'invite.optional')}</label>
+                <input id="lp-invite-code" className="lp-input mono" autoComplete="off" value={invite}
+                  maxLength={8} onChange={e=>setInvite(e.target.value.toUpperCase().trim())} />
+                <GiftHint offer={offer}/>
+              </div>}
               <div className="lp-field">
                 <label htmlFor="lp-auth-email">{t(locale, 'auth.emailLabel')}</label>
                 <input

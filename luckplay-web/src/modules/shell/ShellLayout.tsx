@@ -228,6 +228,7 @@ export function ShellLayout() {
                 <strong>
                   {t(locale, 'rewards.firstDepositBanner', {
                     pct: formatBpsPercent(rewardsHub.first_deposit.bonus_bps),
+                    min: formatMinorAmount(rewardsHub.first_deposit.min_qualifying_minor, bootstrap.display_decimals, bootstrap.display_symbol, bootstrap.currency),
                     max: formatMinorAmount(
                       rewardsHub.first_deposit.max_bonus_minor,
                       bootstrap.display_decimals,

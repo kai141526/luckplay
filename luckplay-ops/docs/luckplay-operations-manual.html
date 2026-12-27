@@ -395,7 +395,7 @@
     <a class="toc-link active" href="#sec-intro">一、3 分钟读懂 6 大核心规则 <span class="toc-tag">必读</span></a>
     <a class="toc-link" href="#sec-day0">二、Day 0 开站 8 步通关清单 <span class="toc-tag">可勾选</span></a>
     <a class="toc-link" href="#sec-diagram">三、Admin ↔ C 端全局联动图</a>
-    <a class="toc-link" href="#sec-admin">四、Admin 后台 27 模块详解 <span class="toc-tag">S10.2</span></a>
+    <a class="toc-link" href="#sec-admin">四、Admin 后台 27 模块详解 <span class="toc-tag">S10.3</span></a>
     <a class="toc-link toc-sub" href="#grp-config">4.1 站点与公共配置（4 页）</a>
     <a class="toc-link toc-sub" href="#grp-tcg">4.2 TCG 商品与仓配（3 页）</a>
     <a class="toc-link toc-sub" href="#grp-finance">4.3 资金与风控审批（3 页全上线）</a>
@@ -425,7 +425,7 @@
         <div class="h-stat"><div class="num">110% Cover</div><div class="lbl">偿付安全红线 &amp; 5.5% 净毛利地板</div></div>
       </div>
       <div class="callout" style="margin-top:14px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;">
-        <strong>本机联调 · S10.2 修订版 · 2026-12-27</strong><br>
+        <strong>本机联调 · S10.3 修订版 · 2026-12-27</strong><br>
         手册按最新代码编写。本机开发库已执行 0024，已通过浏览器核对新版后台和 C 端。测试前先确认后台出现「统一到期扫描器」并有近期心跳。<br>
         测双签请用两个独立浏览器会话，分别登录已授权的发起人和复核人。账号和密码请从本地测试负责人处获取。不要将测试密码、验证码或会话信息写入手册或截图。
       </div>
@@ -1128,13 +1128,15 @@
           </div>
 
           <div class="mod-box c-green" data-roles="growth">
-            <div class="mod-top"><span class="mod-name">好友邀请返佣</span><span class="badge b-green">S7.2</span></div>
+            <div class="mod-top"><span class="mod-name">好友邀请返佣</span><span class="badge b-green">S7.2 / S10.3</span></div>
             <div class="mod-meta">权限：<code>marketing:referral:read / write</code></div>
             <ul>
               <li><strong>规则配置</strong>：开启/关闭站点一级返佣、设定返佣比例、每位邀请人<strong>自然月返佣封顶</strong>、绑定托管预算池。</li>
+              <li><strong>受邀人首充加赠</strong>默认关闭。开启邀请后可单独开启此项，比例按基点填写（100 表示 1%），上限使用站点最小货币单位。与邀请返佣共用托管池，保存前核对预算与站点。单笔门槛沿用 FIRST_DEPOSIT，普通首充欢迎礼可独立开关。</li>
+              <li>达标时与普通首充礼、限时加赠、加赠券择优发一份充值赠金。以结算时配置为准，预算耗尽不影响本金。关闭加赠后不再发放或展示，保留分享入口。关闭邀请后停止新绑定并隐藏分享入口。已发记录保留。</li>
               <li><strong>防作弊约束</strong>：仅支持一级裂变；受邀人须在注册后 5 分钟内、尚未完成达标首充时绑定邀请码；禁止互邀刷佣；系统按站点的本地自然月切月重置封顶。</li>
             </ul>
-            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：邀请人在 <code>/rewards</code> 复制邀请码，受邀人注册后手动绑定。仅注册或仅充值不会产生返佣。按站点当月净充值和付费抽包金额两者中的较小值计算，扣除已计提基数后按活动比例计算赠金，邀请人需主动领取。</div>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：邀请人在 <code>/rewards</code> 复制邀请链接或邀请码。新用户打开链接可修改或清空预填码，注册并按提示完成手机验证后核对绑定结果。已有账号不会自动绑定。仅注册或仅充值不会产生返佣。按站点当月净充值和付费抽包金额两者中的较小值计算，扣除已计提基数后按活动比例计算赠金，邀请人需主动领取。</div>
           </div>
         </div>
       </div>
@@ -1438,7 +1440,7 @@
           <div class="bridge-arrow">&rarr;</div>
           <div class="b-col web">
             <h4>C 端玩家体验</h4>
-            进入 <code>/rewards</code> 每日打卡签到、输入直播口令码领奖、查看可用卡券、复制专属邀请码。自测时用独立浏览器会话注册新账号，按提示验证手机，在 5 分钟内、达标首充前到奖励页手动绑定。好友用充值余额抽包后，邀请人回奖励页查看并领取返佣。当前版本没有邀请链接自动绑定或注册即赠余额。
+            进入 <code>/rewards</code> 每日打卡签到、输入直播口令码领奖、查看可用卡券、复制专属邀请链接。自测时用独立浏览器会话打开链接，核对预填码、门槛、比例和上限。完成注册和手机验证后核对邀请人，未绑定时可在注册 5 分钟内且达标首充前手动补绑。注册本身不送余额。锁定赠金可抽包，卖回仍锁定，单笔充值达标后相关藏品才可折现或发货。好友用充值余额抽包后，邀请人回奖励页查看并领取返佣。
           </div>
         </div>
       </div>
@@ -1626,7 +1628,7 @@
     </section>
 
     <footer>
-      <div>Luckplay 运营实战操作说明书 · 按 <code>S10.2</code> 修订 · Admin 8 组 27 页 · C 端 8 个业务路由</div>
+      <div>Luckplay 运营实战操作说明书 · 按 <code>S10.3</code> 修订 · Admin 8 组 27 页 · C 端 8 个业务路由</div>
       <div>维护位置 <code>luckplay/luckplay-ops/docs/luckplay-operations-manual.html</code></div>
     </footer>
   </main>

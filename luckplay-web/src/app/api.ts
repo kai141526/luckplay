@@ -1790,6 +1790,7 @@ export interface PlayerRewardsHubDTO {
   has_claimable_reward: boolean;
   available_voucher_count: number;
   first_deposit: {
+    unlock_enabled: boolean;
     configured: boolean;
     eligible: boolean;
     show_top_banner_hint: boolean;
@@ -1862,6 +1863,9 @@ export interface RedeemCodeClaimDTO {
 }
 
 export interface PublicReferralOfferDTO {
+  invitee_bonus_enabled: boolean;
+  invitee_bonus_bps: number;
+  invitee_bonus_cap_minor: number;
   site_code: string;
   currency: string;
   display_symbol: string;

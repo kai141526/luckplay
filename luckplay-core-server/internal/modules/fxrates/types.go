@@ -23,13 +23,13 @@ const (
 )
 
 var (
-	ErrInvalidSpread     = errors.New("fxrates: buy_rate_micro must be > 0 and sell_rate_micro >= buy_rate_micro")
-	ErrInvalidFee        = errors.New("fxrates: channel fees must be >= 0")
-	ErrVersionConflict   = errors.New("fxrates: expected_version does not match current active version (409)")
-	ErrCoSignRequired    = errors.New("fxrates: rate swing > 5% (single or 24h cumulative) requires valid 2/2 maker-checker approval")
-	ErrInvalidCoSign     = errors.New("fxrates: maker-checker approval invalid, expired, consumed, or target_digest mismatch")
-	ErrSiteNotFound      = errors.New("fxrates: site not found")
-	ErrInvalidEffective  = errors.New("fxrates: invalid effective_at_local datetime")
+	ErrInvalidSpread    = errors.New("fxrates: buy_rate_micro must be > 0 and sell_rate_micro >= buy_rate_micro")
+	ErrInvalidFee       = errors.New("fxrates: channel fees must be >= 0")
+	ErrVersionConflict  = errors.New("fxrates: expected_version does not match current active version (409)")
+	ErrCoSignRequired   = errors.New("fxrates: rate swing > 5% (single or 24h cumulative) requires valid 2/2 maker-checker approval")
+	ErrInvalidCoSign    = errors.New("fxrates: maker-checker approval invalid, expired, consumed, or target_digest mismatch")
+	ErrSiteNotFound     = errors.New("fxrates: site not found")
+	ErrInvalidEffective = errors.New("fxrates: invalid effective_at_local datetime")
 )
 
 type RateVersion struct {
@@ -120,6 +120,7 @@ func BuildFXCoSignTarget(siteCode, currency string, nextVersion uint64, req Publ
 }
 
 type Repository interface {
+	GetRateAt(ctx context.Context, siteCode string, at time.Time) (RateVersion, bool, error)
 	GetActiveRate(ctx context.Context, siteCode string) (RateVersion, bool, error)
 	ListRateHistory(ctx context.Context, siteCode string, limit int) ([]RateVersion, error)
 	// PublishVersion atomically verifies expectedVersion, checks 24h swing baselines under lock,

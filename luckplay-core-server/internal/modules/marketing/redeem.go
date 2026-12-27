@@ -387,7 +387,10 @@ func (s *Service) RedeemCode(ctx context.Context, siteCode string, userID idgen.
 	if err != nil {
 		return RedeemCodeClaim{}, err
 	}
-	rewardMicro := s.minorToMicroUSD(cRewardMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+	rewardMicro, err := s.minorToMicroUSD(cRewardMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+	if err != nil {
+		return RedeemCodeClaim{}, err
+	}
 	var fxIDPtr *idgen.ID
 	if hasFX {
 		fxIDPtr = &fxSnap.ID

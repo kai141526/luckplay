@@ -242,7 +242,7 @@
     ],
     notifications: [
       { id: 'wn-1', title: '欢迎体验新版单卡精确概率展示', body: '所有卡包已切换为单 SKU 精确概率公开模式，点击任意卡包可查看 1 亿票段映射。', time: '刚刚', read: false },
-      { id: 'wn-2', title: '首充 100% 加赠福利生效中', body: '首次充值满 ฿100 即可领取加赠体验金与免运费券。', time: '2 小时前', read: false },
+      { id: 'wn-2', title: '首充 100% 加赠福利生效中', body: '首次充值满 ฿'+Number(window.inviteDemo.read().min)+' 即可领取加赠体验金与免运费券。', time: '2 小时前', read: false },
     ],
   };
 
@@ -647,6 +647,12 @@
   }
 
   function renderSimpleSubpage(kind) {
+    var offer=window.inviteDemo.read();
+    var unlock='单笔充值满 ฿'+Number(offer.min)+' 后解锁体验金藏品的折现与发货。未解锁时可抽包，卖回仍是锁定赠金。';
+    var referral = offer.enabled ? '<div class="lp-card" style="padding:18px"><h3>好友邀请返佣</h3><p>好友实付开包，邀请人可领 '+Number(offer.rebate)+'% 返佣。</p>'+
+      (offer.bonus?'<p>受邀好友首充满 ฿'+Number(offer.min)+' 加赠 '+Number(offer.rate)+'%，最高 ฿'+Number(offer.cap)+'。充值优惠择优不叠加。</p>':'')+
+      '<button class="lp-btn lp-btn-primary" id="demo-copy-invite">复制邀请链接</button><p>注册预填示例 <input maxlength="8" value="'+esc(new URLSearchParams(location.search).get('ref') || '')+'" placeholder="邀请码（选填）"></p></div>':'';
+
     if (kind === 'rewards') {
       var days = [
         { d: 'Day 1', amt: '฿5', done: true },
@@ -660,12 +666,12 @@
       return '<div style="display:grid;gap:18px">' +
         '<div class="lp-card" style="padding:20px">' +
           '<div class="lp-sec-head" style="margin-bottom:8px"><h1>' + esc(tr('rewards')) + '</h1><span class="lp-chip">泰国站 · TH</span></div>' +
-          '<p class="lp-muted" style="margin:0 0 14px">连续 7 日签到领体验金、首充 100% 加赠、口令兑换码与好友返佣。</p>' +
+          referral + '<p class="lp-muted">'+unlock+'</p>' +
           '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">' +
             '<div class="lp-card" style="padding:18px;background:radial-gradient(circle at 12% 8%,rgba(245,158,11,0.18),transparent 62%),var(--vg-well)">' +
               '<span class="lp-stage-tag-pill">限时新人礼遇</span>' +
               '<h3 style="margin:10px 0 6px">首充 100% 加赠 + 免运费券</h3>' +
-              '<p class="lp-muted" style="font-size:13px;margin:0 0 14px">首次充值满 ฿100 最高赠 ฿500 体验金，并附赠 1 张单箱免邮券。</p>' +
+              '<p class="lp-muted" style="font-size:13px;margin:0 0 14px">首次充值满 ฿'+Number(offer.min)+' 最高赠 ฿500 体验金，并附赠 1 张单箱免邮券。</p>' +
               '<button type="button" class="lp-btn lp-btn-primary lp-btn-sm" data-go="cashier">前往充值领取 →</button>' +
             '</div>' +
             '<div class="lp-card" style="padding:18px;background:radial-gradient(circle at 12% 8%,rgba(47,91,249,0.2),transparent 62%),var(--vg-well)">' +
@@ -693,7 +699,7 @@
     if (kind === 'cashier') {
       if (!state.exampleDeadline) state.exampleDeadline = Date.now() + 15000;
       return '<div class="lp-card" style="padding:22px;max-width:720px;margin:0 auto">' +
-        '<div class="lp-sec-head" style="margin-bottom:14px"><div><h1 style="margin:0">充值中心</h1><p class="lp-muted" style="margin:4px 0 0">双轨充值（PromptPay 泰铢法币 / USDT TRC20），资金原子入账。</p></div><div style="text-align:right"><div class="lp-muted" style="font-size:12px">当前可用余额</div><strong class="num" style="font-size:20px">' + fmtMoney(state.balance) + '</strong></div></div>' +
+        '<div class="lp-sec-head" style="margin-bottom:14px"><div><h1 style="margin:0">充值中心</h1><p>'+unlock+'</p><p class="lp-muted" style="margin:4px 0 0">双轨充值（PromptPay 泰铢法币 / USDT TRC20），资金原子入账。</p></div><div style="text-align:right"><div class="lp-muted" style="font-size:12px">当前可用余额</div><strong class="num" style="font-size:20px">' + fmtMoney(state.balance) + '</strong></div></div>' +
         '<div class="lp-qty-pill-bar" style="display:grid;grid-template-columns:1fr 1fr;margin-bottom:16px">' +
           '<button type="button" class="lp-qty-chip' + (state.cashierRail === 'FIAT' ? ' is-active' : '') + '" data-cashier-rail="FIAT">PromptPay · THB 法币</button>' +
           '<button type="button" class="lp-qty-chip' + (state.cashierRail === 'USDT' ? ' is-active' : '') + '" data-cashier-rail="USDT">USDT · TRC20 / BEP20</button>' +
@@ -821,6 +827,7 @@
       '</aside>';
   }
 
+  window.addEventListener('storage',function(e){if(e.key==='lp.demo.invite.v1')render()});
   function render() {
     applyTheme();
     var logo = state.theme === 'light' ? './assets/brands/luckplay-lockup-light.svg' : './assets/brands/luckplay-lockup-dark.svg';
@@ -890,6 +897,10 @@
 
   function bindEvents() {
     var $ = function (id) { return document.getElementById(id); };
+    if ($('demo-copy-invite')) $('demo-copy-invite').onclick=async function(){
+      var url=new URL(location.href);url.searchParams.set('view','rewards');url.searchParams.set('ref',window.inviteDemo.read().code);
+      try { await navigator.clipboard.writeText(url.href);showToast('邀请链接已复制'); } catch { prompt('复制邀请链接',url.href); }
+    };
     if ($('web-lang')) $('web-lang').onchange = function (e) { state.locale = e.target.value; render(); };
     if ($('web-bell')) $('web-bell').onclick = function () { state.bellOpen = !state.bellOpen; render(); };
     if ($('bell-read-all')) $('bell-read-all').onclick = function () { state.notifications.forEach(function (n) { n.read = true; }); render(); };

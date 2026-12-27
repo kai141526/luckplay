@@ -34,6 +34,18 @@ func (m *MemoryRepository) GetActiveRate(_ context.Context, siteCode string) (Ra
 	return list[len(list)-1], true, nil
 }
 
+func (m *MemoryRepository) GetRateAt(_ context.Context, siteCode string, at time.Time) (RateVersion, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	list := m.bySite[siteCode]
+	for i := len(list) - 1; i >= 0; i-- {
+		if !list[i].EffectiveAt.After(at) {
+			return list[i], true, nil
+		}
+	}
+	return RateVersion{}, false, nil
+}
+
 func (m *MemoryRepository) ListRateHistory(_ context.Context, siteCode string, limit int) ([]RateVersion, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

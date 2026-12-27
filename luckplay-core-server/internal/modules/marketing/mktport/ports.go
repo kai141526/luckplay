@@ -21,7 +21,7 @@ type TopupBenefitQuoteInput struct {
 }
 
 type TopupBenefitQuote struct {
-	WinningSource     string    `json:"winning_source,omitempty"` // FIRST_DEPOSIT | TOPUP_PERIOD | TOPUP_VOUCHER | ""
+	WinningSource     string    `json:"winning_source,omitempty"` // FIRST_DEPOSIT | INVITEE_FIRST_DEPOSIT | TOPUP_PERIOD | TOPUP_VOUCHER | ""
 	WinningCampaignID string    `json:"winning_campaign_id,omitempty"`
 	WinningLabel      string    `json:"winning_label,omitempty"`
 	BonusMinor        int64     `json:"bonus_minor"`

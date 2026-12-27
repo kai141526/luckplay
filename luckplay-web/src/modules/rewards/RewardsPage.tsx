@@ -179,6 +179,7 @@ export function RewardsPage() {
                 <div style={{ fontWeight: 700, marginBottom: 6 }}>
                   {t(locale, 'rewards.firstDepositBanner', {
                     pct: formatBpsPercent(fd.bonus_bps),
+                    min: formatMinorAmount(fd.min_qualifying_minor, decimals, symbol, currency),
                     max: formatMinorAmount(fd.max_bonus_minor, decimals, symbol, currency),
                   })}
                   {fd.bonus_shipping_vouchers > 0

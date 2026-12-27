@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { GiftHint, UnlockHint, useReferralOffer } from './OfferHints';
+import { inviteLink } from './inviteRules';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   formatMinorAmount,
   webApi,
-  type PublicReferralOfferDTO,
   type ReferralFriendDTO,
   type ReferralSummaryDTO,
 } from '../../app/api';
@@ -14,7 +15,7 @@ import { formatBpsPercent } from '../rewards/rewardsUtils';
 export function InviteSection() {
   const { bootstrap, locale, user, accountEpoch, openAuthModal, refreshWalletAndTopups } = useApp();
 
-  const [offer, setOffer] = useState<PublicReferralOfferDTO | null>(null);
+  const offer = useReferralOffer(true);
   const [summary, setSummary] = useState<ReferralSummaryDTO | null>(null);
   const [friends, setFriends] = useState<ReferralFriendDTO[]>([]);
   const [bindInput, setBindInput] = useState('');
@@ -22,17 +23,19 @@ export function InviteSection() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
+  const requestID = useRef(0);
   const loadData = useCallback(async () => {
+    const id = ++requestID.current;
     try {
       if (user) {
         const res = await webApi.getReferralSummary();
+        if (id !== requestID.current) return;
         setSummary(res.summary);
         setFriends(res.friends ?? []);
       } else {
         setSummary(null);
         setFriends([]);
-        const off = await webApi.getPublicReferralOffer(bootstrap?.site_code);
-        setOffer(off);
+
       }
     } catch {
       // ignore transient error
@@ -42,15 +45,20 @@ export function InviteSection() {
   useEffect(() => {
     setBindInput('');
     setNotice(null);
+    setSummary(null);
+    setFriends([]);
     void loadData();
-  }, [accountEpoch, user, loadData]);
+    const reload=()=>void loadData();
+    window.addEventListener('luckplay:referral-bound',reload);
+    return () => { ++requestID.current; window.removeEventListener('luckplay:referral-bound', reload); };
+  }, [accountEpoch, user, loadData, offer?.enabled]);
 
   const decimals = summary?.display_decimals ?? offer?.display_decimals ?? bootstrap?.display_decimals ?? 2;
-  const symbol = summary?.display_symbol ?? offer?.display_symbol ?? bootstrap?.display_symbol ?? '฿';
-  const currency = summary?.currency ?? offer?.currency ?? bootstrap?.currency ?? 'THB';
-  const enabled = summary ? summary.program_enabled : Boolean(offer?.enabled);
-  const rebateBps = summary?.rebate_bps ?? offer?.rebate_bps ?? 0;
-  const monthlyCap = summary?.monthly_rebate_cap_minor ?? offer?.monthly_rebate_cap_minor ?? 0;
+  const symbol = summary?.display_symbol ?? offer?.display_symbol ?? bootstrap?.display_symbol ?? '';
+  const currency = summary?.currency ?? offer?.currency ?? bootstrap?.currency ?? '';
+  const enabled = !!offer?.enabled;
+  const rebateBps = offer?.rebate_bps ?? 0;
+  const monthlyCap = offer?.monthly_rebate_cap_minor ?? 0;
 
   async function handleBind(e: React.FormEvent) {
     e.preventDefault();
@@ -106,9 +114,11 @@ export function InviteSection() {
                 })
               : t(locale, 'invite.paused')}
           </p>
+          <GiftHint offer={offer} />
+          <UnlockHint autoRefresh={false} />
         </div>
-        {summary && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {enabled && summary && (
+          <div style={{ display: 'flex', flexWrap:'wrap', alignItems: 'center', gap: 8 }}>
             <span className="lp-pill mono" style={{ fontWeight: 700 }}>
               {t(locale, 'invite.myCodeLabel')}: {summary.my_referral_code}
             </span>
@@ -116,14 +126,20 @@ export function InviteSection() {
               type="button"
               className="lp-btn-primary"
               style={{ padding: '6px 12px', fontSize: 12 }}
-              onClick={() => {
-                void navigator.clipboard?.writeText(summary.my_referral_code);
+              onClick={async () => {
+                try { await navigator.clipboard.writeText(summary.my_referral_code); }
+                catch { window.prompt(t(locale,'invite.copyCode'),summary.my_referral_code);return; }
                 setCopied(true);
                 window.setTimeout(() => setCopied(false), 1800);
               }}
             >
               {copied ? t(locale, 'invite.copied') : t(locale, 'invite.copyCode')}
             </button>
+            <button type="button" className="lp-btn-secondary" onClick={async()=>{
+              const link=inviteLink(window.location.origin,summary.my_referral_code);
+              try { await navigator.clipboard.writeText(link); setNotice({kind:'ok',text:t(locale,'invite.copied')}); }
+              catch { window.prompt(t(locale,'invite.copyLink'),link); }
+            }}>{t(locale,'invite.copyLink')}</button>
           </div>
         )}
       </div>
@@ -147,7 +163,7 @@ export function InviteSection() {
               <button
                 type="button"
                 className="lp-btn-primary"
-                disabled={busy || summary.month_claimable_minor <= 0}
+                disabled={!enabled || busy || summary.month_claimable_minor <= 0}
                 onClick={() => void handleClaim()}
               >
                 {busy ? '...' : t(locale, 'invite.claimBtn')}
@@ -169,7 +185,7 @@ export function InviteSection() {
                 {t(locale, 'invite.alreadyBound', { uid: summary.bound_inviter_uid })}
               </div>
             ) : (
-              <form onSubmit={handleBind} style={{ display: 'grid', gap: 8 }}>
+              enabled && <form onSubmit={handleBind} style={{ display: 'grid', gap: 8 }}>
                 <label style={{ fontSize: 12, color: 'var(--ink-muted)' }}>{t(locale, 'invite.bindLabel')}</label>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input

@@ -210,3 +210,12 @@ func TestCanonicalizeJSONMySQL8Invariance(t *testing.T) {
 		t.Fatalf("canonical JSON mismatch:\ngo:    %s\nmysql: %s", canonicalizeJSON(goCompact), canonicalizeJSON(mysql8Fmt))
 	}
 }
+
+func TestNoBudgetConversionWithoutFX(t *testing.T) {
+	for _, ok := range []bool{false, true} {
+		amount, err := new(Service).minorToMicroUSD(10000, 2, fxSnapInfo{}, ok, true)
+		if amount != 0 || err != ErrFXUnavailable {
+			t.Fatalf("got %d, %v", amount, err)
+		}
+	}
+}

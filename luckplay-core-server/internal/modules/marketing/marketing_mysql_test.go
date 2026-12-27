@@ -805,7 +805,7 @@ func TestMySQLTopupBestOfSavepointIsolationAndConcurrentShortageReissue(t *testi
 		GrantType: marketing.AdminGrantTypeVoucher, TargetUserID: uid,
 		VoucherType: marketing.VoucherTypeShipping1BoxFree, VoucherTitle: "Race Ship",
 		BenefitSpecJSON: json.RawMessage(`{"waive_boxes":1,"max_discount_minor":0}`),
-		ExpireDays: 10, GuaranteeMicroUSD: 5_000_000, EscrowPoolCode: poolCode, Reason: "shortage race",
+		ExpireDays:      10, GuaranteeMicroUSD: 5_000_000, EscrowPoolCode: poolCode, Reason: "shortage race",
 	}, "b9")
 	sagDone, _ := svc.ApproveAdminGrant(ctx, checker, sag.ID, "b10")
 	shipVID := *sagDone.ExecutedVoucherID
@@ -855,3 +855,53 @@ func TestMySQLTopupBestOfSavepointIsolationAndConcurrentShortageReissue(t *testi
 	}
 }
 
+func TestMySQLInviteeQuoteEligibility(t *testing.T) {
+	now := time.Now().UTC()
+	db, svc, gen, _, _, cleanup := openMarketingTestEnv(t, now)
+	defer cleanup()
+	uid, _ := seedTestUser(t, db, gen, now, false, false)
+	inviter, _ := seedTestUser(t, db, gen, now, true, false)
+	site := fmt.Sprintf("QA%d", uint64(uid)%1000000000)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO cnf_sites (site_code, site_name_i18n, currency, display_symbol, display_decimals, iana_timezone, languages_json, default_language, settlement_mode, is_enabled) SELECT ?,site_name_i18n,currency,display_symbol,display_decimals,iana_timezone,languages_json,default_language,settlement_mode,is_enabled FROM cnf_sites WHERE site_code='TH'", site)
+	exec("UPDATE bd_users SET site_code=? WHERE id IN (?,?)", site, uid, inviter)
+	exec("INSERT INTO cnf_site_policies(id,site_code,purpose,version,config_json,effective_at) VALUES (?,?,'FIRST_DEPOSIT',1,?,?)", uid, site, `{"enabled":true,"min_qualifying_minor":10000,"bonus_enabled":false}`, now.Add(-time.Hour))
+	exec("INSERT INTO br_treasury_escrow_pools(pool_code,site_code,currency) VALUES (?,?,'THB')", site, site)
+	exec("INSERT INTO mkt_referral_configs(id,site_code,currency,is_enabled,rebate_bps,monthly_friend_cap,monthly_rebate_cap_minor,escrow_pool_code,invitee_bonus_enabled,invitee_bonus_bps,invitee_bonus_cap_minor) VALUES (?,?,'THB',1,100,10,50000,?,1,500,650)", uid, site, site)
+	in := mktport.TopupBenefitQuoteInput{UserID: uid, SiteCode: site, Currency: "THB", CreditAmountMinor: 10000, NowUTC: now}
+	check := func(want int64) {
+		t.Helper()
+		q, err := svc.QuoteTopupBenefit(context.Background(), in)
+		if err != nil || q.BonusMinor != want || (want > 0 && q.WinningSource != "INVITEE_FIRST_DEPOSIT") || q.ShippingVouchers != 0 {
+			t.Fatalf("want %d, got %+v err %v", want, q, err)
+		}
+	}
+	check(0)
+	exec("INSERT INTO mkt_referral_bindings(id,site_code,inviter_user_id,invitee_user_id,referral_code,bound_at) VALUES (?,?,?,?,'ABCDEFGH',?)", uid, site, inviter, uid, now)
+	check(500)
+	in.CreditAmountMinor = 9999
+	check(0)
+	in.CreditAmountMinor = 20000
+	check(650)
+	in.FirstDepositCompleted = true
+	check(0)
+	in.FirstDepositCompleted = false
+	exec("UPDATE mkt_referral_configs SET invitee_bonus_enabled=0 WHERE id=?", uid)
+	check(0)
+	exec("UPDATE mkt_referral_configs SET invitee_bonus_enabled=1,is_enabled=0 WHERE id=?", uid)
+	check(0)
+	exec("UPDATE mkt_referral_configs SET is_enabled=1 WHERE id=?", uid)
+	exec("INSERT INTO bd_user_risk_profiles(user_id,site_code,sybil_reasons_json,flagged_sybil) VALUES (?,?,JSON_ARRAY(),1)", uid, site)
+	check(0)
+	exec("UPDATE bd_user_risk_profiles SET sybil_reviewed=1 WHERE user_id=?", uid)
+	check(650)
+	exec("UPDATE cnf_site_policies SET config_json=? WHERE id=?", `{"enabled":true,"min_qualifying_minor":10000,"bonus_enabled":true,"bonus_bps":100,"max_bonus_minor":500,"escrow_pool_code":"QA_POOL"}`, uid)
+	check(650)
+	exec("UPDATE bd_user_risk_profiles SET promo_restricted=1 WHERE user_id=?", uid)
+	check(0)
+}

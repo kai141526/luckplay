@@ -93,15 +93,16 @@ func (s *Service) getLatestFXRate(ctx context.Context, siteCode string, nowUTC t
 	}, true
 }
 
-func (s *Service) minorToMicroUSD(amountMinor int64, displayDecimals uint8, fx fxSnapInfo, hasFX bool, roundUp bool) int64 {
-	if hasFX && fx.SellRateMicro > 0 {
-		return ConvertMinorToMicroUSDByFX(amountMinor, displayDecimals, fx.SellRateMicro, roundUp)
+// Never invent a 1:1 FX rate for a budget debit.
+func (s *Service) minorToMicroUSD(amountMinor int64, displayDecimals uint8, fx fxSnapInfo, hasFX bool, roundUp bool) (int64, error) {
+	if !hasFX || fx.SellRateMicro <= 0 {
+		return 0, ErrFXUnavailable
 	}
-	// Fallback 1:1 USD cents when FX is absent in unit tests (never 0 when amountMinor > 0)
-	if amountMinor <= 0 {
-		return 0
+	amount := ConvertMinorToMicroUSDByFX(amountMinor, displayDecimals, fx.SellRateMicro, roundUp)
+	if amountMinor > 0 && amount <= 0 {
+		return 0, ErrInvalidInput
 	}
-	return ConvertMinorToMicroUSDByFX(amountMinor, displayDecimals, 1_000_000, roundUp)
+	return amount, nil
 }
 
 func (s *Service) verifyActiveEscrowPool(ctx context.Context, siteCode, poolCode string) error {
@@ -173,12 +174,18 @@ func (s *Service) UpsertVoucherTemplate(ctx context.Context, op adminauth.Operat
 		if strat.VoucherType() == VoucherTypeTopupBonus {
 			var sp TopupBonusSpec
 			_ = json.Unmarshal(normSpec, &sp)
-			guar = s.minorToMicroUSD(sp.MaxBonusMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+			guar, err = s.minorToMicroUSD(sp.MaxBonusMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+			if err != nil {
+				return VoucherTemplate{}, err
+			}
 		} else {
 			var sp Shipping1BoxSpec
 			_ = json.Unmarshal(normSpec, &sp)
 			if sp.MaxDiscountMinor > 0 {
-				guar = s.minorToMicroUSD(sp.MaxDiscountMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+				guar, err = s.minorToMicroUSD(sp.MaxDiscountMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+				if err != nil {
+					return VoucherTemplate{}, err
+				}
 			} else {
 				guar = 5_000_000
 			}
@@ -802,6 +809,7 @@ type PlayerWeeklyHubView struct {
 }
 
 type PlayerFirstDepositView struct {
+	UnlockEnabled         bool  `json:"unlock_enabled"`
 	Configured            bool  `json:"configured"`
 	Eligible              bool  `json:"eligible"`
 	ShowTopBannerHint     bool  `json:"show_top_banner_hint"`
@@ -825,15 +833,15 @@ type PlayerActiveTopupPeriodView struct {
 }
 
 type PlayerRewardsHub struct {
-	SiteCode             string                      `json:"site_code"`
-	Currency             string                      `json:"currency"`
-	DisplaySymbol        string                      `json:"display_symbol"`
-	DisplayDecimals      uint8                       `json:"display_decimals"`
-	HasClaimableReward   bool                        `json:"has_claimable_reward"`
-	AvailableVoucherCnt  int                         `json:"available_voucher_count"`
-	FirstDeposit         PlayerFirstDepositView      `json:"first_deposit"`
-	ActiveTopupPeriod    PlayerActiveTopupPeriodView `json:"active_topup_period"`
-	WeeklyCheckin        PlayerWeeklyHubView         `json:"weekly_checkin"`
+	SiteCode            string                      `json:"site_code"`
+	Currency            string                      `json:"currency"`
+	DisplaySymbol       string                      `json:"display_symbol"`
+	DisplayDecimals     uint8                       `json:"display_decimals"`
+	HasClaimableReward  bool                        `json:"has_claimable_reward"`
+	AvailableVoucherCnt int                         `json:"available_voucher_count"`
+	FirstDeposit        PlayerFirstDepositView      `json:"first_deposit"`
+	ActiveTopupPeriod   PlayerActiveTopupPeriodView `json:"active_topup_period"`
+	WeeklyCheckin       PlayerWeeklyHubView         `json:"weekly_checkin"`
 }
 
 func (s *Service) GetPlayerRewardsHub(ctx context.Context, siteCode string, userID idgen.ID) (PlayerRewardsHub, error) {
@@ -862,11 +870,11 @@ func (s *Service) GetPlayerRewardsHub(ctx context.Context, siteCode string, user
 	}
 
 	// 1. First-deposit welcome perk (missing FIRST_DEPOSIT never hides weekly check-in!)
-	if fd, ok, err := s.loadFirstDepositPolicy(ctx, s.db, site, now); err == nil && ok && fd.Enabled && fd.BonusEnabled {
+	if fd, ok, err := s.loadFirstDepositPolicy(ctx, s.db, site, now); err == nil && ok && fd.Enabled {
 		out.FirstDeposit = PlayerFirstDepositView{
-			Configured:            true,
+			UnlockEnabled: true, Configured: fd.BonusEnabled,
 			Eligible:              !firstDepCompleted,
-			ShowTopBannerHint:     fd.ShowTopBannerHint && !firstDepCompleted,
+			ShowTopBannerHint:     fd.BonusEnabled && fd.ShowTopBannerHint && !firstDepCompleted,
 			MinQualifyingMinor:    fd.MinQualifyingMinor,
 			BonusBps:              fd.BonusBps,
 			MaxBonusMinor:         fd.MaxBonusMinor,

@@ -1,6 +1,6 @@
 # Luckplay 全切片核心测试用例与验收总览（终版目录 · `04-test-cases-and-qa-catalog.md`）
 
-> **覆盖范围**：截至 S10.1，已完成 `39/41` 片。S9.1、S9.2 待启动。
+> **覆盖范围**：截至 S10.3，已完成 `41/43` 片。S9.1、S9.2 待启动。
 > **截至 S8.6 的历史验收**：全仓自动化测试套件均已在本地实跑全绿，含本机 MySQL 8 `0001~0021` 迁移往返验收、全流程浏览器 E2E 实点验收、以及 5 大高并发资金+边补库存边抽卡真库连续 3 轮零死锁压测。
 > **上级总入口**：[INDEX.md](INDEX.md) · [00-top0-invariants.md](00-top0-invariants.md) · [03-prod-env-and-third-party-config.md](03-prod-env-and-third-party-config.md)
 
@@ -158,3 +158,8 @@
 - MySQL 8 独立测试库完成 0024 up/down/up。DEADLINE_TEST_DSN 仅指向空闲的 lpqa_s102_ 专库，执行 go test -count=1 -v ./internal/platform/deadline。验证两实例单次领取、到期前不执行、提前与延长、取消后重挂、旧令牌拒绝、崩溃租约回收、重试耗尽死信。一次本机模拟启动处理 32 条已逾期空业务任务约 504 ms，不含渠道延迟，不代表生产吞吐。
 - MYSQL_DSN 指向独立测试库运行 cashier、shipping、cashout、draw、vaultdisp、jobops 等包。验证充值关单和重复回调、渠道未确认不回库、明确未付恢复原期限、补登记重跑、旧租约回滚、现货只释放一次、扫描间隔越界和旧版本冲突。独立审查后补充锁后取时、渠道响应单号校验、折现撤销及临时锁定与补登记并发保护。
 - Chromium 实际登录隔离 Admin，调整 1 → 3 → 1 秒，两次 PUT 均为 200，页面可见测试死信和降级。两个独立 Worker 进程同时启动，对同一条测试死信仅生成 1 条 DEADLINE_FAILED 告警。Web 使用模拟会话和待支付记录，停留跨过截止点由待支付变成已过期，刷新后保持。Go 全量测试与 vet、双端测试、类型检查、构建和 demo JS 语法检查通过。未连接真实第三方，未做生产容量压测。
+
+## S10.3 邀请与首充权益专项回归
+
+- 测试库运行 TestMySQLInviteeQuoteEligibility，覆盖未绑定、低于门槛、等于门槛、封顶、已完成首充、总开关、子开关、风控拦截与复核、普通欢迎礼同时启用。TestFutureVersionDoesNotDisplaceEffectiveRate 和 TestNoBudgetConversionWithoutFX 覆盖版本生效边界、无可用汇率拒绝换算。
+- Web 和 Admin 分别执行 npm test、npm run typecheck、npm run build。以 [S10.3](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.3-invite-and-first-deposit.md) 的流程验证链接注册、可清除、手机续绑、老账号、重复回调、关停及预算耗尽。详见 [营销核验记录](QA-20261227-marketing.md)。

@@ -53,6 +53,53 @@ func (s *Service) loadFirstDepositPolicy(ctx context.Context, q dbQuerier, siteC
 	return parsed, true, nil
 }
 
+// Keep the S8.6 gate inside the caller's transaction. This affects marketing
+// gifts only. Cashier independently settles principal and unlocks the wallet.
+func (s *Service) eligibleFirstDepositPolicy(ctx context.Context, q dbQuerier, site string, user idgen.ID, now time.Time) (siteconfig.FirstDepositPolicyConfig, bool, error) {
+	fd, ok, err := s.loadFirstDepositPolicy(ctx, q, site, now)
+	if err != nil || !ok || !fd.Enabled {
+		return fd, ok, err
+	}
+	var blocked bool
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM bd_user_risk_profiles WHERE user_id=?
+ AND is_delete=0 AND is_internal_exempt=0 AND (promo_restricted=1 OR (flagged_sybil=1 AND sybil_reviewed=0)))`, user).Scan(&blocked)
+	if err != nil || blocked {
+		return siteconfig.FirstDepositPolicyConfig{}, false, err
+	}
+	return fd, true, nil
+}
+
+// The referral code itself is never proof of eligibility. Read the authenticated
+// player's binding and both switches again in the payment transaction. Only
+// a qualifying first deposit participates, even when the general gift is off.
+func (s *Service) inviteeCandidate(ctx context.Context, q dbQuerier, site string, user idgen.ID, amount int64, fd siteconfig.FirstDepositPolicyConfig) (BonusCandidate, error) {
+	var c BonusCandidate
+	if !fd.Enabled || amount < fd.MinQualifyingMinor {
+		return c, nil
+	}
+	var bps, capMinor int64
+	var binding idgen.ID
+	err := q.QueryRowContext(ctx, `SELECT b.id,c.invitee_bonus_bps,c.invitee_bonus_cap_minor,c.escrow_pool_code
+ FROM mkt_referral_bindings b JOIN mkt_referral_configs c ON c.site_code=b.site_code
+ WHERE b.invitee_user_id=? AND b.site_code=? AND b.is_delete=0 AND b.inviter_user_id<>b.invitee_user_id
+ AND c.is_delete=0 AND c.is_enabled=1 AND c.invitee_bonus_enabled=1`, user, site).Scan(&binding, &bps, &capMinor, &c.EscrowPoolCode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	if bps < 1 || bps > 10000 || capMinor <= 0 {
+		return c, nil
+	}
+	c.Source = "INVITEE_FIRST_DEPOSIT"
+	c.CampaignID = binding.String()
+	c.Label = "Invitee first deposit bonus"
+	c.BonusMinor = CalcCappedBpsBonusMinor(amount, fd.MinQualifyingMinor, bps, capMinor)
+	c.Priority = 4 // Preserve the existing offer on equal value.
+	return c, nil
+}
+
 func (s *Service) QuoteTopupBenefit(ctx context.Context, in mktport.TopupBenefitQuoteInput) (mktport.TopupBenefitQuote, error) {
 	site := strings.ToUpper(strings.TrimSpace(in.SiteCode))
 	now := in.NowUTC.UTC()
@@ -61,7 +108,16 @@ func (s *Service) QuoteTopupBenefit(ctx context.Context, in mktport.TopupBenefit
 	var shipVoucherCount int64
 	// 1. First-deposit welcome perk (only if not yet completed)
 	if !in.FirstDepositCompleted {
-		if fd, ok, err := s.loadFirstDepositPolicy(ctx, s.db, site, now); err == nil && ok && fd.Enabled && fd.BonusEnabled && in.CreditAmountMinor >= fd.MinQualifyingMinor {
+		fd, ok, err := s.eligibleFirstDepositPolicy(ctx, s.db, site, in.UserID, now)
+		if err != nil {
+			return mktport.TopupBenefitQuote{}, err
+		}
+		if c, e := s.inviteeCandidate(ctx, s.db, site, in.UserID, in.CreditAmountMinor, fd); e != nil {
+			return mktport.TopupBenefitQuote{}, e
+		} else if c.BonusMinor > 0 {
+			candidates = append(candidates, c)
+		}
+		if ok && fd.Enabled && fd.BonusEnabled && in.CreditAmountMinor >= fd.MinQualifyingMinor {
 			if fd.BonusBps > 0 && fd.MaxBonusMinor > 0 {
 				b := CalcCappedBpsBonusMinor(in.CreditAmountMinor, fd.MinQualifyingMinor, fd.BonusBps, fd.MaxBonusMinor)
 				if b > 0 {
@@ -230,7 +286,16 @@ func (s *Service) SettleTopupBenefitTx(ctx context.Context, tx *sql.Tx, in mktpo
 	var fdPolicy siteconfig.FirstDepositPolicyConfig
 	var hasFD bool
 	if in.JustUnlockedFirstDep {
-		if fd, ok, err := s.loadFirstDepositPolicy(ctx, tx, site, now); err == nil && ok && fd.Enabled && fd.BonusEnabled && in.CreditAmountMinor >= fd.MinQualifyingMinor {
+		fd, ok, err := s.eligibleFirstDepositPolicy(ctx, tx, site, in.UserID, now)
+		if err != nil {
+			return out, err
+		}
+		if c, e := s.inviteeCandidate(ctx, tx, site, in.UserID, in.CreditAmountMinor, fd); e != nil {
+			return out, e
+		} else if c.BonusMinor > 0 {
+			candidates = append(candidates, c)
+		}
+		if ok && fd.Enabled && fd.BonusEnabled && in.CreditAmountMinor >= fd.MinQualifyingMinor {
 			fdPolicy = fd
 			hasFD = true
 			if fd.BonusBps > 0 && fd.MaxBonusMinor > 0 {

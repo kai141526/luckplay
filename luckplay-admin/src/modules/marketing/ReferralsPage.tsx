@@ -1,3 +1,4 @@
+import { validInviteeBonus } from './inviteeBonus';
 import { useCallback, useEffect, useState } from 'react';
 import { adminFetch, hasPerm, type Operator, type Site } from '../../app/api';
 import {
@@ -15,6 +16,9 @@ interface ReferralConfigDTO {
   site_code: string;
   currency: string;
   is_enabled: boolean;
+  invitee_bonus_enabled: boolean;
+  invitee_bonus_bps: number;
+  invitee_bonus_cap_minor: number;
   rebate_bps: number;
   monthly_friend_cap: number;
   monthly_rebate_cap_minor: number;
@@ -72,6 +76,9 @@ export function ReferralsPage({ operator, perms, sites, activeSite }: Props) {
   // Edit Config Modal
   const [editOpen, setEditOpen] = useState(false);
   const [enabled, setEnabled] = useState(true);
+  const [gift, setGift] = useState(false);
+  const [giftRate, setGiftRate] = useState('0');
+  const [giftCap, setGiftCap] = useState('0');
   const [rebateBps, setRebateBps] = useState('200');
   const [friendCap, setFriendCap] = useState('20');
   const [rebateCapMinor, setRebateCapMinor] = useState('50000');
@@ -117,6 +124,9 @@ export function ReferralsPage({ operator, perms, sites, activeSite }: Props) {
 
   function openEditConfig() {
     setEnabled(cfg ? cfg.is_enabled : true);
+    setGift(cfg?.invitee_bonus_enabled ?? false);
+    setGiftRate(String(cfg?.invitee_bonus_bps ?? 0));
+    setGiftCap(String(cfg?.invitee_bonus_cap_minor ?? 0));
     setRebateBps(String(cfg?.rebate_bps ?? 200));
     setFriendCap(String(cfg?.monthly_friend_cap ?? 20));
     setRebateCapMinor(String(cfg?.monthly_rebate_cap_minor ?? 50000));
@@ -132,6 +142,10 @@ export function ReferralsPage({ operator, perms, sites, activeSite }: Props) {
       setToast({ kind: 'err', text: '返佣比例需在 1~2000（0.01%~20%），人数与金额上限须为正整数。' });
       return;
     }
+    if (!validInviteeBonus(gift, gift ? Number(giftRate) : 0, gift ? Number(giftCap) : 0)) {
+      setToast({kind:'err', text:'加赠比例须为 1～10000 基点，上限须为正整数最小货币单位。'});
+      return;
+    }
     if (!poolCode) {
       setToast({ kind: 'err', text: '请选择绑定托管预算池。' });
       return;
@@ -141,6 +155,7 @@ export function ReferralsPage({ operator, perms, sites, activeSite }: Props) {
       description: '保存后将立即按新规则核算与发放本月好友邀请返佣。',
       summary: [
         { label: '活动状态', value: enabled ? '启用中' : '暂停（允许注册，暂停新绑定）' },
+        { label: '受邀人首充加赠', value: enabled && gift ? formatBpsPercent(Number(giftRate)) + '，最高 ' + formatMinorUnits(Number(giftCap),decimals,symbol) : '关闭' },
         { label: '一级返佣比例', value: formatBpsPercent(bps) },
         { label: '单月有效好友上限', value: `${fCap} 人` },
         { label: '单月返佣金额封顶', value: formatMinorUnits(rCap, decimals, symbol) },
@@ -153,6 +168,9 @@ export function ReferralsPage({ operator, perms, sites, activeSite }: Props) {
           body: JSON.stringify({
             site_code: activeSite,
             is_enabled: enabled,
+            invitee_bonus_enabled: gift,
+            invitee_bonus_bps: gift ? Number(giftRate) : 0,
+            invitee_bonus_cap_minor: gift ? Number(giftCap) : 0,
             rebate_bps: bps,
             monthly_friend_cap: fCap,
             monthly_rebate_cap_minor: rCap,
@@ -240,7 +258,7 @@ export function ReferralsPage({ operator, perms, sites, activeSite }: Props) {
         {!cfg ? (
           <div className="luka-empty">当前站点尚未配置好友邀请规则，点击右上角「编辑邀请规则」即可启用。</div>
         ) : (
-          <div className="luka-kpi-3" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+          <div className="luka-kpi-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))' }}>
             <div>
               <div className="luka-field-hint">一级返佣比例</div>
               <strong style={{ fontSize: 20 }}>{formatBpsPercent(cfg.rebate_bps)}</strong>
@@ -252,6 +270,10 @@ export function ReferralsPage({ operator, perms, sites, activeSite }: Props) {
             <div>
               <div className="luka-field-hint">单月返佣金额封顶</div>
               <strong style={{ fontSize: 20 }}>{formatMinorUnits(cfg.monthly_rebate_cap_minor, decimals, symbol)}</strong>
+            </div>
+            <div>
+              <div className="luka-field-hint">受邀人首充加赠</div>
+              <strong>{cfg.is_enabled && cfg.invitee_bonus_enabled ? formatBpsPercent(cfg.invitee_bonus_bps) + '，最高 ' + formatMinorUnits(cfg.invitee_bonus_cap_minor, decimals, symbol) : '关闭'}</strong>
             </div>
             <div>
               <div className="luka-field-hint">绑定托管预算池</div>
@@ -371,6 +393,17 @@ export function ReferralsPage({ operator, perms, sites, activeSite }: Props) {
                 <span>单月返佣金额封顶（最小货币单位）</span>
                 <input className="luka-input" type="number" min={1} value={rebateCapMinor} onChange={(e) => setRebateCapMinor(e.target.value)} />
               </label>
+              <label className="luka-span-full" style={{display:'flex',flexDirection:'row',alignItems:'center',gap:8}}>
+                <input type="checkbox" checked={gift} onChange={e=>setGift(e.target.checked)} />
+                <span>受邀人首充加赠</span>
+              </label>
+              <div className="luka-field-hint luka-span-full">仅在邀请活动和全站首充策略均启用时生效。沿用站点单笔首充门槛和本页预算池，按到账时配置与其他充值赠金择优，不叠加。关闭后不追回历史奖励。</div>
+              {gift && <>
+                <label><span>受邀人加赠比例（基点，100 = 1%）</span>
+                  <input className="luka-input" type="number" min={1} max={10000} value={giftRate} onChange={e=>setGiftRate(e.target.value)} /></label>
+                <label><span>单人加赠上限（最小货币单位）</span>
+                  <input className="luka-input" type="number" min={1} value={giftCap} onChange={e=>setGiftCap(e.target.value)} /></label>
+              </>}
               <label>
                 <span>绑定托管预算池</span>
                 <select className="luka-select" value={poolCode} onChange={(e) => setPoolCode(e.target.value)}>

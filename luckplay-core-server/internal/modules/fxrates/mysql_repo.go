@@ -41,14 +41,19 @@ func scanRate(s interface{ Scan(...any) error }) (RateVersion, error) {
 }
 
 func (r *MySQLRepository) GetActiveRate(ctx context.Context, siteCode string) (RateVersion, bool, error) {
+	return r.GetRateAt(ctx, siteCode, time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC))
+}
+
+// Filter before LIMIT so a higher, future version cannot hide a valid rate.
+func (r *MySQLRepository) GetRateAt(ctx context.Context, siteCode string, at time.Time) (RateVersion, bool, error) {
 	row := r.db.QueryRowContext(ctx, `
 		SELECT id, site_code, currency, version, buy_rate_micro, sell_rate_micro,
 		       fiat_payout_fee_minor, usdt_trc20_fee_micro_usd, usdt_bep20_fee_micro_usd,
 		       approval_id, effective_at, create_by, created_at
 		FROM cnf_fx_rate_versions
-		WHERE site_code = ? AND is_delete = 0
-		ORDER BY version DESC
-		LIMIT 1`, siteCode)
+		WHERE site_code = ? AND is_delete = 0 AND effective_at<=?
+ ORDER BY version DESC
+ LIMIT 1`, siteCode, at.UTC())
 	rv, err := scanRate(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

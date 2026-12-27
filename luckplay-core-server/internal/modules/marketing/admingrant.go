@@ -127,7 +127,10 @@ func (s *Service) CreateAdminGrant(ctx context.Context, maker adminauth.Operator
 			return AdminGrant{}, fmt.Errorf("%w: amount_minor must be > 0", ErrInvalidInput)
 		}
 		amountMinor = req.AmountMinor
-		guaranteeMicro = s.minorToMicroUSD(amountMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+		guaranteeMicro, err = s.minorToMicroUSD(amountMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+		if err != nil {
+			return AdminGrant{}, err
+		}
 		specPayload = []byte("{}")
 		actionType = CoSignActionDirectCredit
 	} else {
@@ -183,7 +186,10 @@ func (s *Service) CreateAdminGrant(ctx context.Context, maker adminauth.Operator
 		}
 		if guaranteeMicro <= 0 {
 			if amountMinor > 0 {
-				guaranteeMicro = s.minorToMicroUSD(amountMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+				guaranteeMicro, err = s.minorToMicroUSD(amountMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+				if err != nil {
+					return AdminGrant{}, err
+				}
 			} else {
 				guaranteeMicro = 5_000_000
 			}

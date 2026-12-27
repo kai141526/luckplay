@@ -490,7 +490,10 @@ func (s *Service) ClaimWeeklyCheckin(ctx context.Context, in ClaimWeeklyCheckinI
 	switch dayCfg.RewardType {
 	case WeeklyRewardCredits:
 		rewardMinor = dayCfg.AmountMinor
-		costMicro = s.minorToMicroUSD(rewardMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+		costMicro, err = s.minorToMicroUSD(rewardMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+		if err != nil {
+			return WeeklyLoginClaim{}, err
+		}
 		var fxIDPtr *idgen.ID
 		if hasFX {
 			fxIDPtr = &fxSnap.ID
@@ -526,7 +529,10 @@ func (s *Service) ClaimWeeklyCheckin(ctx context.Context, in ClaimWeeklyCheckinI
 		costMicro = dayCfg.GuaranteeMicroUSD
 		if costMicro <= 0 {
 			if rewardMinor > 0 {
-				costMicro = s.minorToMicroUSD(rewardMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+				costMicro, err = s.minorToMicroUSD(rewardMinor, st.DisplayDecimals, fxSnap, hasFX, true)
+				if err != nil {
+					return WeeklyLoginClaim{}, err
+				}
 			} else {
 				costMicro = 5_000_000 // $5 conservative 1-box waiver guarantee fallback
 			}

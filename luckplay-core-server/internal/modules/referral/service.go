@@ -29,24 +29,27 @@ const (
 )
 
 var (
-	ErrInvalidInput         = errors.New("referral: invalid input")
-	ErrNotFound             = errors.New("referral: not found")
-	ErrReferralPaused       = errors.New("referral: referral program is paused or unconfigured for this site")
-	ErrCodeNotFound         = errors.New("referral: referral code not found")
-	ErrSelfReferral         = errors.New("referral: cannot bind your own referral code")
-	ErrMutualReferral       = errors.New("referral: mutual referral between two accounts is forbidden")
-	ErrSiteMismatch         = errors.New("referral: cross-site referral is forbidden")
-	ErrAlreadyBound         = errors.New("referral: referral code already bound to this account")
-	ErrBindWindowExpired    = errors.New("referral: referral code can only be bound within 5 minutes of registration")
-	ErrFirstDepositDone     = errors.New("referral: referral code cannot be bound after first deposit")
-	ErrAccountFrozen        = errors.New("referral: account is frozen")
-	ErrNothingToClaim       = errors.New("referral: no claimable referral rebate available")
-	ErrEscrowPoolInvalid    = errors.New("referral: escrow pool not found or inactive")
-	ErrFXUnavailable        = errors.New("referral: active FX rate unavailable")
-	ErrPromoRiskRestricted  = errors.New("referral: account is restricted from promotional rewards")
+	ErrInvalidInput        = errors.New("referral: invalid input")
+	ErrNotFound            = errors.New("referral: not found")
+	ErrReferralPaused      = errors.New("referral: referral program is paused or unconfigured for this site")
+	ErrCodeNotFound        = errors.New("referral: referral code not found")
+	ErrSelfReferral        = errors.New("referral: cannot bind your own referral code")
+	ErrMutualReferral      = errors.New("referral: mutual referral between two accounts is forbidden")
+	ErrSiteMismatch        = errors.New("referral: cross-site referral is forbidden")
+	ErrAlreadyBound        = errors.New("referral: referral code already bound to this account")
+	ErrBindWindowExpired   = errors.New("referral: referral code can only be bound within 5 minutes of registration")
+	ErrFirstDepositDone    = errors.New("referral: referral code cannot be bound after first deposit")
+	ErrAccountFrozen       = errors.New("referral: account is frozen")
+	ErrNothingToClaim      = errors.New("referral: no claimable referral rebate available")
+	ErrEscrowPoolInvalid   = errors.New("referral: escrow pool not found or inactive")
+	ErrFXUnavailable       = errors.New("referral: active FX rate unavailable")
+	ErrPromoRiskRestricted = errors.New("referral: account is restricted from promotional rewards")
 )
 
 type Config struct {
+	InviteeBonusEnabled   bool      `json:"invitee_bonus_enabled"`
+	InviteeBonusBps       int64     `json:"invitee_bonus_bps"`
+	InviteeBonusCapMinor  int64     `json:"invitee_bonus_cap_minor"`
 	ID                    idgen.ID  `json:"id"`
 	SiteCode              string    `json:"site_code"`
 	Currency              string    `json:"currency"`
@@ -60,6 +63,9 @@ type Config struct {
 }
 
 type PublicOffer struct {
+	InviteeBonusEnabled   bool   `json:"invitee_bonus_enabled"`
+	InviteeBonusBps       int64  `json:"invitee_bonus_bps"`
+	InviteeBonusCapMinor  int64  `json:"invitee_bonus_cap_minor"`
 	SiteCode              string `json:"site_code"`
 	Currency              string `json:"currency"`
 	DisplaySymbol         string `json:"display_symbol"`
@@ -112,28 +118,28 @@ type ClaimResult struct {
 }
 
 type AdminBindingRow struct {
-	ID              idgen.ID  `json:"id"`
-	SiteCode        string    `json:"site_code"`
-	InviterUID      string    `json:"inviter_uid"`
-	InviteeUID      string    `json:"invitee_uid"`
-	ReferralCode    string    `json:"referral_code"`
-	BoundAt         time.Time `json:"bound_at"`
+	ID           idgen.ID  `json:"id"`
+	SiteCode     string    `json:"site_code"`
+	InviterUID   string    `json:"inviter_uid"`
+	InviteeUID   string    `json:"invitee_uid"`
+	ReferralCode string    `json:"referral_code"`
+	BoundAt      time.Time `json:"bound_at"`
 }
 
 type AdminAccrualRow struct {
-	ID            idgen.ID  `json:"id"`
-	AccrualNo     string    `json:"accrual_no"`
-	SiteCode      string    `json:"site_code"`
-	MonthKey      string    `json:"month_key"`
-	InviterUID    string    `json:"inviter_uid"`
-	InviteeUID    string    `json:"invitee_uid"`
-	Currency      string    `json:"currency"`
-	BaseMinor     int64     `json:"base_minor"`
-	RebateBps     int64     `json:"rebate_bps"`
-	RebateMinor   int64     `json:"rebate_minor"`
-	CostMicroUSD  int64     `json:"cost_micro_usd"`
-	CreditBucket  string    `json:"credit_bucket"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID           idgen.ID  `json:"id"`
+	AccrualNo    string    `json:"accrual_no"`
+	SiteCode     string    `json:"site_code"`
+	MonthKey     string    `json:"month_key"`
+	InviterUID   string    `json:"inviter_uid"`
+	InviteeUID   string    `json:"invitee_uid"`
+	Currency     string    `json:"currency"`
+	BaseMinor    int64     `json:"base_minor"`
+	RebateBps    int64     `json:"rebate_bps"`
+	RebateMinor  int64     `json:"rebate_minor"`
+	CostMicroUSD int64     `json:"cost_micro_usd"`
+	CreditBucket string    `json:"credit_bucket"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type Service struct {
@@ -243,11 +249,16 @@ func (s *Service) GetPublicOffer(ctx context.Context, siteCode string) (PublicOf
 	}
 	var enabledInt int
 	err = s.db.QueryRowContext(ctx, `
-		SELECT is_enabled, rebate_bps, monthly_friend_cap, monthly_rebate_cap_minor
+		SELECT is_enabled, rebate_bps, monthly_friend_cap, monthly_rebate_cap_minor,invitee_bonus_enabled,invitee_bonus_bps,invitee_bonus_cap_minor
 		FROM mkt_referral_configs WHERE site_code = ? AND is_delete = 0`, site).
-		Scan(&enabledInt, &out.RebateBps, &out.MonthlyFriendCap, &out.MonthlyRebateCapMinor)
+		Scan(&enabledInt, &out.RebateBps, &out.MonthlyFriendCap, &out.MonthlyRebateCapMinor, &out.InviteeBonusEnabled, &out.InviteeBonusBps, &out.InviteeBonusCapMinor)
 	if err == nil {
 		out.Enabled = enabledInt == 1
+		if !out.Enabled || !out.InviteeBonusEnabled {
+			out.InviteeBonusEnabled = false
+			out.InviteeBonusBps = 0
+			out.InviteeBonusCapMinor = 0
+		}
 	}
 	return out, nil
 }
@@ -868,6 +879,9 @@ func (s *Service) ClaimMyRebates(ctx context.Context, siteCode string, inviterID
 // ==================== Admin Referral Config & Audit ====================
 
 type UpsertConfigRequest struct {
+	InviteeBonusEnabled   bool   `json:"invitee_bonus_enabled"`
+	InviteeBonusBps       int64  `json:"invitee_bonus_bps"`
+	InviteeBonusCapMinor  int64  `json:"invitee_bonus_cap_minor"`
 	SiteCode              string `json:"site_code"`
 	IsEnabled             bool   `json:"is_enabled"`
 	RebateBps             int64  `json:"rebate_bps"`
@@ -884,9 +898,9 @@ func (s *Service) GetAdminConfig(ctx context.Context, op adminauth.Operator, sit
 	var c Config
 	var en int
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, site_code, currency, is_enabled, rebate_bps, monthly_friend_cap, monthly_rebate_cap_minor, escrow_pool_code, version, updated_at
+		SELECT id, site_code, currency, is_enabled, rebate_bps, monthly_friend_cap, monthly_rebate_cap_minor, escrow_pool_code, version, updated_at,invitee_bonus_enabled,invitee_bonus_bps,invitee_bonus_cap_minor
 		FROM mkt_referral_configs WHERE site_code = ? AND is_delete = 0`, site).
-		Scan(&c.ID, &c.SiteCode, &c.Currency, &en, &c.RebateBps, &c.MonthlyFriendCap, &c.MonthlyRebateCapMinor, &c.EscrowPoolCode, &c.Version, &c.UpdatedAt)
+		Scan(&c.ID, &c.SiteCode, &c.Currency, &en, &c.RebateBps, &c.MonthlyFriendCap, &c.MonthlyRebateCapMinor, &c.EscrowPoolCode, &c.Version, &c.UpdatedAt, &c.InviteeBonusEnabled, &c.InviteeBonusBps, &c.InviteeBonusCapMinor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -901,6 +915,9 @@ func (s *Service) UpsertAdminConfig(ctx context.Context, op adminauth.Operator, 
 	site := strings.ToUpper(strings.TrimSpace(req.SiteCode))
 	if !op.CanAccessSite(site) {
 		return Config{}, adminauth.ErrSiteForbidden
+	}
+	if req.InviteeBonusBps < 0 || req.InviteeBonusBps > 10000 || req.InviteeBonusCapMinor < 0 || req.InviteeBonusCapMinor > 9007199254740991 || (req.InviteeBonusEnabled && (req.InviteeBonusBps == 0 || req.InviteeBonusCapMinor == 0)) {
+		return Config{}, fmt.Errorf("%w: invitee bonus requires 1..10000 bps and a positive cap in minor units", ErrInvalidInput)
 	}
 	if req.RebateBps < 1 || req.RebateBps > 2000 || req.MonthlyFriendCap < 1 || req.MonthlyRebateCapMinor <= 0 {
 		return Config{}, fmt.Errorf("%w: rebate_bps in 1..2000, monthly_friend_cap>=1, monthly_rebate_cap_minor>0 required", ErrInvalidInput)
@@ -934,10 +951,10 @@ func (s *Service) UpsertAdminConfig(ctx context.Context, op adminauth.Operator, 
 		if _, err := s.db.ExecContext(ctx, `
 			INSERT INTO mkt_referral_configs (
 				id, site_code, currency, is_enabled, rebate_bps, monthly_friend_cap, monthly_rebate_cap_minor,
-				escrow_pool_code, version, is_delete, create_by, update_by, created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)`,
+				escrow_pool_code, version, is_delete, create_by, update_by, created_at, updated_at,invitee_bonus_enabled,invitee_bonus_bps,invitee_bonus_cap_minor
+ ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?,?,?,?)`,
 			newID, site, st.Currency, enInt, req.RebateBps, req.MonthlyFriendCap, req.MonthlyRebateCapMinor,
-			poolCode, actor, actor, now, now); err != nil {
+			poolCode, actor, actor, now, now, req.InviteeBonusEnabled, req.InviteeBonusBps, req.InviteeBonusCapMinor); err != nil {
 			return Config{}, err
 		}
 		existID = newID
@@ -946,8 +963,8 @@ func (s *Service) UpsertAdminConfig(ctx context.Context, op adminauth.Operator, 
 		if _, err := s.db.ExecContext(ctx, `
 			UPDATE mkt_referral_configs
 			SET is_enabled = ?, rebate_bps = ?, monthly_friend_cap = ?, monthly_rebate_cap_minor = ?,
-			    escrow_pool_code = ?, version = version + 1, update_by = ?, updated_at = ?
-			WHERE id = ?`, enInt, req.RebateBps, req.MonthlyFriendCap, req.MonthlyRebateCapMinor, poolCode, actor, now, existID); err != nil {
+			    escrow_pool_code = ?, version = version + 1, update_by = ?, updated_at = ?,invitee_bonus_enabled=?,invitee_bonus_bps=?,invitee_bonus_cap_minor=?
+			WHERE id = ?`, enInt, req.RebateBps, req.MonthlyFriendCap, req.MonthlyRebateCapMinor, poolCode, actor, now, req.InviteeBonusEnabled, req.InviteeBonusBps, req.InviteeBonusCapMinor, existID); err != nil {
 			return Config{}, err
 		}
 		existVer++
@@ -956,10 +973,11 @@ func (s *Service) UpsertAdminConfig(ctx context.Context, op adminauth.Operator, 
 	}
 
 	out := Config{
-		ID:                    existID,
-		SiteCode:              site,
-		Currency:              st.Currency,
-		IsEnabled:             req.IsEnabled,
+		ID:                  existID,
+		SiteCode:            site,
+		Currency:            st.Currency,
+		IsEnabled:           req.IsEnabled,
+		InviteeBonusEnabled: req.InviteeBonusEnabled, InviteeBonusBps: req.InviteeBonusBps, InviteeBonusCapMinor: req.InviteeBonusCapMinor,
 		RebateBps:             req.RebateBps,
 		MonthlyFriendCap:      req.MonthlyFriendCap,
 		MonthlyRebateCapMinor: req.MonthlyRebateCapMinor,

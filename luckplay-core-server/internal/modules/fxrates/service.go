@@ -135,12 +135,5 @@ func (s *Service) GetEffectiveRate(ctx context.Context, siteCode string, nowUTC 
 	if site == "" {
 		return RateVersion{}, false, nil
 	}
-	cur, ok, err := s.repo.GetActiveRate(ctx, site)
-	if err != nil || !ok {
-		return RateVersion{}, false, err
-	}
-	if cur.EffectiveAt.After(nowUTC.UTC()) {
-		return RateVersion{}, false, nil
-	}
-	return cur, true, nil
+	return s.repo.GetRateAt(ctx, site, nowUTC.UTC())
 }
