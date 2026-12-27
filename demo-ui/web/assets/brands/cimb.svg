@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+<rect width="40" height="40" rx="9.5" fill="#790008"/>
+<g transform="translate(-0.7, 38.8) scale(1.52, -1.52)">
+  <g transform="matrix(1.0415705,0,0,1,17.441846,18.519842)"><path d="m 0,0 -11.499,0 5.089,-6.73 11.499,0 L 0,0 z" fill="#FFFFFF"/></g>
+  <g transform="matrix(1.0415705,0,0,1,22.741877,11.790242)"><path d="m 0,0 -11.498,0 -5.089,-6.726 11.498,0 L 0,0 z" fill="#ED1D24"/></g>
+</g>
+</svg>

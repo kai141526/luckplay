@@ -341,13 +341,14 @@ window.PV_PACKS = (function () {
         <img class="contents-thumb" src="${D.esc(pack.customCoverUrl || (window.PV_FOIL ? window.PV_FOIL.getSwatchFoilDataUrl(pack.foilSkin || 'lux-obsidian-24k') : pack.img))}" alt="${D.esc(packDispName)}" style="object-fit:contain">
         <h2 style="margin:0;font-family:var(--font-display);font-size:1.12rem">${I.t(state.lang, 'whatsInside')}</h2>
         <span class="pill num">${pool.length}</span>
+        <span class="pill" data-no-i18n="1" style="font-size:0.72rem">${I.pick(state.lang, { en: 'Per-Card Exact Odds', th: 'เปิดเผยโอกาสการ์ดแต่ละใบ', ms: 'Peluang Tepat Setiap Kad', 'zh-Hans': '单卡精确概率公开', 'zh-Hant': '單卡精確機率公開' })}</span>
       </div>
       <button type="button" class="btn-ghost" id="stage-ticket-table-btn" style="min-height:44px;padding:0 12px;font-size:0.8rem" data-no-i18n="1">${D.ICONS.shield}<span>${I.pick(state.lang, { en: 'Ticket Table', th:'ตารางช่วงหมายเลข', ms: 'Jadual Tiket', 'zh-Hans': '查看票段表', 'zh-Hant': '查看票段表' })}</span></button>
     </div>
     <div class="contents-grid">
       ${pool.map(function (it) {
         return `<button type="button" class="catalog-tile pool-tile" data-tier="${D.esc(it.tier)}" data-prod-id="${D.esc(it.id)}">
-          <span class="pool-labels">${SL.tierBadge(it.tier, state.lang)}<span class="pool-odds num">${D.esc(it.odds)}</span></span>
+          <span class="pool-labels is-sku-odds-only"><span class="pool-sku-odds num">${D.esc(it.odds)}</span></span>
           <span class="catalog-art" aria-hidden="true">${SL.renderPrizeArt(it, 'sz-grid')}</span>
           <span class="catalog-name">${D.esc(PV_VAULT_UI.playerTitle(it,state.lang))}</span>
           <strong class="catalog-value num"><small class="fmv-label">${review().standard(it)?.note?D.esc(review().standard(it).note):'FMV'}</small> ${['expired','invalid'].includes(review()?.reviews.get(it.id))?'—':D.fmtMoney(it.valRM, state.site).replace(/^RM /,'฿')}</strong>

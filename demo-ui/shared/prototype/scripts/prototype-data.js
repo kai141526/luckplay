@@ -257,7 +257,17 @@ window.PV_DATA = (function () {
   }
   function buildCompiledRows(pack, weights, formFilter, poolMode) {
     const cands = getCandidateSkus(pack, formFilter, poolMode);
-    if (!cands.length) return { rows: [], meta: { evRM: 0, rtpPct: 0, netMarginPct: 0 } };
+    if (!cands.length) {
+      return {
+        rows: [],
+        meta: {
+          evRM: 0, rtpPct: 0, netMarginPct: 0,
+          totalTickets: 0, deltaTickets: -T1E8, sumValid: false, invalidSkuCount: 0,
+          allocMode: (pack && pack.allocMode) || 'EQUAL_IN_TIER',
+          tierTotals: { chase: 0, epic: 0, rare: 0, base: 0 }
+        }
+      };
+    }
     const tiers = { base: [], rare: [], epic: [], chase: [] };
     const tierMap = poolMode === 'CURATED' && pack && pack.curatedTierMap ? pack.curatedTierMap : null;
     const tierOf = function (it) {
@@ -266,24 +276,83 @@ window.PV_DATA = (function () {
     };
     const tierLabels = { chase: '大奖档 Chase', epic: '史诗档 Epic', rare: '稀有档 Rare', base: '基础档 Base' };
     cands.forEach(function (it) { tiers[tierOf(it)].push(it); });
-    const effW = Object.assign({ chase: 0.3, epic: 2.4, rare: 12.0, base: 85.3 }, weights || pack.weights || {});
-    let fold = 0;
-    ['chase', 'epic', 'rare'].forEach(function (tk) { if (!tiers[tk].length) { fold += Number(effW[tk] || 0); effW[tk] = 0; } });
-    effW.base = Math.max(0, Number(effW.base || 0) + fold);
-    const invSum = {};
-    Object.keys(tiers).forEach(function (tk) { invSum[tk] = tiers[tk].reduce(function (s, it) { return s + 1 / Math.max(1, it.valRM); }, 0) || 1; });
-    const rawP = cands.map(function (it) { const tk = tierOf(it); return (Math.max(0, Number(effW[tk] || 0)) / 100) * ((1 / Math.max(1, it.valRM)) / invSum[tk]); });
-    const sumP = rawP.reduce(function (s, v) { return s + v; }, 0) || 1;
-    const w1e8 = largestRemainderAlloc(rawP.map(function (p) { return (p / sumP) * T1E8; }), T1E8, cands);
+    const allocMode = (pack && pack.allocMode) || 'EQUAL_IN_TIER';
+    const customMap = allocMode === 'CUSTOM_SKU' && pack && pack.skuWeightsMap ? pack.skuWeightsMap : null;
+
+    let w1e8;
+    if (customMap) {
+      w1e8 = cands.map(function (it) {
+        const raw = Number(customMap[it.id]);
+        if (!Number.isFinite(raw) || raw < 0) return 0;
+        return Math.round(raw);
+      });
+    } else {
+      const effW = Object.assign({ chase: 0.3, epic: 2.4, rare: 12.0, base: 85.3 }, weights || pack.weights || {});
+      let fold = 0;
+      ['chase', 'epic', 'rare'].forEach(function (tk) { if (!tiers[tk].length) { fold += Number(effW[tk] || 0); effW[tk] = 0; } });
+      effW.base = Math.max(0, Number(effW.base || 0) + fold);
+      let rawP;
+      if (allocMode === 'INVERSE_FMV') {
+        const invSum = {};
+        Object.keys(tiers).forEach(function (tk) { invSum[tk] = tiers[tk].reduce(function (s, it) { return s + 1 / Math.max(1, it.valRM); }, 0) || 1; });
+        rawP = cands.map(function (it) { const tk = tierOf(it); return (Math.max(0, Number(effW[tk] || 0)) / 100) * ((1 / Math.max(1, it.valRM)) / invSum[tk]); });
+      } else {
+        // Default: EQUAL_IN_TIER (equal split across SKUs inside each tier)
+        rawP = cands.map(function (it) {
+          const tk = tierOf(it);
+          const cnt = tiers[tk].length || 1;
+          return (Math.max(0, Number(effW[tk] || 0)) / 100) / cnt;
+        });
+      }
+      const sumP = rawP.reduce(function (s, v) { return s + v; }, 0) || 1;
+      w1e8 = largestRemainderAlloc(rawP.map(function (p) { return (p / sumP) * T1E8; }), T1E8, cands);
+    }
+
+    const totalTickets = w1e8.reduce(function (s, v) { return s + v; }, 0);
+    const invalidSkuCount = w1e8.filter(function (v) { return v < 1; }).length;
+    const sumValid = totalTickets === T1E8 && invalidSkuCount === 0;
+    const tierTickets = { chase: 0, epic: 0, rare: 0, base: 0 };
     let cursor = 1, evRM = 0;
     const rows = cands.map(function (it, i) {
       const tk = tierOf(it);
-      const end = cursor + w1e8[i] - 1; evRM += it.valRM * (w1e8[i] / T1E8);
-      const row = Object.assign({}, it, { tier: tk, tierLabel: tierLabels[tk] || it.tierLabel || tk, _w1e8: w1e8[i], _tStart: cursor, _tEnd: end, odds: (w1e8[i] / 1000000).toFixed(4) + '%', tickets: cursor.toLocaleString('en-US') + ' - ' + end.toLocaleString('en-US') });
-      cursor = end + 1; return row;
+      const w = w1e8[i];
+      tierTickets[tk] = (tierTickets[tk] || 0) + w;
+      const start = cursor;
+      const end = w > 0 ? (cursor + w - 1) : cursor;
+      evRM += it.valRM * (w / T1E8);
+      const row = Object.assign({}, it, {
+        tier: tk,
+        tierLabel: tierLabels[tk] || it.tierLabel || tk,
+        _w1e8: w,
+        _tStart: start,
+        _tEnd: end,
+        odds: (w / 1000000).toFixed(4) + '%',
+        tickets: w > 0 ? (start.toLocaleString('en-US') + ' - ' + end.toLocaleString('en-US')) : '无效 (0 票)'
+      });
+      if (w > 0) cursor = end + 1;
+      return row;
     });
+    const tierTotals = {
+      chase: r2((tierTickets.chase / T1E8) * 100),
+      epic: r2((tierTickets.epic / T1E8) * 100),
+      rare: r2((tierTickets.rare / T1E8) * 100),
+      base: r2((tierTickets.base / T1E8) * 100)
+    };
     const rtpPct = pack.priceRM > 0 ? r2((evRM / pack.priceRM) * 100) : 0;
-    return { rows: rows, meta: { evRM: r2(evRM), rtpPct: rtpPct, netMarginPct: r2(100 - rtpPct - 2.1) } };
+    return {
+      rows: rows,
+      meta: {
+        evRM: r2(evRM),
+        rtpPct: rtpPct,
+        netMarginPct: r2(100 - rtpPct - 2.1),
+        totalTickets: totalTickets,
+        deltaTickets: totalTickets - T1E8,
+        sumValid: sumValid,
+        invalidSkuCount: invalidSkuCount,
+        allocMode: allocMode,
+        tierTotals: tierTotals
+      }
+    };
   }
   function compilePackPool(pack, weights, formFilter, poolMode) {
     const effForm = formFilter || pack.formFilter || 'ALL';

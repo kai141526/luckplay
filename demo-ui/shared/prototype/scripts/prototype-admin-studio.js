@@ -23,7 +23,7 @@ window.PV_ADMIN_STUDIO = (function () {
   function ensurePackDraft(state) {
     if (!state.packStudio) {
       const p0 = D.PACKS.find(function (p) { return p.id === 'crown-chase'; }) || D.PACKS[0];
-      state.packStudio = { packId: p0.id, targetMarginPct: 16, foilFamily: 'luxury', foilQuery: '', layerIdx: 0, showTable: false, simResult: null };
+      state.packStudio = { packId: p0.id, targetMarginPct: 16, foilFamily: 'luxury', foilQuery: '', layerIdx: 0, showTable: true, simResult: null };
     }
     if (!state.packStudio.skuPicker) {
       state.packStudio.skuPicker = { open: false, query: '', fmvMin: '', fmvMax: '', graded: 'ALL', gradeEntity: 'ALL', page: 1, pageSize: 10, pageSelected: [] };
@@ -392,12 +392,18 @@ window.PV_ADMIN_STUDIO = (function () {
         poolMode: 'CURATED', formFilter: pack.formFilter || 'ALL',
         curatedSkus: initialIds, curatedTierMap: Object.assign({}, pack.curatedTierMap || {}),
         autoFilledReviewPending: false,
+        allocMode: pack.allocMode || 'EQUAL_IN_TIER',
+        skuWeightsMap: Object.assign({}, pack.skuWeightsMap || {}),
+        lockedSkus: {},
         weights: copyWeights(pack.weights), tag: pack.tag || '', sortOrder: defaultOrder(pack),
         foilSkin: pack.foilSkin || '', customCoverUrl: pack.customCoverUrl || '',
         customCoverHasTitle: !!pack.customCoverHasTitle, coverLayers: defaultCoverLayers(pack)
       };
     } else {
       const d = pack._draft;
+      if (!Object.prototype.hasOwnProperty.call(d, 'allocMode')) d.allocMode = pack.allocMode || 'EQUAL_IN_TIER';
+      if (!Object.prototype.hasOwnProperty.call(d, 'skuWeightsMap')) d.skuWeightsMap = Object.assign({}, pack.skuWeightsMap || {});
+      if (!Object.prototype.hasOwnProperty.call(d, 'lockedSkus')) d.lockedSkus = {};
       if (!Object.prototype.hasOwnProperty.call(d, 'foilSkin')) d.foilSkin = pack.foilSkin || '';
       if (!Object.prototype.hasOwnProperty.call(d, 'customCoverUrl')) d.customCoverUrl = pack.customCoverUrl || '';
       if (!Object.prototype.hasOwnProperty.call(d, 'customCoverHasTitle')) d.customCoverHasTitle = !!pack.customCoverHasTitle;
@@ -413,6 +419,9 @@ window.PV_ADMIN_STUDIO = (function () {
         title: d.title, priceRM: d.priceRM, cat: d.cat, poolMode: 'CURATED', formFilter: d.formFilter,
         curatedSkus: d.curatedSkus, curatedTierMap: Object.assign({}, d.curatedTierMap || {}),
         autoFilledReviewPending: !!d.autoFilledReviewPending,
+        allocMode: d.allocMode || 'EQUAL_IN_TIER',
+        skuWeightsMap: Object.assign({}, d.skuWeightsMap || {}),
+        lockedSkus: Object.assign({}, d.lockedSkus || {}),
         weights: copyWeights(d.weights), tag: d.tag, sortOrder: d.sortOrder,
         foilSkin: Object.prototype.hasOwnProperty.call(d, 'foilSkin') ? d.foilSkin : pack.foilSkin,
         customCoverUrl: Object.prototype.hasOwnProperty.call(d, 'customCoverUrl') ? d.customCoverUrl : pack.customCoverUrl,
@@ -424,12 +433,90 @@ window.PV_ADMIN_STUDIO = (function () {
         poolMode: pack.poolMode || 'AUTO_BAND', formFilter: pack.formFilter || 'ALL', curatedSkus: pack.curatedSkus || [],
         curatedTierMap: Object.assign({}, pack.curatedTierMap || {}),
         autoFilledReviewPending: false,
+        allocMode: pack.allocMode || 'EQUAL_IN_TIER',
+        skuWeightsMap: Object.assign({}, pack.skuWeightsMap || {}),
+        lockedSkus: {},
         weights: copyWeights(pack.weights), tag: pack.tag || '', sortOrder: defaultOrder(pack), coverLayers: defaultCoverLayers(pack)
       });
   }
 
+  function snapshotSkuWeightsToCustom(pack) {
+    const dr = touchDraft(pack);
+    const v = draftView(pack);
+    const cur = D.buildCompiledRows(v, v.weights, v.formFilter, v.poolMode);
+    const map = {};
+    cur.rows.forEach(function (r) { map[r.id] = r._w1e8; });
+    dr.skuWeightsMap = map;
+    dr.allocMode = 'CUSTOM_SKU';
+    return dr;
+  }
+
+  function syncDraftTierSummaryFromCustom(pack) {
+    const v = draftView(pack);
+    const sh = D.buildCompiledRows(v, v.weights, v.formFilter, v.poolMode);
+    if (pack._draft && sh.meta && sh.meta.tierTotals) {
+      pack._draft.weights = Object.assign({}, sh.meta.tierTotals);
+    }
+    return sh;
+  }
+
+  function rebalanceCustomTickets(pack, state) {
+    const dr = snapshotSkuWeightsToCustom(pack);
+    const v = draftView(pack);
+    const sh = D.buildCompiledRows(v, v.weights, v.formFilter, v.poolMode);
+    const rows = sh.rows;
+    if (!rows.length) return;
+    const locked = dr.lockedSkus || {};
+    let lockedSum = 0;
+    const unlocked = [];
+    rows.forEach(function (r) {
+      const w = Math.max(1, Number(dr.skuWeightsMap[r.id] || 0));
+      dr.skuWeightsMap[r.id] = w;
+      if (locked[r.id]) lockedSum += w;
+      else unlocked.push(r);
+    });
+    if (!unlocked.length) {
+      state.opsToastType = 'err';
+      state.opsToast = '所有 SKU 均已锁定，无法自动平账！请至少取消锁定 1 张 SKU 后再试。';
+      return;
+    }
+    const targetForUnlocked = D.T1E8 - lockedSum;
+    if (targetForUnlocked < unlocked.length) {
+      state.opsToastType = 'err';
+      state.opsToast = `已锁定 SKU 票权合计已达 ${lockedSum.toLocaleString('en-US')} 票，剩余空间不足分配给未锁定 SKU，请调低部分锁定卡概率。`;
+      return;
+    }
+    // Prefer absorbing delta into unlocked Base SKUs first if delta fits comfortably; otherwise scale all unlocked SKUs proportionally
+    const unlockedBase = unlocked.filter(function (r) { return r.tier === 'base'; });
+    const unlockedSum = unlocked.reduce(function (s, r) { return s + dr.skuWeightsMap[r.id]; }, 0);
+    const diff = targetForUnlocked - unlockedSum;
+    if (unlockedBase.length > 0) {
+      const baseSum = unlockedBase.reduce(function (s, r) { return s + dr.skuWeightsMap[r.id]; }, 0);
+      if (baseSum + diff >= unlockedBase.length) {
+        const nextBaseTotal = baseSum + diff;
+        const rawShares = unlockedBase.map(function (r) { return (dr.skuWeightsMap[r.id] / Math.max(1, baseSum)) * nextBaseTotal; });
+        const alloc = D.largestRemainderAlloc(rawShares, nextBaseTotal, unlockedBase);
+        unlockedBase.forEach(function (r, idx) { dr.skuWeightsMap[r.id] = alloc[idx]; });
+        syncDraftTierSummaryFromCustom(pack);
+        state.opsToastType = 'info';
+        state.opsToast = `已将差额 ${diff >= 0 ? '+' : ''}${diff.toLocaleString('en-US')} 票平账至 ${unlockedBase.length} 张未锁定 Base 卡，总票权严格对齐 100,000,000（100.0000%）！`;
+        return;
+      }
+    }
+    const rawAll = unlocked.map(function (r) { return (dr.skuWeightsMap[r.id] / Math.max(1, unlockedSum)) * targetForUnlocked; });
+    const allocAll = D.largestRemainderAlloc(rawAll, targetForUnlocked, unlocked);
+    unlocked.forEach(function (r, idx) { dr.skuWeightsMap[r.id] = allocAll[idx]; });
+    syncDraftTierSummaryFromCustom(pack);
+    state.opsToastType = 'info';
+    state.opsToast = `已按比例平账至 ${unlocked.length} 张未锁定 SKU，总票权严格对齐 100,000,000（100.0000%）！`;
+  }
+
   function setTierWeight(pack, key, rawVal, ps) {
     const dr = touchDraft(pack);
+    if (dr.allocMode === 'CUSTOM_SKU') {
+      dr.allocMode = 'EQUAL_IN_TIER';
+      dr.skuWeightsMap = {};
+    }
     const others = ['chase', 'epic', 'rare'].filter(function (k) { return k !== key; }).reduce(function (s, k) { return s + Number(dr.weights[k] || 0); }, 0);
     const maxAllowed = Math.max(0.05, r2(99.5 - others));
     dr.weights[key] = r2(Math.max(0.01, Math.min(maxAllowed, Number(rawVal) || 0.01)));
@@ -459,18 +546,20 @@ window.PV_ADMIN_STUDIO = (function () {
     const hasDraft = !!pack._draft, v = draftView(pack);
     const layers = Array.isArray(v.coverLayers) ? v.coverLayers : [];
     ps.layerIdx = Math.min(Math.max(0, ps.layerIdx || 0), Math.max(0, layers.length - 1));
-    const sumW = r2(v.weights.chase + v.weights.epic + v.weights.rare + v.weights.base);
     const shadow = D.buildCompiledRows(v, v.weights, v.formFilter, v.poolMode);
     const meta = shadow.meta;
+    const isCustomSku = meta.allocMode === 'CUSTOM_SKU';
+    const shownWeights = isCustomSku && meta.tierTotals ? meta.tierTotals : v.weights;
+    const sumW = isCustomSku ? r2((meta.totalTickets / D.T1E8) * 100) : r2(shownWeights.chase + shownWeights.epic + shownWeights.rare + shownWeights.base);
     const tierCounts = { chase: 0, epic: 0, rare: 0, base: 0 };
     shadow.rows.forEach(function (r) { tierCounts[r.tier] = (tierCounts[r.tier] || 0) + 1; });
     const tierLabelMap = { chase: '大奖档 Chase', epic: '史诗档 Epic', rare: '稀有档 Rare', base: '基础档 Base' };
-    const emptyActiveTiers = ['chase', 'epic', 'rare', 'base'].filter(function (tk) {
+    const emptyActiveTiers = isCustomSku ? [] : ['chase', 'epic', 'rare', 'base'].filter(function (tk) {
       return Number(v.weights[tk] || 0) > 0 && tierCounts[tk] === 0;
     });
     const suggestedRM = shadow.rows.length > 0 ? Math.max(5, Math.ceil(meta.evRM / Math.max(0.4, 1 - ((ps.targetMarginPct + 2.1) / 100)))) : 0;
     const sugMargin = suggestedRM > 0 ? r2(100 - (meta.evRM / suggestedRM) * 100 - 2.1) : 0;
-    const canPublish = shadow.rows.length > 0 && emptyActiveTiers.length === 0 && meta.netMarginPct >= 5.5;
+    const canPublish = shadow.rows.length > 0 && emptyActiveTiers.length === 0 && meta.sumValid && meta.netMarginPct >= 5.5;
     const canDeleteDraft = drafts.canDelete(pack);
     const confirmingDel = canDeleteDraft && ps.confirmDeleteId === pack.id;
 
@@ -544,22 +633,33 @@ window.PV_ADMIN_STUDIO = (function () {
           </div>
 
           <div class="luka-tonal-well">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-              <strong>四档中奖概率（档内按 FMV 反比分配）</strong>
-              <span class="l-badge blue num">合计 ${sumW.toFixed(2)}%</span>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <strong>档位快捷分配（${meta.allocMode === 'EQUAL_IN_TIER' ? '默认：档内均分' : (meta.allocMode === 'INVERSE_FMV' ? '按 FMV 反比' : '单卡自由微调模式')}）</strong>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="l-badge ${meta.sumValid ? 'blue' : 'red'} num">合计 ${sumW.toFixed(2)}%</span>
+                <span class="l-badge gray" style="font-size:11px">C 端仅公开单 SKU 概率 · 隐藏档位概率</span>
+              </div>
             </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+              <button type="button" class="luka-btn sm ${meta.allocMode === 'EQUAL_IN_TIER' ? 'primary' : ''}" id="ps-mode-equal">默认：档内均分</button>
+              <button type="button" class="luka-btn sm ${meta.allocMode === 'INVERSE_FMV' ? 'primary' : ''}" id="ps-mode-inv">按 FMV 反比</button>
+              <button type="button" class="luka-btn sm ${meta.allocMode === 'CUSTOM_SKU' ? 'primary' : ''}" id="ps-mode-custom">单卡自由微调</button>
+            </div>
+            ${isCustomSku ? `<div style="margin-bottom:8px;padding:6px 9px;border-radius:6px;background:#EFF6FF;border:1px solid #BFDBFE;font-size:12px;color:#1E3A8A">
+              当前处于<strong>单卡微调模式</strong>：下方四格显示各档单卡概率的实时汇总；直接编辑下方表格中的任意单卡概率/票权即可，只要总票权 = <strong>100,000,000</strong> 且净毛利 <strong>&ge; 5.50%</strong> 即可发布。
+            </div>` : ''}
             <div class="luka-form-grid luka-form-grid-4">
               <label>大奖档 % (${tierCounts.chase} 款)
-                <input type="number" step="0.05" min="0.01" max="50" class="luka-input num" data-ps-w="chase" value="${v.weights.chase.toFixed(2)}">
+                <input type="number" step="0.05" min="0.01" max="50" class="luka-input num" data-ps-w="chase" value="${Number(shownWeights.chase || 0).toFixed(2)}">
               </label>
               <label>史诗档 % (${tierCounts.epic} 款)
-                <input type="number" step="0.1" min="0.05" max="60" class="luka-input num" data-ps-w="epic" value="${v.weights.epic.toFixed(2)}">
+                <input type="number" step="0.1" min="0.05" max="60" class="luka-input num" data-ps-w="epic" value="${Number(shownWeights.epic || 0).toFixed(2)}">
               </label>
               <label>稀有档 % (${tierCounts.rare} 款)
-                <input type="number" step="0.5" min="0.5" max="80" class="luka-input num" data-ps-w="rare" value="${v.weights.rare.toFixed(2)}">
+                <input type="number" step="0.5" min="0.5" max="80" class="luka-input num" data-ps-w="rare" value="${Number(shownWeights.rare || 0).toFixed(2)}">
               </label>
-              <label>基础档自动补足 (${tierCounts.base} 款)
-                <input type="text" class="luka-input num" value="${v.weights.base.toFixed(2)}%" readonly style="background:#F3F4F6;font-weight:700;color:#1E40AF">
+              <label>基础档${isCustomSku ? '实时汇总' : '自动补足'} (${tierCounts.base} 款)
+                <input type="text" class="luka-input num" value="${Number(shownWeights.base || 0).toFixed(2)}%" readonly style="background:#F3F4F6;font-weight:700;color:#1E40AF">
               </label>
             </div>
           </div>
@@ -593,21 +693,60 @@ window.PV_ADMIN_STUDIO = (function () {
             命中次数：Chase <strong>${ps.simResult.hits.chase}</strong> · Epic <strong>${ps.simResult.hits.epic}</strong> · Rare <strong>${ps.simResult.hits.rare}</strong> · Base <strong>${ps.simResult.hits.base}</strong>
           </div>` : ''}
           <button type="button" class="luka-btn luka-studio-publish ${canPublish ? 'primary' : 'danger'}" id="ps-compile-btn" style="justify-content:center;height:36px">
-            ${shadow.rows.length === 0 ? '候选卡池为空（禁止发布）' : emptyActiveTiers.length > 0 ? '存在空档位（禁止静默折叠发布）' : meta.netMarginPct < 5.5 ? '净毛利低于 5.5% 红线（禁止发布）' : '发布并锁定新版本'}
+            ${shadow.rows.length === 0 ? '候选卡池为空（禁止发布）' : emptyActiveTiers.length > 0 ? '存在空档位（禁止静默折叠发布）' : !meta.sumValid ? (meta.invalidSkuCount > 0 ? '存在 0 票 SKU（请调整或移除后发布）' : `总票权需严格等于 100,000,000（当前差额 ${meta.deltaTickets >= 0 ? '+' : ''}${meta.deltaTickets.toLocaleString('en-US')}）`) : meta.netMarginPct < 5.5 ? '净毛利低于 5.5% 红线（禁止发布）' : '发布并锁定新版本（1 亿票段 · 单卡概率公开）'}
           </button>
         </div>
       </div>
 
-      <div style="margin-top:12px;padding-top:10px;border-top:1px solid #E5E5E5">
-        <button type="button" class="luka-btn sm" id="ps-toggle-1e8">${ps.showTable ? '▾ 收起' : '▸ 查看'}各卡票号范围（共 1 亿票 · ${shadow.rows.length} 款）</button>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid #E5E5E5">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <button type="button" class="luka-btn sm" id="ps-toggle-1e8">${ps.showTable ? '▾ 收起' : '▸ 展开'}单 SKU 概率与 1 亿票权微调表（${shadow.rows.length} 款）</button>
+            ${meta.sumValid
+              ? `<span class="l-badge green num">✓ 合计 100,000,000 票 (100.0000%)</span>`
+              : `<span class="l-badge red num">✕ 当前合计 ${meta.totalTickets.toLocaleString('en-US')} 票 · 差额 ${meta.deltaTickets >= 0 ? '+' : ''}${meta.deltaTickets.toLocaleString('en-US')} 票 (${meta.deltaTickets >= 0 ? '+' : ''}${(meta.deltaTickets / 1000000).toFixed(4)}%)</span>`}
+            <span class="l-badge ${meta.netMarginPct >= 5.5 ? 'green' : 'red'} num">${meta.netMarginPct >= 5.5 ? '✓' : '✕'} 净毛利 ${meta.netMarginPct.toFixed(2)}% (底线 5.50%)</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <button type="button" class="luka-btn sm ${!meta.sumValid ? 'primary' : ''}" id="ps-rebalance-1e8" ${meta.sumValid || shadow.rows.length === 0 ? 'disabled' : ''}>⚖️ 一键平账至 1 亿</button>
+            <button type="button" class="luka-btn sm" id="ps-reset-equal" ${shadow.rows.length === 0 ? 'disabled' : ''}>恢复档内均分</button>
+          </div>
+        </div>
         ${ps.showTable ? `<div class="luka-table-wrap" style="margin-top:10px"><table class="luka-table">
-          <thead><tr><th>档位</th><th>SKU</th><th>卡牌名称</th><th style="text-align:right">FMV THB</th><th style="text-align:right">整数权重 (_w1e8)</th><th style="text-align:right">精确概率</th><th style="text-align:right">≈ 1/N</th><th style="text-align:right">票段区间</th></tr></thead>
+          <thead><tr>
+            <th style="width:44px;text-align:center" title="锁定后，点「一键平账」不会修改该卡概率">锁定</th>
+            <th>后台分组</th>
+            <th>SKU</th>
+            <th>卡牌名称</th>
+            <th style="text-align:right">核准 FMV</th>
+            <th style="text-align:right;width:136px">单卡精确概率 (%)</th>
+            <th style="text-align:right;width:144px">1 亿整数票权</th>
+            <th style="text-align:right">≈ 1/N</th>
+            <th style="text-align:right">票段区间</th>
+          </tr></thead>
           <tbody>${shadow.rows.map(function (r) {
-            const pct = (r._w1e8 / 1000000).toFixed(4) + '%';
+            const pctVal = (r._w1e8 / 1000000).toFixed(4);
             const oneIn = r._w1e8 > 0 ? Math.max(1, Math.round(D.T1E8 / r._w1e8)).toLocaleString('en-US') : '-';
-            return `<tr><td><span class="l-badge ${r.tier === 'chase' ? 'orange' : r.tier === 'epic' ? 'blue' : r.tier === 'rare' ? 'green' : 'gray'}">${D.esc(r.tierLabel || r.tier)}</span></td><td class="mono">${D.esc(r.sku || r.id)}</td><td><strong>${D.esc(r.title)}</strong></td><td class="num" style="text-align:right">THB ${r.valRM.toLocaleString('en-US')}</td><td class="num mono" style="text-align:right">${r._w1e8.toLocaleString('en-US')}</td><td class="num" style="text-align:right">${pct}</td><td class="num" style="text-align:right">≈ 1 / ${oneIn}</td><td class="mono" style="text-align:right">${D.esc(r.tickets)}</td></tr>`;
+            const isLocked = !!(v.lockedSkus && v.lockedSkus[r.id]);
+            const isZero = r._w1e8 < 1;
+            return `<tr style="${isZero ? 'background:#FEF2F2' : (isLocked ? 'background:#F8FAFC' : '')}">
+              <td style="text-align:center"><input type="checkbox" data-ps-lock-sku="${D.esc(r.id)}" ${isLocked ? 'checked' : ''} title="锁定该卡概率，避免一键平账改动"></td>
+              <td><span class="l-badge ${r.tier === 'chase' ? 'orange' : r.tier === 'epic' ? 'blue' : r.tier === 'rare' ? 'green' : 'gray'}">${D.esc(r.tierLabel || r.tier)}</span></td>
+              <td class="mono">${D.esc(r.sku || r.id)}</td>
+              <td><strong>${D.esc(r.title)}</strong></td>
+              <td class="num" style="text-align:right;white-space:nowrap">THB ${r.valRM.toLocaleString('en-US')}</td>
+              <td style="text-align:right"><input type="number" step="0.01" min="0.0001" max="99.9999" class="luka-input num" data-ps-sku-pct="${D.esc(r.id)}" value="${pctVal}" style="height:28px;text-align:right;width:118px;font-weight:700;${isZero ? 'border-color:#DC2626' : ''}"></td>
+              <td style="text-align:right"><input type="number" step="1000" min="1" max="100000000" class="luka-input num mono" data-ps-sku-w="${D.esc(r.id)}" value="${r._w1e8}" style="height:28px;text-align:right;width:128px;${isZero ? 'border-color:#DC2626' : ''}"></td>
+              <td class="num" style="text-align:right;white-space:nowrap">≈ 1 / ${oneIn}</td>
+              <td class="mono" style="text-align:right;white-space:nowrap;color:${meta.sumValid ? '#404040' : '#991B1B'}">${meta.sumValid ? D.esc(r.tickets) : '待平账至 1 亿'}</td>
+            </tr>`;
           }).join('')}</tbody>
-          <tfoot><tr><td colspan="4">整数票段总和校验 (Largest Remainder)</td><td class="num mono" style="text-align:right">${shadow.rows.reduce(function (s, r) { return s + r._w1e8; }, 0).toLocaleString('en-US')}</td><td class="num" style="text-align:right">100.0000%</td><td colspan="2" style="text-align:right">1 - 100,000,000</td></tr></tfoot>
+          <tfoot><tr style="${meta.sumValid ? '' : 'background:#FEF2F2;color:#991B1B'}">
+            <td colspan="5"><strong>1 亿整数票权总和校验</strong> ${meta.sumValid ? '（通过：严格闭合 1 – 100,000,000）' : `（未闭合：差额 ${meta.deltaTickets >= 0 ? '+' : ''}${meta.deltaTickets.toLocaleString('en-US')} 票，点击上方「⚖️ 一键平账至 1 亿」可自动配平）`}</td>
+            <td class="num" style="text-align:right;font-weight:700">${(meta.totalTickets / 1000000).toFixed(4)}%</td>
+            <td class="num mono" style="text-align:right;font-weight:700">${meta.totalTickets.toLocaleString('en-US')}</td>
+            <td colspan="2" style="text-align:right;font-weight:700">${meta.sumValid ? '1 - 100,000,000 ✓' : '禁止发布 ✕'}</td>
+          </tr></tfoot>
         </table></div>` : ''}
       </div>
     </div>
@@ -643,6 +782,9 @@ window.PV_ADMIN_STUDIO = (function () {
     if (cSel) cSel.addEventListener('change', function (e) {
       const dr = touchDraft(pack);
       dr.cat = e.target.value;
+      dr.allocMode = 'EQUAL_IN_TIER';
+      dr.skuWeightsMap = {};
+      dr.lockedSkus = {};
       // Keep only curated SKUs belonging to the newly selected IP
       if (Array.isArray(dr.curatedSkus)) {
         dr.curatedSkus = dr.curatedSkus.filter(function (id) {
@@ -694,6 +836,9 @@ window.PV_ADMIN_STUDIO = (function () {
       dr.poolMode = 'CURATED';
       dr.curatedSkus = [];
       dr.curatedTierMap = {};
+      dr.allocMode = 'EQUAL_IN_TIER';
+      dr.skuWeightsMap = {};
+      dr.lockedSkus = {};
       dr.autoFilledReviewPending = false;
       ps.simResult = null;
       rerender();
@@ -740,6 +885,9 @@ window.PV_ADMIN_STUDIO = (function () {
         }
         dr.curatedTierMap = nextTierMap;
         dr.poolMode = 'CURATED';
+        dr.allocMode = 'EQUAL_IN_TIER';
+        dr.skuWeightsMap = {};
+        dr.lockedSkus = {};
         dr.autoFilledReviewPending = true;
         af.open = false;
         ps.simResult = null;
@@ -763,6 +911,8 @@ window.PV_ADMIN_STUDIO = (function () {
         const dr = touchDraft(pack), id = btn.getAttribute('data-ps-rm-sku');
         dr.curatedSkus = (dr.curatedSkus || []).filter(function (x) { return x !== id; });
         if (dr.curatedTierMap) delete dr.curatedTierMap[id];
+        if (dr.skuWeightsMap) delete dr.skuWeightsMap[id];
+        if (dr.lockedSkus) delete dr.lockedSkus[id];
         ps.simResult = null; rerender();
       });
     });
@@ -879,6 +1029,76 @@ window.PV_ADMIN_STUDIO = (function () {
     mount.querySelectorAll('[data-ps-w]').forEach(function (inEl) {
       inEl.addEventListener('change', function (e) { setTierWeight(pack, inEl.getAttribute('data-ps-w'), e.target.value, ps); rerender(); });
     });
+    const modeEq = document.getElementById('ps-mode-equal');
+    const modeInv = document.getElementById('ps-mode-inv');
+    const modeCus = document.getElementById('ps-mode-custom');
+    const rstEq = document.getElementById('ps-reset-equal');
+    const rebalBtn = document.getElementById('ps-rebalance-1e8');
+    const resetToEqual = function () {
+      const dr = touchDraft(pack);
+      dr.allocMode = 'EQUAL_IN_TIER';
+      dr.skuWeightsMap = {};
+      ps.simResult = null;
+      state.opsToastType = 'info';
+      state.opsToast = '已切换为「默认：档内均分」，各档位概率已平均分配至档内每张 SKU！';
+      rerender();
+    };
+    if (modeEq) modeEq.addEventListener('click', resetToEqual);
+    if (rstEq) rstEq.addEventListener('click', resetToEqual);
+    if (modeInv) modeInv.addEventListener('click', function () {
+      const dr = touchDraft(pack);
+      dr.allocMode = 'INVERSE_FMV';
+      dr.skuWeightsMap = {};
+      ps.simResult = null;
+      state.opsToastType = 'info';
+      state.opsToast = '已切换为「按 FMV 反比」分配单卡概率。';
+      rerender();
+    });
+    if (modeCus) modeCus.addEventListener('click', function () {
+      snapshotSkuWeightsToCustom(pack);
+      ps.showTable = true;
+      ps.simResult = null;
+      state.opsToastType = 'info';
+      state.opsToast = '已进入「单卡自由微调」模式：可直接修改下方任意 SKU 的概率或整数票权。';
+      rerender();
+    });
+    if (rebalBtn) rebalBtn.addEventListener('click', function () {
+      rebalanceCustomTickets(pack, state);
+      ps.simResult = null;
+      rerender();
+    });
+    mount.querySelectorAll('[data-ps-lock-sku]').forEach(function (chk) {
+      chk.addEventListener('change', function () {
+        const dr = touchDraft(pack);
+        const id = chk.getAttribute('data-ps-lock-sku');
+        if (!dr.lockedSkus) dr.lockedSkus = {};
+        if (chk.checked) dr.lockedSkus[id] = true;
+        else delete dr.lockedSkus[id];
+        rerender();
+      });
+    });
+    mount.querySelectorAll('[data-ps-sku-pct]').forEach(function (inp) {
+      inp.addEventListener('change', function (e) {
+        const dr = snapshotSkuWeightsToCustom(pack);
+        const id = inp.getAttribute('data-ps-sku-pct');
+        const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+        dr.skuWeightsMap[id] = Math.round(pct * 1000000);
+        syncDraftTierSummaryFromCustom(pack);
+        ps.simResult = null;
+        rerender();
+      });
+    });
+    mount.querySelectorAll('[data-ps-sku-w]').forEach(function (inp) {
+      inp.addEventListener('change', function (e) {
+        const dr = snapshotSkuWeightsToCustom(pack);
+        const id = inp.getAttribute('data-ps-sku-w');
+        const w = Math.max(0, Math.min(D.T1E8, Math.round(Number(e.target.value) || 0)));
+        dr.skuWeightsMap[id] = w;
+        syncDraftTierSummaryFromCustom(pack);
+        ps.simResult = null;
+        rerender();
+      });
+    });
     const mIn = document.getElementById('ps-margin-in');
     if (mIn) mIn.addEventListener('change', function (e) { ps.targetMarginPct = Math.max(6, Math.min(45, Number(e.target.value) || 16)); rerender(); });
     const sugB = document.getElementById('ps-apply-suggest');
@@ -905,8 +1125,15 @@ window.PV_ADMIN_STUDIO = (function () {
       if (!sh.rows.length) { state.opsToastType = 'err'; state.opsToast = '发布被阻断：候选卡池为空，无法冻结 1e8 快照！'; rerender(); return; }
       const pubCounts = { chase: 0, epic: 0, rare: 0, base: 0 };
       sh.rows.forEach(function (r) { pubCounts[r.tier] = (pubCounts[r.tier] || 0) + 1; });
-      const pubEmpty = ['chase', 'epic', 'rare', 'base'].filter(function (tk) { return Number(v.weights[tk] || 0) > 0 && pubCounts[tk] === 0; });
+      const pubEmpty = sh.meta.allocMode === 'CUSTOM_SKU' ? [] : ['chase', 'epic', 'rare', 'base'].filter(function (tk) { return Number(v.weights[tk] || 0) > 0 && pubCounts[tk] === 0; });
       if (pubEmpty.length > 0) { state.opsToastType = 'err'; state.opsToast = `发布被阻断：${pubEmpty.join(', ')} 档位无候选卡（绝不静默折叠概率），请补齐后再发布！`; rerender(); return; }
+      if (!sh.meta.sumValid) {
+        state.opsToastType = 'err';
+        state.opsToast = sh.meta.invalidSkuCount > 0
+          ? '发布被阻断：存在票权为 0 的 SKU，请调整概率或移出卡池后再发布！'
+          : `发布被阻断：单卡总票权为 ${sh.meta.totalTickets.toLocaleString('en-US')}（需严格等于 100,000,000，差额 ${sh.meta.deltaTickets >= 0 ? '+' : ''}${sh.meta.deltaTickets.toLocaleString('en-US')}），请微调或点「⚖️ 一键平账至 1 亿」！`;
+        rerender(); return;
+      }
       if(PV_PACKS.pauseReason(pack,sh.rows)){
         state.opsToastType='err';state.opsToast='无法发布。请先到卡牌库核对候选卡的图价和库存。';rerender();return;
       }
@@ -919,7 +1146,9 @@ window.PV_ADMIN_STUDIO = (function () {
         pack.title = dr.title; pack.priceRM = dr.priceRM; pack.cat = dr.cat; pack.poolMode = dr.poolMode; pack.formFilter = dr.formFilter;
         pack.curatedSkus = dr.curatedSkus ? dr.curatedSkus.slice() : pack.curatedSkus;
         pack.curatedTierMap = Object.assign({}, dr.curatedTierMap || {});
-        pack.weights = copyWeights(dr.weights); pack.tag = dr.tag; pack.sortOrder = dr.sortOrder;
+        pack.allocMode = dr.allocMode || 'EQUAL_IN_TIER';
+        pack.skuWeightsMap = Object.assign({}, dr.skuWeightsMap || {});
+        pack.weights = copyWeights(sh.meta.tierTotals || dr.weights); pack.tag = dr.tag; pack.sortOrder = dr.sortOrder;
         pack.foilSkin = dr.foilSkin || pack.foilSkin;
         pack.customCoverUrl = dr.customCoverUrl || '';
         pack.customCoverHasTitle = !!dr.customCoverHasTitle;

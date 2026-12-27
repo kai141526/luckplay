@@ -354,3 +354,19 @@ body.theater-open { overflow: hidden; }
   .header-glass-bar { height: 54px !important; padding: 0 10px !important; border-radius: 0 !important; gap: 8px !important; }
   .balance-locked-tip { right: -64px; width: 232px; }
 }
+
+/* Synced with luckplay-web: prominent red required field indicators */
+.lp-req { color: #f87171; font-weight: 700; margin-left: 4px; }
+[data-theme="light"] .lp-req { color: #dc2626; }
+.field:has(input[required], select[required], textarea[required]):not(:has(.lp-req)) > label:first-child::after,
+.lp-field:has(input[required], select[required], textarea[required]):not(:has(.lp-req)) > label:first-child::after,
+label:has(input[required], select[required], textarea[required]):not(:has(.lp-req)) > span:first-child::after {
+  content: ' *';
+  color: #f87171;
+  font-weight: 700;
+}
+[data-theme="light"] .field:has(input[required], select[required], textarea[required]):not(:has(.lp-req)) > label:first-child::after,
+[data-theme="light"] .lp-field:has(input[required], select[required], textarea[required]):not(:has(.lp-req)) > label:first-child::after,
+[data-theme="light"] label:has(input[required], select[required], textarea[required]):not(:has(.lp-req)) > span:first-child::after {
+  color: #dc2626;
+}

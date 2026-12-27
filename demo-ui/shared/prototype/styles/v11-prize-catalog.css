@@ -79,6 +79,20 @@
 .live-pull .catalog-meta { font-size: var(--ui-caption, 12px); }
 .pool-tile { --art-height: clamp(138px, 12.5vw, 184px); grid-template-rows: auto auto 1fr auto; }
 .pool-labels { width: 100%; justify-content: space-between; }
+.pool-labels.is-sku-odds-only { justify-content: flex-end; }
+.pool-sku-odds {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 3px 8px; border-radius: 999px;
+  font: 700 12px/1.2 var(--font-mono, var(--font-body));
+  color: var(--ink-primary);
+  background: color-mix(in srgb, var(--bg-subtle) 84%, transparent);
+  border: 1px solid var(--border-hairline);
+}
+.pool-tile[data-tier="chase"] .pool-sku-odds {
+  color: var(--grail-value, #f5c451);
+  border-color: color-mix(in srgb, var(--tier-chase) 55%, var(--border-hairline));
+  background: color-mix(in srgb, var(--tier-chase) 14%, var(--bg-panel));
+}
 .pool-tile .catalog-value { font: 700 1.06rem/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) {
   .pool-tile { --art-height: clamp(138px, 40vw, 174px); padding: 10px; }

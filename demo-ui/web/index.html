@@ -1,14 +1,81 @@
 <!doctype html>
-<html lang="zh-Hans">
+<html lang="zh-Hans" data-theme="dark">
 <head>
-  <meta charset="utf-8">
-  <meta http-equiv="refresh" content="0; url=../shared/prototype/web-portal.html?guest=0&theme=dark&lang=zh-Hans&view=home">
-  <title>Luckplay C 端门户原型（独立版）</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Luckplay — C 端玩家门户（代码对齐独立原型）</title>
+  <link rel="icon" href="./assets/brands/luckplay-favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./theme.css">
+  <style>
+    /* Minimal demo-only helpers on top of exact production theme.css */
+    .demo-pack-cover-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.45));
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .lp-pack-card:hover .demo-pack-cover-img { transform: translateY(-4px) scale(1.03); }
+    .demo-slab-img {
+      max-width: 100%;
+      max-height: 168px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto;
+      border-radius: 8px;
+      filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.38));
+    }
+    .demo-sku-odds-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--ink-primary);
+      border: 1px solid var(--border-hairline);
+    }
+    [data-theme="light"] .demo-sku-odds-badge {
+      background: rgba(15, 23, 42, 0.06);
+    }
+    .lp-pool-item-card.is-tier-3 .demo-sku-odds-badge {
+      background: rgba(245, 196, 81, 0.16);
+      color: #f5c451;
+      border-color: rgba(245, 196, 81, 0.48);
+    }
+    [data-theme="light"] .lp-pool-item-card.is-tier-3 .demo-sku-odds-badge {
+      color: #92400e;
+      background: rgba(245, 158, 11, 0.14);
+      border-color: rgba(217, 119, 6, 0.42);
+    }
+    .demo-web-toast {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9999;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(12px);
+    }
+  </style>
 </head>
 <body>
-  <p>正在打开 Luckplay C 端门户独立原型… 如未自动跳转，请点击 <a href="../shared/prototype/web-portal.html?guest=0&amp;theme=dark&amp;lang=zh-Hans&amp;view=home">进入 C 端门户原型</a>。</p>
-  <script>
-    location.replace('../shared/prototype/web-portal.html?guest=0&theme=dark&lang=zh-Hans&view=home');
-  </script>
+  <div id="root"></div>
+  <script src="../shared/prototype/scripts/prototype-unbox-shaders.js"></script>
+  <script src="../shared/prototype/scripts/prototype-unbox-timeline.js"></script>
+  <script src="../shared/prototype/scripts/prototype-audio-fx.js"></script>
+  <script src="./demo-theater.js"></script>
+  <script src="./demo-web.js"></script>
 </body>
 </html>

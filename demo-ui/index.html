@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Luckplay 原型对照入口（Web 与 Admin 物理分离）</title>
+  <title>Luckplay 原型入口（代码对齐 · Web 与 Admin 物理分离）</title>
   <style>
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0b1020; color: #f8fafc; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
     .wrap { max-width: 780px; width: 100%; }
@@ -21,18 +21,18 @@
 </head>
 <body>
   <div class="wrap">
-    <h1>Luckplay 仓库内 UI 原型入口（先改原型看效果，再动业务代码）</h1>
-    <p class="sub">Web 玩家端与 Admin 管理后台已彻底拆分为两个独立 HTML，互不加载对方脚本、严禁互切入口（严格对齐 5-Zone 气隙边界）。</p>
+    <h1>Luckplay 仓库内代码对齐 UI 原型（先改原型确认，再动生产代码）</h1>
+    <p class="sub">完全复用生产代码 <code>luckplay-admin/src/styles/luka-admin.css</code> 与 <code>luckplay-web/src/styles/theme.css</code>，零缺失样式、可直接从 <code>admin/</code> 与 <code>web/</code> 文件夹独立打开（支持 <code>file://</code> 双击与本地 HTTP 浏览）。</p>
     <div class="grid">
       <a class="card" href="./web/index.html">
-        <span class="tag web">C 端门户 · 独立 HTML</span>
+        <span class="tag web">C 端门户 · demo-ui/web/index.html</span>
         <h2>Web 玩家端原型</h2>
-        <p>入口：<code>demo-ui/web/index.html</code>（直达 <code>web-portal.html</code>）。含卡包大厅、5 步开包验真、藏品库卖回/折现/发货、福利周签、消息铃铛抽屉（批量已读/清空）与首屏公告弹窗，零后台入口。</p>
+        <p>直接从 <code>demo-ui/web/index.html</code> 进入。对齐真实 C 端 3-Tab 顶栏、右滑账户抽屉、消息铃铛、右侧 Top 24H + Live Pulls、四语 IP 筛选与底部双列 FAQ，并已应用「主打单 SKU 精确概率、隐藏档位总概率」方案供审查。</p>
       </a>
       <a class="card" href="./admin/index.html">
-        <span class="tag adm">内网后台 · 独立 HTML</span>
+        <span class="tag adm">内网后台 · demo-ui/admin/index.html</span>
         <h2>Admin 管理后台原型</h2>
-        <p>入口：<code>demo-ui/admin/index.html</code>（直达 <code>admin-console.html</code>）。含 Luka 左侧分组侧边栏、吸顶通知铃铛、卡牌库/WMS/Pack Studio、折现双签、邮编运区、营销中心、行情与调度、C 端公告与主动发信中心。</p>
+        <p>直接从 <code>demo-ui/admin/index.html</code> 进入。完整对齐生产 7 大分组 26 个菜单、全局拖拽列宽与右侧固定操作列、统一样式确认弹窗、5 秒悬浮提示、商品库核价弹窗、WMS 证号明细与 Pack Studio「默认档内均分 + 单 SKU 微调 + 1 亿平账 &amp; 5.5% 毛利拦截」。</p>
       </a>
     </div>
   </div>
