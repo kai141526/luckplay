@@ -1,7 +1,7 @@
 # Luckplay 全切片核心测试用例与验收总览（终版目录 · `04-test-cases-and-qa-catalog.md`）
 
-> **覆盖范围**：截至 `S8.6` 收官（**`38 / 40`** 切片，含 `P0.1 ~ S8.6` 全部已实现功能及高并发全链路实库资金+边补货边抽卡压测；`S9.1`、`S9.2` 待真实第三方账号与生产主机到位后收口）。
-> **实盘统计**：全仓自动化测试套件均已在本地实跑全绿，含本机 MySQL 8 `0001~0021` 迁移往返验收、全流程浏览器 E2E 实点验收、以及 5 大高并发资金+边补库存边抽卡真库连续 3 轮零死锁压测。
+> **覆盖范围**：截至 S10.1，已完成 `39/41` 片。S9.1、S9.2 待启动。
+> **截至 S8.6 的历史验收**：全仓自动化测试套件均已在本地实跑全绿，含本机 MySQL 8 `0001~0021` 迁移往返验收、全流程浏览器 E2E 实点验收、以及 5 大高并发资金+边补库存边抽卡真库连续 3 轮零死锁压测。
 > **上级总入口**：[INDEX.md](INDEX.md) · [00-top0-invariants.md](00-top0-invariants.md) · [03-prod-env-and-third-party-config.md](03-prod-env-and-third-party-config.md)
 
 ---
@@ -19,21 +19,21 @@
 4. [四、Phase 2 · 异步事件宽表与营销增长（`S6 ~ S7`）](#四phase-2--异步事件宽表与营销增长s6--s7)
    - [4.1 S6：异步事件重试总线、事件中心与 UTC 小时宽表（`S6.1 ~ S6.3`）](#41-s6异步事件重试总线事件中心与-utc-小时宽表s61--s63)
    - [4.2 S7：营销域卡券/周签/兑换码、邀请返佣、四语 FAQ 与资料换邮（`S7.1 ~ S7.3`）](#42-s7营销域卡券周签兑换码邀请返佣四语-faq-与资料换邮s71--s73)
-5. [五、Phase 3 · 外部行情、任务调度与双端通知中心（`S8.1 ~ S8.5`）](#五phase-3--外部行情任务调度与双端通知中心s81--s85)
+5. [五、Phase 3 · S8 与 S10.1](#phase3-qa)
 6. [六、Top-0 红线覆盖矩阵与 `S9` 待补验收项](#六top-0-红线覆盖矩阵与-s9-待补验收项)
 
 ---
 
 ## 一、全局测试资产总览与一键回归命令
 
-| 仓库 / 模块 | 测试文件数 | 自动化测试套件数 | 核心覆盖维度 | 一键运行命令（Windows PowerShell） |
+| 仓库 / 模块 | 测试文件数 | 顶层测试声明数 | 核心覆盖维度 | 一键运行命令（Windows PowerShell） |
 |---|---:|---:|---|---|
-| **`luckplay-core-server`**（Zone 2） | 48 | 132 | 纯算法内核、42/42 业务与平台包、§1.4~§1.6 DDL 审计、`0001~0020` MySQL 往返、并发零死锁 | `Set-Location luckplay-core-server; go vet ./...; go test -count=1 ./...` |
-| **`luckplay-external-hub`**（Zone 3/4） | 10 | 15 | 3 端口物理隔离（`:18711`/`:18712`/`:8444`）、S2S 防重放、Mock 支付/OTP/盲发、内存图脱敏、外推探活零密钥泄露 | `Set-Location luckplay-external-hub; go vet ./...; go test -count=1 ./...` |
+| **`luckplay-core-server`**（Zone 2） | 56 | 146 | 纯算法内核、管理员权限与会话、业务与平台包、§1.4~§1.6 DDL 审计、`0001~0020` MySQL 往返、并发零死锁 | `Set-Location luckplay-core-server; go vet ./...; go test -count=1 ./...` |
+| **`luckplay-external-hub`**（Zone 3/4） | 10 | 16 | 3 端口物理隔离（`:18711`/`:18712`/`:8444`）、S2S 防重放、Mock 支付/OTP/盲发、内存图脱敏、外推探活零密钥泄露 | `Set-Location luckplay-external-hub; go vet ./...; go test -count=1 ./...` |
 | **`luckplay-ops/shared/render-kit`** | 1 | 9 | 6 家评级壳 12 变体、SVG 脱敏去证号、200 套 3D 卡包资产完整性、20 次 WebGL 挂载销毁零泄漏 | `Set-Location luckplay-ops/shared/render-kit; npm test` |
-| **`luckplay-web`**（C 端门户） | 8 | 21 | 4 语词典 100% 键齐平、WebCrypto 离线验真黄金向量、卖回/折现/发货/福利/通知白名单路由、切号清零 | `Set-Location luckplay-web; npm test; npm run typecheck; npm run build` |
-| **`luckplay-admin`**（管理后台） | 9 | 27 | RBAC 与 3 语键齐平、Pack Studio 选卡/填充、折现 2/2 门禁、邮编运区防重叠、事件/宽表/营销/调度/双端通知校验 | `Set-Location luckplay-admin; npm test; npm run typecheck; npm run build` |
-| **合计（已实现 `37/39` 片）** | **76** | **204** | **100% 覆盖 `P0.1 ~ S8.5` 全部已上线切片（另含 C 端零 Admin 切口核验）** | 实库回归加 `$env:MYSQL_DSN='root:root@tcp(127.0.0.1:3306)/luckplay_local?parseTime=true&loc=UTC&time_zone=%27%2B00%3A00%27'` |
+| **`luckplay-web`**（C 端门户） | 9 | 22 | 4 语词典 100% 键齐平、WebCrypto 离线验真黄金向量、卖回/折现/发货/福利/通知白名单路由、切号清零 | `Set-Location luckplay-web; npm test; npm run typecheck; npm run build` |
+| **`luckplay-admin`**（管理后台） | 12 | 34 | 强密码、RBAC 与 3 语键齐平、Pack Studio 选卡/填充、折现 2/2 门禁、邮编运区防重叠、事件/宽表/营销/调度/双端通知校验 | `Set-Location luckplay-admin; npm test; npm run typecheck; npm run build` |
+| **合计（已实现 `39/41` 片）** | **88** | **227** | 按 `4e371bf` 已跟踪的 `*_test.go` 和 `tests/*.test.ts` 中顶层 `func Test…`、`test(…)` 静态统计，不代表本次实跑数 | 实库回归加 `$env:MYSQL_DSN='root:root@tcp(127.0.0.1:3306)/luckplay_local?parseTime=true&loc=UTC&time_zone=%27%2B00%3A00%27'` |
 
 ---
 
@@ -117,7 +117,9 @@
 
 ---
 
-## 五、Phase 3 · 外部行情、任务调度、双端通知与防羊毛风控（`S8.1 ~ S8.6`）
+<a id="phase3-qa"></a>
+
+## 五、Phase 3 · 行情、调度、通知、反作弊与后台权限（`S8.1 ~ S8.6`、`S10.1`）
 
 | 切片 | 测试文件 | 核心测试用例 | 重点验证的不变量与边界 |
 |---|---|---|---|
@@ -127,6 +129,13 @@
 | **S8.4** | `core-server/internal/modules/adminnotif/adminnotif_test.go`、`external-hub/internal/notify/notify_test.go`、`luckplay-admin/tests/notifications.test.ts` | `TestEmitAlertBestEffortNeverFailsOrPanicsCaller`、`TestMySQLAdminNotificationsEndToEnd`、`TestProbeMissingEnvVarsNeverLeaksValues`、`TestProbeAndDispatchLiveAdapterSuccessAndFailure`、`TestDispatchRejectsPlayerPIIAndSupportsMockSandbox` + Admin 4 个模板/深链/状态单测 | 独立短事务+panic 恢复绝不反噬主业务、个人已读与团队处置解耦、熔断模板硬锁、探活只报缺失变量名不漏密钥、外推零 PII 拦截与冷却防刷 |
 | **S8.5** | `core-server/internal/modules/playernotif/playernotif_test.go`、`luckplay-web/tests/notifications.test.ts`、`luckplay-admin/tests/cms-popups.test.ts` | `TestValidateWhitelistRoute`、`TestFlexibleTimestampBangkokAndUIDNorm`、`TestMySQLPlayerNotificationsEndToEnd` + Web 3 单测（白名单路由/无浮点模板/游客去重桶）+ Admin 3 单测（UID 解析/单人批量全站校验/四语缺项拦截） | 与 Admin `sys_*` 物理隔离、7 类事件消费幂等、跨用户防 IDOR、全逻辑软删 `is_delete=1`、`DAILY_ONCE` 按泰国自然日次日重弹、单人/批量/全站广播异步分片扇出 |
 | **S8.6** | `core-server/internal/modules/antiabuse/antiabuse_test.go`、`external-hub/internal/otp/provider_test.go`、`luckplay-web/tests/anti-abuse.test.ts`、`luckplay-admin/tests/anti-abuse.test.ts` | `TestDisposableEmailAndPhoneNormalization`、`TestFailClosedWriteAllowlist`、`TestMySQLAntiAbuseEndToEnd`、`TestMockPhoneOTPWhatsAppAndSMS` + Web 4 语手机验证/反作弊错误码齐平单测 + Admin 策略参数与规则标签单测 | 100+ 一次性邮箱拦截、Fail-Closed 写前强验唯一手机门禁、30m 绑卡二次验证、一机一号与收款账户跨号碰撞 `+50` 标红、拥挤设备留主限小与人工白名单不复发、折现强制 `2/2` 双签、`0001~0021` 往返通过 |
+| **S10.1** | `luckplay-core-server/internal/modules/adminauth/rbac_service_test.go`、`luckplay-admin/tests/sys-rbac.test.ts` | 后端新增 9 项，前端新增 3 项 | 强密码、站点授权、内置角色与高危权限分配限制、重置密码与停用后会话吊销、最后超管保护、菜单标题回退 |
+
+### S10.1 交接复核（2026-12-27）
+
+- 对照提交 `4e371bf`，核对 11 个管理接口及迁移 `0023` 的上下行脚本。菜单节点 `2111~2118` 绑定角色 `SUPER_ADMIN(1001)`，不改表结构。
+- 本次实跑：Core 的 `go test -count=1 -v ./internal/modules/adminauth/...` 通过 11/11，`go vet ./...` 通过。Admin 的 `npm test` 通过 34/34，类型检查与构建通过，构建提示主包超过 500 kB。
+- 原交接记录注明本地 MySQL 迁移 `0023` 往返和两轮独立审查已通过。本次未重跑迁移或浏览器 E2E。非 `sys:` 全局权限点的分级治理仍待后续处理。
 
 ---
 

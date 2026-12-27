@@ -9,7 +9,7 @@
 ## 当前进度断点（一秒捡起）
 
 - **当前进行中**：`无` → **下一片待启动**：[S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)（`Risk: HIGH` · S9 第 1 批）
-- **最近已完成**：`S10.1（Admin 管理员/角色/菜单与授权站点管理页：强密码策略、超管重置密码踢会话、离职停用防锁死、角色旁路与 sys:* 高危权限点双护栏，迁移 0023，独立 Reviewer 两轮审计 PASS）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **最近已完成**：`S10.1（Admin 管理员/角色/菜单与授权站点管理页：强密码策略、超管重置密码踢会话、离职停用防锁死、角色旁路与 sys:* 高危权限点双护栏，迁移 0023，独立 Reviewer 两轮审计 PASS）`，已推送 `4e371bf`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
 - **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 7/9`（总计 `39/41`）
 
