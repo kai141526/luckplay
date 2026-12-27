@@ -159,13 +159,29 @@ func (s *Service) hydratePackDraftSKUs(ctx context.Context, p Pack) Pack {
 	for _, sk := range skus {
 		byID[sk.ID] = sk
 	}
+	priceSite := p.OwnerSiteCode
+	if priceSite == "" || priceSite == "GLOBAL" {
+		if len(p.Listings) > 0 {
+			priceSite = p.Listings[0].SiteCode
+		}
+	}
+	var priceMap map[idgen.ID]catalog.SKUSitePrice
+	if priceSite != "" && priceSite != "GLOBAL" {
+		priceMap, _ = s.catalogRepo.GetSKUSitePricesBatch(ctx, priceSite, ids)
+	}
 	for i := range dp.Items {
 		if sk, ok := byID[dp.Items[i].SKUID]; ok {
 			dp.Items[i].SKUCode = sk.SKUCode
 			dp.Items[i].SKUDisplayName = sk.DisplayName
+			dp.Items[i].SKUType = string(sk.SKUType)
+			dp.Items[i].GradeEntity = sk.GradeEntity
+			dp.Items[i].GradeScore = sk.GradeScore
 			if s.catalogSvc != nil && sk.FrontImageKey != "" {
 				dp.Items[i].FrontImageURL = s.catalogSvc.ResolvePublicURL(sk.FrontImageKey)
 			}
+		}
+		if sp, ok := priceMap[dp.Items[i].SKUID]; ok && sp.ApprovedFMVMinor > 0 {
+			dp.Items[i].ApprovedFMVMinor = sp.ApprovedFMVMinor
 		}
 	}
 	if raw, err := json.Marshal(dp); err == nil {
@@ -298,6 +314,10 @@ func (s *Service) validateAndBuildPack(ctx context.Context, op adminauth.Operato
 		draftPool.Items[i].SKUCode = ""
 		draftPool.Items[i].SKUDisplayName = ""
 		draftPool.Items[i].FrontImageURL = ""
+		draftPool.Items[i].SKUType = ""
+		draftPool.Items[i].GradeEntity = nil
+		draftPool.Items[i].GradeScore = nil
+		draftPool.Items[i].ApprovedFMVMinor = 0
 	}
 	if len(draftPool.Items) > 0 || len(draftPool.Tiers) > 0 {
 		if len(draftPool.Tiers) > 0 && (len(draftPool.Tiers) < MinTiers || len(draftPool.Tiers) > MaxTiers) {

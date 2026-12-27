@@ -62,7 +62,14 @@ function normalizeWords(v: unknown): string {
 }
 
 function normalizeScore(v: unknown): string {
-  return normalizeUpper(v).replace(/\.0+$/, '');
+  const s = normalizeUpper(v);
+  if (/^\d+$/.test(s)) {
+    const n = Number(s);
+    if (n > 10 && n <= 100) {
+      return (n / 10).toFixed(n % 10 === 0 ? 0 : 1);
+    }
+  }
+  return s.replace(/\.0+$/, '');
 }
 
 function isRawCondition(conditionType?: string | null): boolean {

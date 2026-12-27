@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"luckplay-core-server/internal/modules/adminauth"
@@ -36,6 +37,7 @@ func (h *HTTPHandler) RegisterAdminRoutes(ar *httpx.AdminRouter) {
 
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/warehouses/{wh_id}/allocations", "warehouse:supply:write", h.handleAdjustAllocation)
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/warehouses/{wh_id}/supply-selection", "warehouse:supply:write", h.handleSelectSupplySource)
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/warehouses/{wh_id}/lots", "warehouse:lot:read", h.handleListLotsBySKU)
 	// SECURITY (T0-6): POST with JSON body avoids leaking restricted cert_number in URL query logs or browser history.
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/warehouses/{wh_id}/lots/by-cert", "warehouse:lot:read", h.handleLookupLotByCert)
 }
@@ -236,6 +238,29 @@ func (h *HTTPHandler) handleSelectSupplySource(w http.ResponseWriter, r *http.Re
 		return
 	}
 	httpx.WriteOK(w, r, state)
+}
+
+func (h *HTTPHandler) handleListLotsBySKU(w http.ResponseWriter, r *http.Request) {
+	ac, _ := adminauth.FromContext(r.Context())
+	whID, err := idgen.ParseID(r.PathValue("wh_id"))
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid warehouse id")
+		return
+	}
+	skuID, err := idgen.ParseID(strings.TrimSpace(r.URL.Query().Get("sku_id")))
+	if err != nil || skuID == 0 {
+		httpx.WriteError(w, r, http.StatusBadRequest, "BAD_REQUEST", "sku_id is required")
+		return
+	}
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
+	items, err := h.svc.ListLotsBySKU(r.Context(), ac.Operator, whID, skuID, status, limit)
+	if err != nil {
+		writeWarehouseErr(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteOK(w, r, map[string]any{"items": items})
 }
 
 func (h *HTTPHandler) handleLookupLotByCert(w http.ResponseWriter, r *http.Request) {

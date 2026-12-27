@@ -997,3 +997,44 @@ func TestAuditRegressionsP0AndP1(t *testing.T) {
 		t.Fatalf("P1-5 regression: unknown site_code must be rejected, got %v", err)
 	}
 }
+
+func TestEqualInTierWeightDistribution(t *testing.T) {
+	cfg := DraftPoolConfig{
+		WeightMode: WeightModeEqualInTier,
+		Tiers: []DraftTier{
+			{TierCode: "CHASE", Label: "Chase", SortOrder: 1, TargetWeight: 1_000_000},
+			{TierCode: "RARE", Label: "Rare", SortOrder: 2, TargetWeight: 19_000_000},
+			{TierCode: "BASE", Label: "Base", SortOrder: 3, TargetWeight: 80_000_000},
+		},
+		Items: []DraftPoolItem{
+			{SKUID: idgen.ID(101), WarehouseID: idgen.ID(1), TierCode: "CHASE"},
+			{SKUID: idgen.ID(102), WarehouseID: idgen.ID(1), TierCode: "CHASE"},
+			{SKUID: idgen.ID(103), WarehouseID: idgen.ID(1), TierCode: "CHASE"},
+			{SKUID: idgen.ID(201), WarehouseID: idgen.ID(1), TierCode: "RARE"},
+			{SKUID: idgen.ID(202), WarehouseID: idgen.ID(1), TierCode: "RARE"},
+			{SKUID: idgen.ID(301), WarehouseID: idgen.ID(1), TierCode: "BASE"},
+			{SKUID: idgen.ID(302), WarehouseID: idgen.ID(1), TierCode: "BASE"},
+		},
+	}
+	weights, err := DistributeInverseValueWeights(cfg, nil)
+	if err != nil {
+		t.Fatalf("DistributeInverseValueWeights EQUAL_IN_TIER failed: %v", err)
+	}
+	// 1_000_000 / 3 = 333_333 rem 1 -> sku 101 gets 333_334, sku 102 & 103 get 333_333
+	if weights[whSKUKey(1, 101)] != 333_334 || weights[whSKUKey(1, 102)] != 333_333 || weights[whSKUKey(1, 103)] != 333_333 {
+		t.Fatalf("unexpected CHASE equal split: %+v", weights)
+	}
+	if weights[whSKUKey(1, 201)] != 9_500_000 || weights[whSKUKey(1, 202)] != 9_500_000 {
+		t.Fatalf("unexpected RARE equal split: %+v", weights)
+	}
+	if weights[whSKUKey(1, 301)] != 40_000_000 || weights[whSKUKey(1, 302)] != 40_000_000 {
+		t.Fatalf("unexpected BASE equal split: %+v", weights)
+	}
+	var sum int64
+	for _, w := range weights {
+		sum += w
+	}
+	if sum != 100_000_000 {
+		t.Fatalf("expected total 100_000_000, got %d", sum)
+	}
+}

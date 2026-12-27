@@ -1599,6 +1599,37 @@ func (r *MySQLRepository) listQuotas(ctx context.Context, whID, skuID idgen.ID) 
 	return out, rows.Err()
 }
 
+func (r *MySQLRepository) ListLotsBySKU(ctx context.Context, whID, skuID idgen.ID, status string, limit int) ([]StockLot, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	wantStatus := strings.ToUpper(strings.TrimSpace(status))
+	query := `
+		SELECT l.id, l.warehouse_id, l.sku_id, l.bin_id, b.bin_code, s.sku_code, s.display_name, s.owner_site_code,
+		       l.grade_entity, l.cert_number, l.intake_ref, l.idempotency_key, l.unit_seq, l.allocated_to_pool_qty,
+		       l.cost_currency, l.unit_cost_minor, l.cost_precision, l.allocated_vault_item_id,
+		       l.status, l.create_by, l.created_at, l.updated_at
+		FROM br_inv_stock_lots l
+		INNER JOIN bd_warehouse_bins b ON b.id = l.bin_id
+		INNER JOIN bd_skus s ON s.id = l.sku_id
+		WHERE l.warehouse_id = ? AND l.sku_id = ? AND l.is_delete = 0
+	`
+	args := []any{whID, skuID}
+	if wantStatus != "" && wantStatus != "ALL" {
+		query += " AND l.status = ?"
+		args = append(args, wantStatus)
+	}
+	query += " ORDER BY l.id DESC LIMIT ?"
+	args = append(args, limit)
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanJoinedStockLots(rows)
+}
+
 func (r *MySQLRepository) LookupLotByCert(ctx context.Context, whID idgen.ID, gradeEntity, certNumber string) (StockLot, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT l.id, l.warehouse_id, l.sku_id, l.bin_id, b.bin_code, s.sku_code, s.display_name, s.owner_site_code,

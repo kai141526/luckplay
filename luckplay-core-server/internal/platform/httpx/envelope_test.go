@@ -65,4 +65,55 @@ func TestMiddlewareAndEnvelope(t *testing.T) {
 			t.Fatalf("expected header %s=%d, got %q", HeaderServerTimeMs, fixedMs, got)
 		}
 	})
+
+	t.Run("public C-end errors sanitize SQL/500/auth details while admin keeps operational diagnostics", func(t *testing.T) {
+		m2 := http.NewServeMux()
+		m2.HandleFunc("POST /api/v1/packs/draw", func(w http.ResponseWriter, r *http.Request) {
+			WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "sql: dial tcp 127.0.0.1:3306: connection refused")
+		})
+		m2.HandleFunc("POST /api/v1/packs/authfail", func(w http.ResponseWriter, r *http.Request) {
+			WriteError(w, r, http.StatusUnauthorized, "SIGN_KEY_MISSING", "session signing key missing")
+		})
+		m2.HandleFunc("GET /api/v1/packs/panic", func(w http.ResponseWriter, r *http.Request) {
+			panic("unexpected nil pointer dereference in pricing engine")
+		})
+		m2.HandleFunc("POST /api/v1/admin/debug", func(w http.ResponseWriter, r *http.Request) {
+			WriteError(w, r, http.StatusBadRequest, "INVALID_CONFIG", "pack_id is required")
+		})
+		h2 := Middleware(func() time.Time { return fixed })(RecoveryMiddleware(m2))
+
+		rec500 := httptest.NewRecorder()
+		h2.ServeHTTP(rec500, httptest.NewRequest(http.MethodPost, "/api/v1/packs/draw", nil))
+		var env500 Envelope
+		if err := json.Unmarshal(rec500.Body.Bytes(), &env500); err != nil {
+			t.Fatalf("unmarshal 500: %v", err)
+		}
+		if env500.Message != DefaultPublicInternalMsg {
+			t.Fatalf("expected sanitized 500 msg %q, got %q", DefaultPublicInternalMsg, env500.Message)
+		}
+
+		rec401 := httptest.NewRecorder()
+		h2.ServeHTTP(rec401, httptest.NewRequest(http.MethodPost, "/api/v1/packs/authfail", nil))
+		var env401 Envelope
+		_ = json.Unmarshal(rec401.Body.Bytes(), &env401)
+		if env401.Message != DefaultPublicAuthMsg {
+			t.Fatalf("expected sanitized 401 msg %q, got %q", DefaultPublicAuthMsg, env401.Message)
+		}
+
+		recPanic := httptest.NewRecorder()
+		h2.ServeHTTP(recPanic, httptest.NewRequest(http.MethodGet, "/api/v1/packs/panic", nil))
+		var envPanic Envelope
+		_ = json.Unmarshal(recPanic.Body.Bytes(), &envPanic)
+		if recPanic.Code != http.StatusInternalServerError || envPanic.Message != DefaultPublicInternalMsg {
+			t.Fatalf("expected recovered 500 %q, got %d %q", DefaultPublicInternalMsg, recPanic.Code, envPanic.Message)
+		}
+
+		recAdmin := httptest.NewRecorder()
+		h2.ServeHTTP(recAdmin, httptest.NewRequest(http.MethodPost, "/api/v1/admin/debug", nil))
+		var envAdmin Envelope
+		_ = json.Unmarshal(recAdmin.Body.Bytes(), &envAdmin)
+		if envAdmin.Message != "pack_id is required" {
+			t.Fatalf("expected admin message preserved, got %q", envAdmin.Message)
+		}
+	})
 }

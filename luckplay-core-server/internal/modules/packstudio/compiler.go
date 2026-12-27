@@ -134,9 +134,10 @@ func ValidateDraftPoolConfig(cfg DraftPoolConfig) error {
 	if mode == "" {
 		mode = WeightModeInverseValue
 	}
-	if mode != WeightModeInverseValue && mode != WeightModeManual {
-		return fmt.Errorf("%w: weight_mode must be INVERSE_VALUE or MANUAL", ErrInvalidInput)
+	if mode != WeightModeEqualInTier && mode != WeightModeInverseValue && mode != WeightModeManual {
+		return fmt.Errorf("%w: weight_mode must be EQUAL_IN_TIER, INVERSE_VALUE or MANUAL", ErrInvalidInput)
 	}
+	usesTierWeights := mode == WeightModeEqualInTier || mode == WeightModeInverseValue
 	if len(cfg.Tiers) < MinTiers || len(cfg.Tiers) > MaxTiers {
 		return fmt.Errorf("%w: tiers count must be between %d and %d", ErrInvalidInput, MinTiers, MaxTiers)
 	}
@@ -153,7 +154,7 @@ func ValidateDraftPoolConfig(cfg DraftPoolConfig) error {
 		if _, dup := tierSet[tc]; dup {
 			return fmt.Errorf("%w: duplicate tier_code %q", ErrInvalidInput, tc)
 		}
-		if mode == WeightModeInverseValue {
+		if usesTierWeights {
 			if t.TargetWeight <= 0 || tierWeightSum > margin.TotalWeightScale-t.TargetWeight {
 				return fmt.Errorf("%w: tier %q target_weight must be positive", ErrPoolWeights, tc)
 			}
@@ -161,7 +162,7 @@ func ValidateDraftPoolConfig(cfg DraftPoolConfig) error {
 		}
 		tierSet[tc] = t
 	}
-	if mode == WeightModeInverseValue && tierWeightSum != margin.TotalWeightScale {
+	if usesTierWeights && tierWeightSum != margin.TotalWeightScale {
 		return fmt.Errorf("%w: tier target_weight sum must equal %d, got %d", ErrPoolWeights, margin.TotalWeightScale, tierWeightSum)
 	}
 
@@ -194,7 +195,7 @@ func ValidateDraftPoolConfig(cfg DraftPoolConfig) error {
 		if cnt == 0 {
 			return fmt.Errorf("%w: tier %q has no SKUs assigned", ErrInvalidInput, tc)
 		}
-		if mode == WeightModeInverseValue && int64(cnt) > t.TargetWeight {
+		if usesTierWeights && int64(cnt) > t.TargetWeight {
 			return fmt.Errorf("%w: tier %q has %d SKUs exceeding its target_weight %d", ErrPoolWeights, tc, cnt, t.TargetWeight)
 		}
 	}
@@ -204,9 +205,10 @@ func ValidateDraftPoolConfig(cfg DraftPoolConfig) error {
 	return nil
 }
 
-// DistributeInverseValueWeights assigns exact integer weights summing to 100,000,000 using pure *big.Int
-// proportional to 1 / C_max_micro_usd inside each tier. Every SKU is guaranteed weight >= 1; remainder
-// tickets go to the lowest-C_max SKU in the tier (tie-broken by sku_id ASC) for byte-level determinism.
+// DistributeInverseValueWeights assigns exact integer weights summing to 100,000,000 using pure integer math:
+//   - EQUAL_IN_TIER: splits each tier's target_weight equally across its SKUs (remainder tickets assigned deterministically by sku_id ASC).
+//   - INVERSE_VALUE: proportional to 1 / C_max_micro_usd inside each tier using pure *big.Int.
+//   - MANUAL: validates and returns each SKU's explicit manual_weight summing strictly to 100,000,000.
 func DistributeInverseValueWeights(cfg DraftPoolConfig, cMaxByKey map[string]int64) (map[string]int64, error) {
 	if err := ValidateDraftPoolConfig(cfg); err != nil {
 		return nil, err
@@ -238,6 +240,25 @@ func DistributeInverseValueWeights(cfg DraftPoolConfig, cMaxByKey map[string]int
 		k := int64(len(list))
 		if k == 0 || k > t.TargetWeight {
 			return nil, fmt.Errorf("%w: tier %q cannot satisfy min weight 1 per SKU", ErrPoolWeights, tc)
+		}
+
+		if cfg.WeightMode == WeightModeEqualInTier {
+			base := t.TargetWeight / k
+			rem := t.TargetWeight % k
+			var allocated int64
+			for i, it := range list {
+				w := base
+				if int64(i) < rem {
+					w++
+				}
+				weights[whSKUKey(it.WarehouseID, it.SKUID)] = w
+				allocated += w
+			}
+			if allocated != t.TargetWeight {
+				return nil, fmt.Errorf("%w: tier %q equal weight allocation mismatch", ErrPoolWeights, tc)
+			}
+			grandTotal += allocated
+			continue
 		}
 
 		// Reserve 1 ticket per item, then distribute remaining proportionally to 1 / C_max.

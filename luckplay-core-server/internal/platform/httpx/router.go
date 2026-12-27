@@ -2,7 +2,9 @@ package httpx
 
 import (
 	"fmt"
+	"log"
 	"net/http"
+	"runtime/debug"
 	"strings"
 )
 
@@ -14,12 +16,16 @@ const (
 	AuthPlayer AuthLevel = "AUTH_PLAYER"
 )
 
-// RecoveryMiddleware catches panics and emits a unified JSON 500 envelope with X-Server-Time-Ms.
+// RecoveryMiddleware catches panics, logs full stack trace server-side,
+// and emits a unified sanitized JSON 500 envelope with X-Server-Time-Ms.
 func RecoveryMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
+				reqID := RequestIDFromContext(r.Context())
+				log.Printf("[PANIC_RECOVERED] req_id=%s method=%s path=%s panic=%v\n%s",
+					reqID, r.Method, r.URL.Path, rec, string(debug.Stack()))
+				WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", DefaultPublicInternalMsg)
 			}
 		}()
 		next.ServeHTTP(w, r)

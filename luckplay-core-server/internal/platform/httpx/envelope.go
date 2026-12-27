@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -145,7 +146,111 @@ func WriteOK(w http.ResponseWriter, r *http.Request, data any) {
 	WriteJSON(w, r, http.StatusOK, "OK", "", data)
 }
 
-// WriteError writes a standardized JSON error envelope.
+const (
+	DefaultPublicInternalMsg = "操作异常，请稍后重试"
+	DefaultPublicAuthMsg     = "登录状态已失效，请重新登录"
+	DefaultPublicRateMsg     = "操作过于频繁，请稍后再试"
+	DefaultPublicBusyMsg     = "当前服务繁忙，请稍后重试"
+	DefaultPublicBadReqMsg   = "请求参数异常，请刷新页面后重试"
+)
+
+func isAdminRequestPath(path string) bool {
+	p := strings.ToLower(strings.TrimSpace(path))
+	return strings.HasPrefix(p, "/api/v1/admin/") || strings.HasPrefix(p, "/admin/") || p == "/admin"
+}
+
+func looksLikeTechnicalLeak(msg string) bool {
+	low := strings.ToLower(strings.TrimSpace(msg))
+	if low == "" {
+		return false
+	}
+	patterns := []string{
+		"sql:",
+		"mysql",
+		"error 1",
+		"dial tcp",
+		"connection refused",
+		"context deadline",
+		"context canceled",
+		"nil pointer",
+		"runtime error",
+		"panic",
+		"goroutine",
+		"signing key",
+		"x-signature",
+		"hmac",
+		"invalid character",
+		"cannot unmarshal",
+		"unexpected eof",
+		"strconv.",
+		"broken pipe",
+		"internal server error",
+	}
+	for _, pat := range patterns {
+		if strings.Contains(low, pat) {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitizePublicErrorMessage(status int, code, rawMessage string) string {
+	upperCode := strings.ToUpper(strings.TrimSpace(code))
+	switch upperCode {
+	case "AUTH_REQUIRED", "UNAUTHORIZED", "SESSION_EXPIRED", "SESSION_REVOKED", "SESSION_NOT_FOUND",
+		"SIGN_KEY_MISSING", "INVALID_SIGNATURE", "SIGNATURE_INVALID", "SIGNATURE_MISSING",
+		"NONCE_REPLAYED", "TIMESTAMP_OUT_OF_WINDOW":
+		return DefaultPublicAuthMsg
+	case "RATE_LIMITED":
+		return DefaultPublicRateMsg
+	case "OVERLOADED", "SOLVENCY_GUARD_HOLD":
+		return DefaultPublicBusyMsg
+	case "INTERNAL_ERROR", "DB_ERROR", "DATABASE_ERROR":
+		return DefaultPublicInternalMsg
+	}
+	if status >= 500 {
+		return DefaultPublicInternalMsg
+	}
+	if status == http.StatusUnauthorized {
+		return DefaultPublicAuthMsg
+	}
+	if status == http.StatusTooManyRequests {
+		return DefaultPublicRateMsg
+	}
+	if looksLikeTechnicalLeak(rawMessage) {
+		if status == http.StatusBadRequest {
+			return DefaultPublicBadReqMsg
+		}
+		return DefaultPublicInternalMsg
+	}
+	if strings.TrimSpace(rawMessage) == "" {
+		return DefaultPublicInternalMsg
+	}
+	return rawMessage
+}
+
+// WriteError logs server-side diagnostics and emits a standardized JSON error envelope.
+// For public C-end routes, internal/5xx/technical error details are recorded in server logs
+// and sanitized to user-safe messages before being returned to clients.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
-	WriteJSON(w, r, status, code, message, nil)
+	reqID := RequestIDFromContext(r.Context())
+	if status >= 500 || looksLikeTechnicalLeak(message) {
+		log.Printf("[API_ERROR] req_id=%s method=%s path=%s status=%d code=%s detail=%q",
+			reqID, r.Method, r.URL.Path, status, code, message)
+	}
+
+	outMsg := message
+	if !isAdminRequestPath(r.URL.Path) {
+		outMsg = sanitizePublicErrorMessage(status, code, message)
+	} else if status >= 500 && strings.TrimSpace(outMsg) == "" {
+		outMsg = DefaultPublicInternalMsg
+	}
+	WriteJSON(w, r, status, code, outMsg, nil)
+}
+
+// WriteInternalError logs the full underlying error on the server and returns a sanitized HTTP 500 envelope.
+func WriteInternalError(w http.ResponseWriter, r *http.Request, err error) {
+	reqID := RequestIDFromContext(r.Context())
+	log.Printf("[API_INTERNAL_ERROR] req_id=%s method=%s path=%s err=%v", reqID, r.Method, r.URL.Path, err)
+	WriteJSON(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", DefaultPublicInternalMsg, nil)
 }

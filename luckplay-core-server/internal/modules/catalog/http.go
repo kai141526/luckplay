@@ -39,7 +39,37 @@ func (h *HTTPHandler) RegisterAdminRoutes(ar *httpx.AdminRouter) {
 }
 
 func (h *HTTPHandler) RegisterPublicRoutes(pr *httpx.PublicRouter) {
+	pr.RegisterPublicRoute(http.MethodGet, "/api/v1/public/ips", httpx.AuthAnon, h.handlePublicListIPs)
 	pr.RegisterPublicRoute(http.MethodGet, "/api/v1/public/media/{key...}", httpx.AuthAnon, h.handleServePublicMedia)
+}
+
+type publicIPDTO struct {
+	ID        idgen.ID        `json:"id"`
+	IPCode    string          `json:"ip_code"`
+	NameEN    string          `json:"name_en"`
+	NameI18n  json.RawMessage `json:"name_i18n"`
+	IconURL   string          `json:"icon_url,omitempty"`
+	SortOrder int             `json:"sort_order"`
+}
+
+func (h *HTTPHandler) handlePublicListIPs(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListIPs(r.Context(), true)
+	if err != nil {
+		writeCatalogErr(w, r, err)
+		return
+	}
+	out := make([]publicIPDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, publicIPDTO{
+			ID:        it.ID,
+			IPCode:    it.IPCode,
+			NameEN:    it.NameEN,
+			NameI18n:  it.NameI18n,
+			IconURL:   it.IconURL,
+			SortOrder: it.SortOrder,
+		})
+	}
+	httpx.WriteOK(w, r, map[string]any{"items": out})
 }
 
 func (h *HTTPHandler) handleListIPs(w http.ResponseWriter, r *http.Request) {

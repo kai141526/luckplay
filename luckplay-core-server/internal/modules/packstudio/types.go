@@ -88,6 +88,7 @@ const (
 type WeightMode string
 
 const (
+	WeightModeEqualInTier  WeightMode = "EQUAL_IN_TIER"
 	WeightModeInverseValue WeightMode = "INVERSE_VALUE"
 	WeightModeManual       WeightMode = "MANUAL"
 )
@@ -137,10 +138,14 @@ type DraftPoolItem struct {
 	WarehouseID    idgen.ID `json:"warehouse_id"`
 	TierCode       string   `json:"tier_code"`
 	ManualWeight   int64    `json:"manual_weight,omitempty"` // Used when weight_mode == MANUAL
-	// Display hints hydrated on Admin GetPack (omitted when persisted to DB if empty)
-	SKUCode        string   `json:"sku_code,omitempty"`
-	SKUDisplayName string   `json:"sku_display_name,omitempty"`
-	FrontImageURL  string   `json:"front_image_url,omitempty"`
+	// Display hints hydrated on Admin GetPack/ListPacks (stripped before DB write)
+	SKUCode          string  `json:"sku_code,omitempty"`
+	SKUDisplayName   string  `json:"sku_display_name,omitempty"`
+	FrontImageURL    string  `json:"front_image_url,omitempty"`
+	SKUType          string  `json:"sku_type,omitempty"`
+	GradeEntity      *string `json:"grade_entity,omitempty"`
+	GradeScore       *uint16 `json:"grade_score,omitempty"`
+	ApprovedFMVMinor uint64  `json:"approved_fmv_minor,omitempty"`
 }
 
 type DraftPoolConfig struct {

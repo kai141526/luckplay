@@ -619,6 +619,29 @@ func (s *Service) CheckPoolPublishEligibility(ctx context.Context, whID, skuID i
 	return items[0], nil
 }
 
+// ListLotsBySKU returns physical stock lots (including restricted grade cert numbers) for a single SKU
+// inside an authorized warehouse. Strictly guarded by operator site scope & warehouse:lot:read.
+func (s *Service) ListLotsBySKU(ctx context.Context, op adminauth.Operator, whID, skuID idgen.ID, status string, limit int) ([]StockLot, error) {
+	if _, _, err := s.authorizeWarehouse(ctx, op, whID); err != nil {
+		return nil, err
+	}
+	if skuID == 0 {
+		return nil, fmt.Errorf("%w: sku_id is required", ErrInvalidInput)
+	}
+	lots, err := s.repo.ListLotsBySKU(ctx, whID, skuID, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	scope := buildOperatorScope(op)
+	out := make([]StockLot, 0, len(lots))
+	for _, lot := range lots {
+		if scope.CanAccessOwnerSite(lot.SKUOwnerSiteCode) {
+			out = append(out, lot)
+		}
+	}
+	return out, nil
+}
+
 // LookupLotByCert returns a physical stock lot by (grade_entity, cert_number) strictly for
 // authorized warehouse operators whose site scope covers the SKU's owner_site_code.
 // Never logs raw cert_number into audit records (T0-6).

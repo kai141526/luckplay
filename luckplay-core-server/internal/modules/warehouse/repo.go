@@ -81,5 +81,6 @@ type Repository interface {
 	ListInventorySummaries(ctx context.Context, whID idgen.ID, skuID *idgen.ID) ([]SKUInventorySummary, error)
 	ListInventorySummariesBySKUs(ctx context.Context, whID idgen.ID, skuIDs []idgen.ID) ([]SKUInventorySummary, error)
 	ListMaxInStockCostsBySKUs(ctx context.Context, whID idgen.ID, skuIDs []idgen.ID) (map[idgen.ID][]MaxInStockCostGroup, error)
+	ListLotsBySKU(ctx context.Context, whID, skuID idgen.ID, status string, limit int) ([]StockLot, error)
 	LookupLotByCert(ctx context.Context, whID idgen.ID, gradeEntity, certNumber string) (StockLot, error)
 }

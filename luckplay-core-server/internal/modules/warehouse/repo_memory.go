@@ -746,6 +746,30 @@ func (m *MemoryRepository) ListMaxInStockCostsBySKUs(_ context.Context, whID idg
 	return out, nil
 }
 
+func (m *MemoryRepository) ListLotsBySKU(_ context.Context, whID, skuID idgen.ID, status string, limit int) ([]StockLot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	wantStatus := strings.ToUpper(strings.TrimSpace(status))
+	out := make([]StockLot, 0)
+	for _, lot := range m.lots {
+		if lot.WarehouseID != whID || lot.SKUID != skuID {
+			continue
+		}
+		if wantStatus != "" && wantStatus != "ALL" && string(lot.Status) != wantStatus {
+			continue
+		}
+		out = append(out, lot)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func (m *MemoryRepository) LookupLotByCert(_ context.Context, whID idgen.ID, gradeEntity, certNumber string) (StockLot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
