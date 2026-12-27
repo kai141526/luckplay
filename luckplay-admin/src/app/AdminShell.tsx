@@ -5,6 +5,8 @@ import { ADMIN_NAV_GROUPS, findNavItem, type AdminViewId } from './menuConfig';
 import { serverNowMs } from './serverClock';
 import { NotificationBell } from '../modules/notifications/NotificationBell';
 import type { DeepLinkJumpBanner, NotificationSummary } from '../modules/notifications/notificationsApi';
+import { AdminTableEnhancer } from '../shared/AdminTableEnhancer';
+import { useAdminFeedback } from '../shared/ConfirmProvider';
 
 const ADMIN_LOCALES: AdminLocale[] = ['zh-Hans', 'zh-Hant', 'en'];
 
@@ -39,7 +41,9 @@ export function AdminShell({
   onLogout,
   children,
 }: AdminShellProps) {
+  const { checkLeaveGuard } = useAdminFeedback();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [showBackTop, setShowBackTop] = useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const navRef = useRef<HTMLElement | null>(null);
   const savedNavScrollRef = useRef(0);
@@ -71,6 +75,30 @@ export function AdminShell({
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [activeView]);
 
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      setShowBackTop(y > 160);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  async function safeNavigate(nextView: AdminViewId) {
+    if (nextView === activeView) return;
+    const ok = await checkLeaveGuard();
+    if (!ok) return;
+    onViewChange(nextView);
+  }
+
+  async function safeChangeSite(nextSite: string) {
+    if (nextSite === activeSite) return;
+    const ok = await checkLeaveGuard();
+    if (!ok) return;
+    onSiteChange(nextSite);
+  }
+
   const currentNav = findNavItem(activeView);
   const currentSiteObj = sites.find((s) => s.site_code === activeSite) ?? null;
 
@@ -80,6 +108,7 @@ export function AdminShell({
 
   return (
     <div className="luka-shell">
+      <AdminTableEnhancer />
       <aside className={`luka-sidebar${sidebarOpen ? '' : ' collapsed'}`} aria-label="Admin Navigation">
         <div className="luka-sb-head">
           <div className="luka-brand">
@@ -135,7 +164,7 @@ export function AdminShell({
                           key={item.id}
                           type="button"
                           className={`luka-nav-btn${isActive ? ' active' : ''}${item.status === 'planned' ? ' is-planned' : ''}`}
-                          onClick={() => onViewChange(item.id)}
+                          onClick={() => void safeNavigate(item.id)}
                         >
                           <span className="luka-nav-left">
                             {item.status === 'live' && <span className="luka-live-dot" aria-hidden="true" />}
@@ -207,7 +236,7 @@ export function AdminShell({
               className="luka-scope-select"
               aria-label={t(locale, 'top.siteScope')}
               value={activeSite}
-              onChange={(e) => onSiteChange(e.target.value)}
+              onChange={(e) => void safeChangeSite(e.target.value)}
             >
               {sites.length === 0 && <option value="">{t(locale, 'top.noSite')}</option>}
               {sites.map((s) => (
@@ -234,7 +263,7 @@ export function AdminShell({
               locale={locale}
               refreshSignal={notifRefreshSignal}
               onSummaryChange={(sum: NotificationSummary) => setUnreadNotifCount(sum.unread_count)}
-              onOpenCenter={() => onViewChange('ops-notifications')}
+              onOpenCenter={() => void safeNavigate('ops-notifications')}
               onJumpToAlert={onJumpToAlert}
             />
 
@@ -255,6 +284,14 @@ export function AdminShell({
 
         <main className="luka-content">{children}</main>
       </div>
+      <button
+        type="button"
+        className={`luka-back-top-btn${showBackTop ? ' is-visible' : ''}`}
+        title="回到页面顶部"
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      >
+        ↑ 回到顶部
+      </button>
     </div>
   );
 }

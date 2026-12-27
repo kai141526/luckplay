@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { adminFetch, hasPerm, type Operator, type Site, type SitePolicy } from '../../app/api';
+import { useAdminFeedback } from '../../shared/ConfirmProvider';
 import { HelpTip } from '../../shared/HelpTip';
 import { PolicyFormEditor } from './PolicyFormEditor';
 import {
@@ -37,6 +38,7 @@ export function SitesPage({
   onSelectSite,
   onSitesChanged,
 }: SitesPageProps) {
+  const { confirm, notify } = useAdminFeedback();
   const canWrite = hasPerm(operator, perms, 'site:config:write');
   const current = sites.find((s) => s.site_code === activeSite) ?? null;
 
@@ -127,11 +129,11 @@ export function SitesPage({
     const normalizedCode = siteCode.trim().toUpperCase();
     const existing = sites.find((s) => s.site_code === normalizedCode) ?? null;
     const actionLabel = existing && !isCreating ? `更新站点 ${normalizedCode} 配置` : `创建新站点 ${normalizedCode}`;
-    if (
-      !window.confirm(
-        `二次确认：确定要${actionLabel}吗？（币种 ${currency.trim().toUpperCase()}，状态：${enabled ? '启用' : '停用'}）`,
-      )
-    ) {
+    const ok = await confirm({
+      title: existing && !isCreating ? '确认更新站点配置' : '确认创建新站点',
+      message: `确定要${actionLabel}吗？（币种 ${currency.trim().toUpperCase()}，状态：${enabled ? '启用' : '停用'}）`,
+    });
+    if (!ok) {
       return;
     }
 
@@ -165,23 +167,25 @@ export function SitesPage({
           method: 'PUT',
           body: JSON.stringify(payload),
         });
-        setToast({
-          kind: 'ok',
-          text: `站点 ${payload.site_code} 配置已更新（乐观锁 v${existing.version} → v${existing.version + 1}）`,
-        });
+        const okMsg = `站点 ${payload.site_code} 配置已更新（v${existing.version} → v${existing.version + 1}）`;
+        setToast({ kind: 'ok', text: okMsg });
+        notify('ok', okMsg);
       } else {
         await adminFetch<Site>('/api/v1/admin/sites', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
         setToast({ kind: 'ok', text: `站点 ${payload.site_code} 创建成功` });
+        notify('ok', `站点 ${payload.site_code} 创建成功`);
         onSelectSite(payload.site_code);
       }
       setIsCreating(false);
       setIsEditing(false);
       onSitesChanged();
     } catch (err) {
-      setToast({ kind: 'err', text: `保存失败：${err instanceof Error ? err.message : String(err)}` });
+      const errMsg = `保存失败：${err instanceof Error ? err.message : String(err)}`;
+      setToast({ kind: 'err', text: errMsg });
+      notify('err', errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -568,6 +572,7 @@ interface PoliciesPageProps {
 }
 
 export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPageProps) {
+  const { confirm, notify } = useAdminFeedback();
   const canWrite = hasPerm(operator, perms, 'site:policy:write');
   const current = sites.find((s) => s.site_code === activeSite) ?? null;
   const currency = current?.currency ?? 'THB';
@@ -649,11 +654,12 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
 
     const expectedVersion = policyState?.active?.version ?? 0;
     const meta = POLICY_PURPOSE_META[purpose];
-    if (
-      !window.confirm(
-        `二次确认：确定发布 ${activeSite} 站「${meta.label} (${purpose})」新版本 v${expectedVersion + 1} 吗？发布后将立即切流生效。`,
-      )
-    ) {
+    const ok = await confirm({
+      title: `确认发布「${meta.label}」新版本 v${expectedVersion + 1}`,
+      message: `确定发布 ${activeSite} 站「${meta.label}」新版本 v${expectedVersion + 1} 吗？发布后将立即切流生效。`,
+      confirmText: '确认发布',
+    });
+    if (!ok) {
       return;
     }
 
@@ -666,13 +672,17 @@ export function PoliciesPage({ operator, perms, sites, activeSite }: PoliciesPag
           config_json: compiled.config,
         }),
       });
-      setToast({ kind: 'ok', text: `策略 ${activeSite} / ${meta.label} v${created.version} 发布成功（ID: ${created.id}）` });
+      const okMsg = `策略 ${activeSite} / ${meta.label} v${created.version} 发布成功`;
+      setToast({ kind: 'ok', text: okMsg });
+      notify('ok', okMsg);
       const next = await adminFetch<PolicyStateResponse>(`/api/v1/admin/sites/${activeSite}/policies/${purpose}`);
       setPolicyState(next);
       setDraft(policyJsonToDraft(purpose, next.active?.config_json, activeSite, currency, decimals));
       setIsEditing(false);
     } catch (err) {
-      setToast({ kind: 'err', text: `发布失败：${err instanceof Error ? err.message : String(err)}` });
+      const errMsg = `发布失败：${err instanceof Error ? err.message : String(err)}`;
+      setToast({ kind: 'err', text: errMsg });
+      notify('err', errMsg);
     } finally {
       setSubmitting(false);
     }

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { adminFetch, hasPerm, type ApprovalRecord, type FxRateVersion, type Operator, type Site } from '../../app/api';
+import { useAdminFeedback } from '../../shared/ConfirmProvider';
 import { HelpTip } from '../../shared/HelpTip';
 import {
   formatMicroRateInput,
@@ -33,6 +34,7 @@ interface FxRatesPageProps {
 }
 
 export function FxRatesPage({ operator, perms, sites = [], activeSite }: FxRatesPageProps) {
+  const { confirm, notify } = useAdminFeedback();
   const canWriteFx = hasPerm(operator, perms, 'fx:rate:write');
   const canConfirmApproval = hasPerm(operator, perms, 'approval:cosign:write');
   const siteMeta = sites.find((s) => s.site_code === activeSite) ?? null;
@@ -173,11 +175,13 @@ export function FxRatesPage({ operator, perms, sites = [], activeSite }: FxRates
       return;
     }
 
-    if (
-      !window.confirm(
-        `二次确认：确定发布 ${activeSite} 站新汇率版本 v${fxData.active_version + 1}？\n买入价：1 USD = ${buyRateInput} ${currency}\n卖出价：1 USD = ${sellRateInput} ${currency}\n法币代付费：${symbol}${fiatFeeInput} ｜ TRC20/BEP20：$${trc20FeeInput} / $${bep20FeeInput} USDT`,
-      )
-    ) {
+    const ok = await confirm({
+      title: `确认发布 ${activeSite} 站新汇率版本 v${fxData.active_version + 1}`,
+      message: `买入价：1 USD = ${buyRateInput} ${currency}；卖出价：1 USD = ${sellRateInput} ${currency}`,
+      detail: `法币代付费：${symbol}${fiatFeeInput} ｜ TRC20/BEP20 链上费：$${trc20FeeInput} / $${bep20FeeInput} USDT`,
+      confirmText: '确认发布',
+    });
+    if (!ok) {
       return;
     }
 
@@ -197,13 +201,16 @@ export function FxRatesPage({ operator, perms, sites = [], activeSite }: FxRates
       });
       setToast({
         kind: 'ok',
-        text: `发布成功：回执版本 v${receipt.submitted_version} / 当前生效 v${receipt.active_version}（ID: ${receipt.rate.id}）`,
+        text: `发布成功：回执版本 v${receipt.submitted_version} / 当前生效 v${receipt.active_version}`,
       });
+      notify('ok', `已发布 ${activeSite} 站新汇率版本 v${receipt.active_version}`);
       setApprovalId('');
       setIsEditing(false);
       await fetchSiteFx(activeSite);
     } catch (err) {
-      setToast({ kind: 'err', text: `发布失败：${err instanceof Error ? err.message : String(err)}` });
+      const msg = `发布失败：${err instanceof Error ? err.message : String(err)}`;
+      setToast({ kind: 'err', text: msg });
+      notify('err', msg);
     } finally {
       setSubmitting(false);
     }
@@ -211,7 +218,12 @@ export function FxRatesPage({ operator, perms, sites = [], activeSite }: FxRates
 
   async function confirmApproval(id: string) {
     if (!canConfirmApproval || confirmingId) return;
-    if (!window.confirm(`二次确认：确定复核通过双签审批单 ${id} 吗？`)) return;
+    const ok = await confirm({
+      title: '确认通过异员双签复核',
+      message: `确定复核通过双签审批单 ${id} 吗？`,
+      confirmText: '确认复核通过',
+    });
+    if (!ok) return;
     setToast(null);
     setConfirmingId(id);
     try {
@@ -520,7 +532,7 @@ export function FxRatesPage({ operator, perms, sites = [], activeSite }: FxRates
 
       <section className="luka-card">
         <div className="luka-card-head">
-          <h2 className="luka-card-title">站点异员双签记录（<code>sys_maker_checker_approvals</code> · {approvals.length}）</h2>
+          <h2 className="luka-card-title">站点异员双签记录（{approvals.length}）</h2>
         </div>
         <div className="luka-table-wrap">
           <table className="luka-table">

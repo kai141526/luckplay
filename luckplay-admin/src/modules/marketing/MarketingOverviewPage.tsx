@@ -444,12 +444,16 @@ export function MarketingOverviewPage({ operator, perms, sites, activeSite }: Pr
             </div>
             <div className="luka-sku-picker-body" style={{ display: 'grid', gap: 12 }}>
               <label style={{ display: 'grid', gap: 4 }}>
-                <span>预算池编号（大写字母/数字/下划线）</span>
+                <span className="luka-label-row">
+                  <span>预算池编号（大写字母/数字/下划线）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <input
                   className="luka-input luka-mono"
                   value={newPoolCode}
                   onChange={(e) => setNewPoolCode(e.target.value.toUpperCase())}
                   placeholder={`如 MKT_MAIN_${activeSite}`}
+                  required
                 />
               </label>
             </div>
@@ -480,7 +484,10 @@ export function MarketingOverviewPage({ operator, perms, sites, activeSite }: Pr
                 目标预算池：<strong className="luka-mono">{fundModalPool}</strong>
               </div>
               <label style={{ display: 'grid', gap: 4 }}>
-                <span>注资金额（美元 USD）</span>
+                <span className="luka-label-row">
+                  <span>注资金额（美元 USD）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <input
                   className="luka-input"
                   type="number"
@@ -488,6 +495,7 @@ export function MarketingOverviewPage({ operator, perms, sites, activeSite }: Pr
                   step="1"
                   value={fundUsdAmount}
                   onChange={(e) => setFundUsdAmount(e.target.value)}
+                  required
                 />
               </label>
               <label style={{ display: 'grid', gap: 4 }}>

@@ -1116,7 +1116,7 @@ export function AnomalyAuditPage({
                 {resolveFormOpen && (
                   <div>
                     <div className="luka-field">
-                      <label className="luka-field-label">核销结论</label>
+                      <label className="luka-field-label">核销结论<span className="luka-req">*</span></label>
                       <select
                         className="l-select"
                         value={resolutionAction}
@@ -1145,7 +1145,7 @@ export function AnomalyAuditPage({
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                         <div className="luka-field">
                           <label className="luka-field-label">
-                            第三方退款流水号 / TxHash（必填）
+                            第三方退款流水号 / TxHash<span className="luka-req">*</span>
                           </label>
                           <input
                             className="l-input"
@@ -1156,7 +1156,7 @@ export function AnomalyAuditPage({
                         </div>
                         <div className="luka-field">
                           <label className="luka-field-label">
-                            实退金额（{selectedItem.attempt.wire_currency}，正常小数）
+                            实退金额（{selectedItem.attempt.wire_currency}，正常小数）<span className="luka-req">*</span>
                           </label>
                           <input
                             className="l-input"
@@ -1169,7 +1169,7 @@ export function AnomalyAuditPage({
                     )}
 
                     <div className="luka-field">
-                      <label className="luka-field-label">核销查证备注（5~500 字，必填）</label>
+                      <label className="luka-field-label">核销查证备注（5~500 字）<span className="luka-req">*</span></label>
                       <textarea
                         className="l-input"
                         rows={3}

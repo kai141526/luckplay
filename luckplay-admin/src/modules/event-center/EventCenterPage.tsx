@@ -186,7 +186,7 @@ export function EventCenterPage({ operator, perms, activeSite }: EventCenterPage
         <div>
           <h1>异步事件中心</h1>
           <p>
-            0 JOIN 单表游标监控 <code>br_event_deliveries</code>（站点：{activeSite || '未选择'}）；支持按可读业务单号秒查、脱敏载荷审计与死信手动重试
+            实时监控异步事件投递队列（站点：{activeSite || '未选择'}）；支持按可读业务单号秒查、脱敏载荷审计与失败事件手动重试
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -263,7 +263,7 @@ export function EventCenterPage({ operator, perms, activeSite }: EventCenterPage
           }}
         >
           <div>
-            <label className="luka-field-label">业务单号 (0 JOIN)</label>
+            <label className="luka-field-label">业务单号</label>
             <input
               className="l-input"
               placeholder="如 CSH... / PAY... / SHP... / DRW..."
@@ -272,10 +272,10 @@ export function EventCenterPage({ operator, perms, activeSite }: EventCenterPage
             />
           </div>
           <div>
-            <label className="luka-field-label">聚合根 ID</label>
+            <label className="luka-field-label">业务对象编号</label>
             <input
               className="l-input"
-              placeholder="aggregate_id 精确检索"
+              placeholder="精确输入业务对象编号"
               value={aggregateIdInput}
               onChange={(e) => setAggregateIdInput(e.target.value)}
             />

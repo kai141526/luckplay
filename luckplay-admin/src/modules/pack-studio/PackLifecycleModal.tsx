@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { adminFetch, hasPerm, type ApprovalRecord, type Operator, type Site } from '../../app/api';
+import { useAdminFeedback } from '../../shared/ConfirmProvider';
 import { formatMinor, type PackRecord, type PoolVersion, type UnpublishMode } from './types';
 
 async function sha256Hex(text: string): Promise<string> {
@@ -29,6 +30,7 @@ export function PackUnpublishModal({
   onClose,
   onDone,
 }: PackUnpublishModalProps) {
+  const { confirm } = useAdminFeedback();
   const canUnpublish = hasPerm(operator, perms, 'pack:studio:unpublish');
   const canCoSign = hasPerm(operator, perms, 'approval:cosign:write');
   const canReadApprovals = hasPerm(operator, perms, 'approval:cosign:read');
@@ -117,7 +119,12 @@ export function PackUnpublishModal({
 
   async function confirmCheckerApproval(id: string) {
     if (!canCoSign || confirmingId) return;
-    if (!window.confirm(`二次确认：以 ${operator.username} 身份完成 2签异员复核（审批单 ${id}）？`)) return;
+    const ok = await confirm({
+      title: '确认完成 2签异员复核',
+      message: `确定以 ${operator.username} 身份完成 2签异员复核（审批单 ${id}）吗？`,
+      confirmText: '确认 2签复核',
+    });
+    if (!ok) return;
     setError('');
     setInfo('');
     setConfirmingId(id);

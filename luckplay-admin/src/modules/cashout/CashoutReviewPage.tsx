@@ -415,32 +415,46 @@ export function CashoutReviewPage({ operator, perms, sites, activeSite }: Cashou
         </div>
       </section>
 
-      {/* Order Detail & Payout Legs Control Panel */}
+      {/* Order Detail & Payout Legs Centered Modal (immediately visible, never hidden below table) */}
       {selectedOrder && (
-        <section className="luka-card" style={{ marginTop: 16 }}>
-          <div className="luka-card-head">
-            <div>
-              <h2 className="luka-card-title">
-                折现单详情：{selectedOrder.order_no}（{selectedOrder.status}）
-              </h2>
-              <div style={{ fontSize: 12, color: '#525252' }}>
-                玩家：{selectedOrder.user_public_uid} · 审批级别：{selectedOrder.approval_tier} · 实付净额：
-                {formatAdminMinor(selectedOrder.total_net_minor, decimals, selectedOrder.currency)}
+        <div
+          className="luka-dialog-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedOrder(null);
+          }}
+        >
+          <div className="luka-dialog luka-modal-lg">
+            <div className="luka-sku-picker-head">
+              <div>
+                <h2 className="luka-card-title" style={{ margin: 0 }}>
+                  折现单详情：{selectedOrder.order_no}（{selectedOrder.status}）
+                </h2>
+                <div style={{ fontSize: 12, color: '#525252', marginTop: 2 }}>
+                  玩家：{selectedOrder.user_public_uid} · 审批级别：{selectedOrder.approval_tier} · 实付净额：
+                  {formatAdminMinor(selectedOrder.total_net_minor, decimals, selectedOrder.currency)}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="luka-btn sm"
+                  onClick={() => void openRiskDossier(selectedOrder.user_public_uid || '')}
+                >
+                  打开风控体检
+                </button>
+                <button
+                  type="button"
+                  className="luka-icon-btn"
+                  onClick={() => setSelectedOrder(null)}
+                  aria-label="关闭详情"
+                >
+                  ✕
+                </button>
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="luka-btn"
-                onClick={() => void openRiskDossier(selectedOrder.user_public_uid || '')}
-              >
-                打开零 PII 风控体检
-              </button>
-              <button type="button" className="luka-btn" onClick={() => setSelectedOrder(null)}>
-                关闭详情
-              </button>
-            </div>
-          </div>
+            <div className="luka-modal-body">
 
           {(() => {
             const gates = evaluateOrderActionGates(selectedOrder, operator.id, canApprove, canCosign);
@@ -615,7 +629,14 @@ export function CashoutReviewPage({ operator, perms, sites, activeSite }: Cashou
               </tbody>
             </table>
           </div>
-        </section>
+            </div>
+            <div className="luka-modal-foot">
+              <button type="button" className="luka-btn" onClick={() => setSelectedOrder(null)}>
+                关闭详情
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Slide-over Zero-PII User Risk Dossier Drawer */}

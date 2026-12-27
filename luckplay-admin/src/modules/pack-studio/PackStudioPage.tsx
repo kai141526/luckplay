@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { adminFetch, hasPerm, type Operator, type Site, type SKUInventorySummary } from '../../app/api';
+import { useAdminFeedback } from '../../shared/ConfirmProvider';
 import { HelpTip } from '../../shared/HelpTip';
+import { MediaUploadField } from '../../shared/MediaUploadField';
 import {
   CUSTOM_MEDIA_TEMPLATE_CODE,
   DEFAULT_SAFE_TEMPLATE_CODE,
@@ -18,7 +20,14 @@ import {
 import { PackUnpublishModal, PackVersionsModal } from './PackLifecycleModal';
 import { PackDraftAutofillModal } from './PackDraftAutofillModal';
 import { PackSkuPickerModal } from './PackSkuPickerModal';
-import { computeAdoptedPriceInputs, mergeAutofillDraftItems } from './helpers';
+import {
+  TOTAL_WEIGHT_1E8,
+  compileLocalPackDraft,
+  computeAdoptedPriceInputs,
+  mergeAutofillDraftItems,
+  rebalanceManualWeightsTo1e8,
+  type PoolDraftItemState,
+} from './helpers';
 import {
   formatMinor,
   formatPctFromWeight,
@@ -44,6 +53,22 @@ interface PackStudioPageProps {
   activeSite: string;
 }
 
+function genPackSuffix(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 4; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function buildAutoPackCode(siteCode: string, ipCode: string, suffix: string): string {
+  const s = (siteCode || 'TH').toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 6) || 'TH';
+  const ip = (ipCode || 'GEN').toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8) || 'GEN';
+  const ymd = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  return `PACK-${s}-${ip}-${ymd}-${suffix}`.slice(0, 64);
+}
+
 const DEFAULT_TIERS: DraftTier[] = [
   { tier_code: 'CHASE', label: 'Chase', color: '#EA580C', sort_order: 1, target_weight: 500_000 },
   { tier_code: 'EPIC', label: 'Epic', color: '#2563EB', sort_order: 2, target_weight: 3_500_000 },
@@ -52,6 +77,7 @@ const DEFAULT_TIERS: DraftTier[] = [
 ];
 
 export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudioPageProps) {
+  const { confirm, notify, setLeaveGuard } = useAdminFeedback();
   const canWrite = hasPerm(operator, perms, 'pack:studio:write');
   const canPublish = hasPerm(operator, perms, 'pack:studio:publish');
   const canUnpublish = hasPerm(operator, perms, 'pack:studio:unpublish');
@@ -62,11 +88,14 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
   );
   const decimals = currentSite?.display_decimals ?? 2;
   const currency = currentSite?.currency ?? 'THB';
+  const currencySymbol = currentSite?.display_symbol ?? '';
 
   const [ips, setIps] = useState<CatalogIP[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseItem[]>([]);
   const [packs, setPacks] = useState<PackRecord[]>([]);
-  const [skuStockMap, setSkuStockMap] = useState<Record<string, number>>({});
+  const [skuInvMap, setSkuInvMap] = useState<
+    Record<string, { total: number; drawn: number; avail: number; source: string }>
+  >({});
   const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
   const [isEditingForm, setIsEditingForm] = useState(false);
   const [selectedPackId, setSelectedPackId] = useState<string>('');
@@ -80,6 +109,8 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
 
   // Form state
   const [packCode, setPackCode] = useState('');
+  const [packCodeSuffix, setPackCodeSuffix] = useState(() => genPackSuffix());
+  const [packCodeManual, setPackCodeManual] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [tagLabel, setTagLabel] = useState('');
   const [ipCode, setIpCode] = useState('');
@@ -98,21 +129,19 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
   const [sortOrder, setSortOrder] = useState(100);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
 
-  // Pool draft state
-  const [weightMode, setWeightMode] = useState<WeightMode>('INVERSE_VALUE');
+  // Pool draft state (default EQUAL_IN_TIER + INVERSE_VALUE + MANUAL per-SKU fine-tuning)
+  const [weightMode, setWeightMode] = useState<WeightMode>('EQUAL_IN_TIER');
   const [tiers, setTiers] = useState<DraftTier[]>(DEFAULT_TIERS);
-  const [poolItems, setPoolItems] = useState<
-    Array<{
-      sku_id: string;
-      warehouse_id: string;
-      tier_code: string;
-      manual_weight?: number;
-      sku_code?: string;
-      display_name?: string;
-      front_image_url?: string;
-      approved_fmv_minor?: number;
-    }>
-  >([]);
+  const [poolItems, setPoolItems] = useState<PoolDraftItemState[]>([]);
+  const [lockedSkus, setLockedSkus] = useState<Record<string, boolean>>({});
+  const [tierFilter, setTierFilter] = useState<string>('ALL');
+
+  // Snapshot baseline for dirty-leave guard & PUBLISHED diff tags
+  const [baselineSnapshot, setBaselineSnapshot] = useState<string>('');
+  const [baselineRowWeights, setBaselineRowWeights] = useState<
+    Record<string, { weight: number; tier_code: string }>
+  >({});
+  const baselineTiersRef = useRef<DraftTier[]>(DEFAULT_TIERS);
 
   // Template browser state (in-memory paginated, lazy <img>)
   const [tplFamily, setTplFamily] = useState<PackTemplateFamilyId | 'ALL'>('ALL');
@@ -135,10 +164,132 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
+  function showFeedback(kind: 'ok' | 'err', text: string) {
+    setToast({ kind, text });
+    notify(kind, text, 5000);
+  }
+
   const selectedPack = useMemo(
     () => packs.find((p) => p.id === selectedPackId) ?? null,
     [packs, selectedPackId],
   );
+
+  const isPublishedPack = !isCreating && selectedPack?.status === 'PUBLISHED';
+
+  const currentSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        packCode,
+        displayName,
+        tagLabel,
+        ipCode,
+        containerType,
+        templateCode,
+        coverImageKey,
+        showTitleOnCover,
+        coverLayers,
+        basePriceUSD,
+        targetMarginPermille,
+        pricingMode,
+        localPriceDisplay,
+        sortOrder,
+        selectedWarehouseId,
+        weightMode,
+        tiers,
+        poolItems: poolItems.map((it) => ({
+          sku_id: it.sku_id,
+          warehouse_id: it.warehouse_id,
+          tier_code: it.tier_code,
+          manual_weight: it.manual_weight ?? 0,
+        })),
+      }),
+    [
+      packCode,
+      displayName,
+      tagLabel,
+      ipCode,
+      containerType,
+      templateCode,
+      coverImageKey,
+      showTitleOnCover,
+      coverLayers,
+      basePriceUSD,
+      targetMarginPermille,
+      pricingMode,
+      localPriceDisplay,
+      sortOrder,
+      selectedWarehouseId,
+      weightMode,
+      tiers,
+      poolItems,
+    ],
+  );
+
+  const isDirty =
+    viewMode === 'editor' &&
+    canWrite &&
+    isEditingForm &&
+    baselineSnapshot !== '' &&
+    currentSnapshot !== baselineSnapshot;
+
+  const confirmDiscardIfDirty = useCallback(async (): Promise<boolean> => {
+    if (!isDirty) return true;
+    return confirm({
+      tone: 'warning',
+      title: '存在未保存的修改，确认离开？',
+      message: isPublishedPack
+        ? `您对在售卡包「${selectedPack?.display_name || selectedPack?.pack_code || ''}」进行了微调但尚未发布新版本，离开后本次修改将被放弃，线上在售版本 v${selectedPack?.latest_version_no ?? 0} 不受影响。`
+        : '您对当前卡包草稿有尚未保存的修改，确认放弃这些改动并返回吗？',
+      detail: isPublishedPack
+        ? '提示：在售卡包不留存中间草稿，如需生效请点「继续编辑」并点击发布新版本。'
+        : '提示：如需保留改动，请点击「继续编辑」并保存草稿或发布。',
+      cancelText: '继续编辑',
+      confirmText: '放弃改动并返回',
+    });
+  }, [isDirty, isPublishedPack, selectedPack, confirm]);
+
+  useEffect(() => {
+    if (isDirty) {
+      setLeaveGuard(confirmDiscardIfDirty);
+    } else {
+      setLeaveGuard(null);
+    }
+    return () => setLeaveGuard(null);
+  }, [isDirty, confirmDiscardIfDirty, setLeaveGuard]);
+
+  const parsedLocalMinor = useMemo(() => {
+    const n = Number(localPriceDisplay);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.round(n * 10 ** decimals);
+  }, [localPriceDisplay, decimals]);
+
+  const localCompiled = useMemo(
+    () =>
+      compileLocalPackDraft({
+        weightMode,
+        tiers,
+        items: poolItems,
+        localPriceMinor: parsedLocalMinor,
+        targetMarginPct: targetMarginPermille / 10,
+      }),
+    [weightMode, tiers, poolItems, parsedLocalMinor, targetMarginPermille],
+  );
+
+  const visibleCompiledRows = useMemo(
+    () =>
+      tierFilter === 'ALL'
+        ? localCompiled.rows
+        : localCompiled.rows.filter((r) => r.tier_code === tierFilter),
+    [localCompiled.rows, tierFilter],
+  );
+
+  const skuStockMap = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const [k, v] of Object.entries(skuInvMap)) {
+      m[k] = v.avail;
+    }
+    return m;
+  }, [skuInvMap]);
 
   const templateQueryResult = useMemo(
     () =>
@@ -171,24 +322,36 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
       if (whList.length > 0 && !selectedWarehouseId) {
         setSelectedWarehouseId(whList[0].id);
       }
-      // Best-effort fetch active warehouse SKU available quantities for list table stock overview
+      // Best-effort fetch active warehouse SKU inventory breakdown (total / drawn / pool-allocated remaining)
       const activeWhId = selectedWarehouseId || whList[0]?.id;
       if (activeWhId) {
         adminFetch<{ items: SKUInventorySummary[] }>(`/api/v1/admin/warehouses/${activeWhId}/intakes`)
           .then((invRes) => {
-            const nextMap: Record<string, number> = {};
+            const nextMap: Record<string, { total: number; drawn: number; avail: number; source: string }> = {};
             for (const row of invRes.items ?? []) {
-              let avail = row.ledger.pool_allocated_available;
-              if (row.state.selected_source === 'PREORDER_QUOTA') {
+              const src = row.state.selected_source || 'IN_VAULT';
+              if (src === 'PREORDER_QUOTA') {
                 const q = row.quotas.find((x) => x.supply_revision === row.state.active_quota_revision);
-                avail = q ? q.quota_available : 0;
+                nextMap[row.sku_id] = {
+                  total: q ? q.quota_total : 0,
+                  drawn: q ? (q.quota_reserved || 0) + (q.quota_granted || 0) + (q.quota_fulfilled || 0) : 0,
+                  avail: q ? q.quota_available : 0,
+                  source: src,
+                };
+              } else {
+                const avail = row.ledger.pool_allocated_available;
+                const drawn =
+                  (row.ledger.order_pre_reserved || 0) +
+                  (row.ledger.granted_shippable || 0) +
+                  (row.ledger.locked_in_transfer_or_ship || 0);
+                const total = Math.max(row.ledger.physical_on_hand || 0, avail + drawn);
+                nextMap[row.sku_id] = { total, drawn, avail, source: src };
               }
-              nextMap[row.sku_id] = avail;
             }
-            setSkuStockMap(nextMap);
+            setSkuInvMap(nextMap);
           })
           .catch(() => {
-            setSkuStockMap({});
+            setSkuInvMap({});
           });
       }
       if (keepPackId && packList.some((p) => p.id === keepPackId)) {
@@ -229,22 +392,86 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     });
   }, [packs, listKeyword, listIpFilter, listStatusFilter, listModeFilter]);
 
-  function openPackDetail(p: PackRecord, editable: boolean) {
+  async function openPackDetail(p: PackRecord, editable: boolean) {
+    const ok = await confirmDiscardIfDirty();
+    if (!ok) return;
     applyPackToForm(p, selectedWarehouseId || warehouses[0]?.id || '');
     setIsEditingForm(editable && canWrite);
     setViewMode('editor');
     setToast(null);
+    window.scrollTo({ top: 0 });
   }
 
-  function openCreateNewPack() {
+  async function openCreateNewPack() {
     if (!canWrite) return;
+    const ok = await confirmDiscardIfDirty();
+    if (!ok) return;
     startNewDraft(ips[0]?.ip_code ?? '', selectedWarehouseId || warehouses[0]?.id || '');
     setIsEditingForm(true);
     setViewMode('editor');
     setToast(null);
+    window.scrollTo({ top: 0 });
+  }
+
+  async function handleBackToList(notifyCancel?: boolean) {
+    const ok = await confirmDiscardIfDirty();
+    if (!ok) return;
+    setViewMode('list');
+    setIsEditingForm(false);
+    setIsCreating(false);
+    setBaselineSnapshot('');
+    setBaselineRowWeights({});
+    setCompileResult(null);
+    setToast(null);
+    if (notifyCancel) {
+      notify('ok', '已取消编辑，返回卡包列表', 3500);
+    }
+    window.scrollTo({ top: 0 });
   }
 
   function applyPackToForm(p: PackRecord, fallbackWhId: string) {
+    const isPub = p.status === 'PUBLISHED';
+    const nextCoverLayers = Array.isArray(p.cover_config_json?.layers) ? p.cover_config_json.layers : [];
+    const dp: DraftPoolConfig = p.draft_pool_json ?? { weight_mode: 'EQUAL_IN_TIER', tiers: DEFAULT_TIERS, items: [] };
+    // For PUBLISHED packs, always show the LIVE pricing & margin so there is never live-vs-draft split-brain
+    const effectiveBaseUSD = isPub ? p.base_price_micro_usd : (dp.staged_base_price_micro_usd || p.base_price_micro_usd);
+    const effectiveMargin = isPub
+      ? (p.target_margin_permille || 55)
+      : (dp.staged_target_margin_permille || p.target_margin_permille || 55);
+    const nextBaseUSD = (effectiveBaseUSD / 1_000_000).toFixed(2);
+
+    const stagedSite = !isPub ? (dp.staged_listings ?? []).find((l) => l.site_code === activeSite) : undefined;
+    const siteListing = (p.listings ?? []).find((l) => l.site_code === activeSite) ?? p.listings?.[0];
+    let nextPricingMode: PricingMode = 'FIXED_LOCAL';
+    let nextLocalDisplay = '990.00';
+    let nextSortOrder = 100;
+    if (stagedSite) {
+      nextPricingMode = stagedSite.pricing_mode;
+      nextLocalDisplay = (stagedSite.local_price_minor / 10 ** decimals).toFixed(decimals);
+      nextSortOrder = stagedSite.sort_order ?? 100;
+    } else if (siteListing) {
+      nextPricingMode = siteListing.pricing_mode;
+      nextLocalDisplay = (siteListing.local_price_minor / 10 ** decimals).toFixed(decimals);
+      nextSortOrder = siteListing.sort_order ?? 100;
+    }
+
+    const nextWeightMode: WeightMode = dp.weight_mode || 'EQUAL_IN_TIER';
+    const nextTiers = dp.tiers && dp.tiers.length >= 3 ? dp.tiers.map((t) => ({ ...t })) : DEFAULT_TIERS.map((t) => ({ ...t }));
+    const nextItems: PoolDraftItemState[] = (dp.items ?? []).map((it) => ({
+      sku_id: it.sku_id,
+      warehouse_id: it.warehouse_id || fallbackWhId,
+      tier_code: it.tier_code,
+      manual_weight: it.manual_weight,
+      sku_code: it.sku_code,
+      display_name: it.sku_display_name,
+      front_image_url: it.front_image_url,
+      sku_type: it.sku_type,
+      grade_entity: it.grade_entity,
+      grade_score: it.grade_score,
+      approved_fmv_minor: it.approved_fmv_minor,
+    }));
+    const nextWhId = dp.items?.[0]?.warehouse_id || selectedWarehouseId || fallbackWhId;
+
     setIsCreating(false);
     setSelectedPackId(p.id);
     setPackCode(p.pack_code);
@@ -256,52 +483,79 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     setCoverImageKey(p.cover_image_key || '');
     setCoverPreviewUrl(p.cover_image_url || '');
     setShowTitleOnCover(p.cover_config_json?.showTitleOnCover ?? true);
-    setCoverLayers(Array.isArray(p.cover_config_json?.layers) ? p.cover_config_json.layers : []);
-    const dp: DraftPoolConfig = p.draft_pool_json ?? { weight_mode: 'INVERSE_VALUE', tiers: DEFAULT_TIERS, items: [] };
-    const effectiveBaseUSD = dp.staged_base_price_micro_usd || p.base_price_micro_usd;
-    const effectiveMargin = dp.staged_target_margin_permille || p.target_margin_permille || 55;
-    setBasePriceUSD((effectiveBaseUSD / 1_000_000).toFixed(2));
+    setCoverLayers(nextCoverLayers);
+    setBasePriceUSD(nextBaseUSD);
     setTargetMarginPermille(effectiveMargin);
-
-    const stagedSite = (dp.staged_listings ?? []).find((l) => l.site_code === activeSite);
-    const siteListing = (p.listings ?? []).find((l) => l.site_code === activeSite) ?? p.listings?.[0];
-    if (stagedSite) {
-      setPricingMode(stagedSite.pricing_mode);
-      setLocalPriceDisplay((stagedSite.local_price_minor / 10 ** decimals).toFixed(decimals));
-      setSortOrder(stagedSite.sort_order ?? 100);
-    } else if (siteListing) {
-      setPricingMode(siteListing.pricing_mode);
-      setLocalPriceDisplay((siteListing.local_price_minor / 10 ** decimals).toFixed(decimals));
-      setSortOrder(siteListing.sort_order ?? 100);
-    }
-
-    setWeightMode(dp.weight_mode || 'INVERSE_VALUE');
-    setTiers(dp.tiers && dp.tiers.length >= 3 ? dp.tiers : DEFAULT_TIERS);
-    setPoolItems(
-      (dp.items ?? []).map((it) => ({
-        sku_id: it.sku_id,
-        warehouse_id: it.warehouse_id || fallbackWhId,
-        tier_code: it.tier_code,
-        manual_weight: it.manual_weight,
-        sku_code: it.sku_code,
-        display_name: it.sku_display_name,
-        front_image_url: it.front_image_url,
-      })),
-    );
-    if (dp.items?.[0]?.warehouse_id) {
-      setSelectedWarehouseId(dp.items[0].warehouse_id);
-    }
+    setPricingMode(nextPricingMode);
+    setLocalPriceDisplay(nextLocalDisplay);
+    setSortOrder(nextSortOrder);
+    setWeightMode(nextWeightMode);
+    setTiers(nextTiers);
+    setPoolItems(nextItems);
+    setLockedSkus({});
+    setTierFilter('ALL');
+    if (nextWhId) setSelectedWarehouseId(nextWhId);
     setCompileResult(null);
     setAutofillReviewPending(false);
+
+    baselineTiersRef.current = nextTiers.map((t) => ({ ...t }));
+    const initLocalMinor = Math.round((Number(nextLocalDisplay) || 0) * 10 ** decimals);
+    const initCompiled = compileLocalPackDraft({
+      weightMode: nextWeightMode,
+      tiers: nextTiers,
+      items: nextItems,
+      localPriceMinor: initLocalMinor,
+      targetMarginPct: effectiveMargin / 10,
+    });
+    const rowMap: Record<string, { weight: number; tier_code: string }> = {};
+    for (const r of initCompiled.rows) {
+      rowMap[r.item.sku_id] = { weight: r.weight, tier_code: r.tier_code };
+    }
+    setBaselineRowWeights(rowMap);
+    setBaselineSnapshot(
+      JSON.stringify({
+        packCode: p.pack_code,
+        displayName: p.display_name,
+        tagLabel: p.tag_label || '',
+        ipCode: p.ip_code,
+        containerType: p.unbox_container_type || 'FOIL_POUCH',
+        templateCode: p.template_code || DEFAULT_SAFE_TEMPLATE_CODE,
+        coverImageKey: p.cover_image_key || '',
+        showTitleOnCover: p.cover_config_json?.showTitleOnCover ?? true,
+        coverLayers: nextCoverLayers,
+        basePriceUSD: nextBaseUSD,
+        targetMarginPermille: effectiveMargin,
+        pricingMode: nextPricingMode,
+        localPriceDisplay: nextLocalDisplay,
+        sortOrder: nextSortOrder,
+        selectedWarehouseId: nextWhId,
+        weightMode: nextWeightMode,
+        tiers: nextTiers,
+        poolItems: nextItems.map((it) => ({
+          sku_id: it.sku_id,
+          warehouse_id: it.warehouse_id,
+          tier_code: it.tier_code,
+          manual_weight: it.manual_weight ?? 0,
+        })),
+      }),
+    );
   }
 
   function startNewDraft(defaultIp?: string, defaultWh?: string) {
+    const resolvedIp = defaultIp || ips[0]?.ip_code || '';
+    const nextSuffix = genPackSuffix();
+    const nextCode = buildAutoPackCode(activeSite || 'TH', resolvedIp, nextSuffix);
+    const nextTiers = DEFAULT_TIERS.map((t) => ({ ...t }));
+    const nextWh = defaultWh || selectedWarehouseId || '';
+
     setIsCreating(true);
     setSelectedPackId('');
-    setPackCode(`PACK-${activeSite || 'TH'}-${Date.now().toString().slice(-4)}`);
+    setPackCodeManual(false);
+    setPackCodeSuffix(nextSuffix);
+    setPackCode(nextCode);
     setDisplayName('');
     setTagLabel('NEW');
-    setIpCode(defaultIp || ips[0]?.ip_code || '');
+    setIpCode(resolvedIp);
     setContainerType('FOIL_POUCH');
     setTemplateCode(DEFAULT_SAFE_TEMPLATE_CODE);
     setCoverImageKey('');
@@ -313,32 +567,148 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     setPricingMode('FIXED_LOCAL');
     setLocalPriceDisplay('990.00');
     setSortOrder(100);
-    setWeightMode('INVERSE_VALUE');
-    setTiers(DEFAULT_TIERS.map((t) => ({ ...t })));
+    setWeightMode('EQUAL_IN_TIER');
+    setTiers(nextTiers);
     setPoolItems([]);
+    setLockedSkus({});
+    setTierFilter('ALL');
     if (defaultWh) setSelectedWarehouseId(defaultWh);
     setCompileResult(null);
     setAutofillReviewPending(false);
     setToast(null);
+
+    baselineTiersRef.current = nextTiers.map((t) => ({ ...t }));
+    setBaselineRowWeights({});
+    setBaselineSnapshot(
+      JSON.stringify({
+        packCode: nextCode,
+        displayName: '',
+        tagLabel: 'NEW',
+        ipCode: resolvedIp,
+        containerType: 'FOIL_POUCH',
+        templateCode: DEFAULT_SAFE_TEMPLATE_CODE,
+        coverImageKey: '',
+        showTitleOnCover: true,
+        coverLayers: [],
+        basePriceUSD: '25.00',
+        targetMarginPermille: 55,
+        pricingMode: 'FIXED_LOCAL',
+        localPriceDisplay: '990.00',
+        sortOrder: 100,
+        selectedWarehouseId: nextWh,
+        weightMode: 'EQUAL_IN_TIER',
+        tiers: nextTiers,
+        poolItems: [],
+      }),
+    );
+  }
+
+  // Per-SKU live probability & 1e8 integer fine-tuning helpers
+  function snapshotToManualItems(): PoolDraftItemState[] {
+    if (weightMode === 'MANUAL') return poolItems.map((it) => ({ ...it }));
+    const weightById = new Map<string, number>();
+    for (const r of localCompiled.rows) {
+      weightById.set(r.item.sku_id, r.weight);
+    }
+    return poolItems.map((it) => ({
+      ...it,
+      manual_weight: weightById.get(it.sku_id) ?? Math.max(1, it.manual_weight ?? 1),
+    }));
+  }
+
+  function syncTierSumsFromManual(nextItems: PoolDraftItemState[]) {
+    const sums: Record<string, number> = {};
+    for (const it of nextItems) {
+      sums[it.tier_code] = (sums[it.tier_code] ?? 0) + Math.max(0, Math.round(Number(it.manual_weight) || 0));
+    }
+    setTiers((prev) => prev.map((t) => ({ ...t, target_weight: sums[t.tier_code] ?? 0 })));
+  }
+
+  function handleChangeWeightMode(nextMode: WeightMode) {
+    if (nextMode === weightMode) return;
+    if (nextMode === 'MANUAL') {
+      const snapped = snapshotToManualItems();
+      setPoolItems(snapped);
+      setWeightMode('MANUAL');
+      notify('ok', '已切换为「单卡手工自由微调」，可直接编辑任意 SKU 的概率或 1e8 票权');
+    } else {
+      setWeightMode(nextMode);
+      notify('ok', `已切换为「${nextMode === 'INVERSE_VALUE' ? '按卡价反比自动分票' : '档内均分（默认）'}」`);
+    }
+    setCompileResult(null);
+  }
+
+  function handleEditSkuPct(skuId: string, pctStr: string) {
+    const pct = Math.max(0, Math.min(100, Number(pctStr) || 0));
+    const w = Math.round(pct * 1_000_000);
+    const base = snapshotToManualItems();
+    const next = base.map((it) => (it.sku_id === skuId ? { ...it, manual_weight: w } : it));
+    setWeightMode('MANUAL');
+    setPoolItems(next);
+    syncTierSumsFromManual(next);
+    setCompileResult(null);
+  }
+
+  function handleEditSkuWeight(skuId: string, weightStr: string) {
+    const w = Math.max(0, Math.min(TOTAL_WEIGHT_1E8, Math.round(Number(weightStr) || 0)));
+    const base = snapshotToManualItems();
+    const next = base.map((it) => (it.sku_id === skuId ? { ...it, manual_weight: w } : it));
+    setWeightMode('MANUAL');
+    setPoolItems(next);
+    syncTierSumsFromManual(next);
+    setCompileResult(null);
+  }
+
+  function handleRebalanceTo1e8() {
+    const base = snapshotToManualItems();
+    const res = rebalanceManualWeightsTo1e8(base, tiers, lockedSkus);
+    if (res.error) {
+      showFeedback('err', res.error);
+      return;
+    }
+    setWeightMode('MANUAL');
+    setPoolItems(res.items);
+    syncTierSumsFromManual(res.items);
+    setCompileResult(null);
+    if (res.message) showFeedback('ok', res.message);
+  }
+
+  function handleResetEqualInTier() {
+    const restored = (baselineTiersRef.current.length >= 3 ? baselineTiersRef.current : DEFAULT_TIERS).map((t) => ({
+      ...t,
+    }));
+    const validCodes = new Set(restored.map((t) => t.tier_code));
+    const fallbackCode = restored[restored.length - 1]?.tier_code ?? 'BASE';
+    setTiers(restored);
+    setWeightMode('EQUAL_IN_TIER');
+    setLockedSkus({});
+    setPoolItems((prev) =>
+      prev.map((it) => ({
+        ...it,
+        tier_code: validCodes.has(it.tier_code) ? it.tier_code : fallbackCode,
+        manual_weight: undefined,
+      })),
+    );
+    setCompileResult(null);
+    showFeedback('ok', '已恢复默认档位配比并执行「档内均分」，锁定已清空。');
   }
 
   function handleChangeIpCode(nextIp: string) {
     if (nextIp === ipCode) return;
     setIpCode(nextIp);
+    if (isCreating && !packCodeManual) {
+      setPackCode(buildAutoPackCode(activeSite || 'TH', nextIp, packCodeSuffix));
+    }
     if (poolItems.length > 0) {
       setPoolItems([]);
       setCoverLayers([]);
       setCompileResult(null);
-      setToast({
-        kind: 'ok',
-        text: `已切换卡包 IP 为 ${nextIp}，为防跨 IP 混池已自动清空原奖池选卡与前景卡层。`,
-      });
+      showFeedback('ok', `已切换卡包 IP 为 ${nextIp}，为防跨 IP 混池已自动清空原奖池选卡与前景卡层。`);
     }
   }
 
-  async function handleCustomCoverUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !activeSite) return;
+  async function handleCustomCoverUpload(file: File) {
+    if (!activeSite) return;
     setBusy(true);
     setToast(null);
     try {
@@ -353,12 +723,14 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
       setTemplateCode(CUSTOM_MEDIA_TEMPLATE_CODE);
       setCoverImageKey(uploaded.storage_key);
       setCoverPreviewUrl(uploaded.preview_url);
-      setToast({ kind: 'ok', text: '自定义封面已上传至临时区，保存卡包后自动转正至永久公开存储。' });
+      notify('ok', '自定义封面已上传，保存卡包后正式生效');
+      setToast({ kind: 'ok', text: '自定义封面已上传，保存卡包后自动正式生效。' });
     } catch (err) {
-      setToast({ kind: 'err', text: `封面上传失败：${err instanceof Error ? err.message : String(err)}` });
+      const msg = `封面上传失败：${err instanceof Error ? err.message : String(err)}`;
+      setToast({ kind: 'err', text: msg });
+      notify('err', msg);
     } finally {
       setBusy(false);
-      e.target.value = '';
     }
   }
 
@@ -367,26 +739,29 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     const defaultTierCode = tiers[tiers.length - 1]?.tier_code || 'BASE';
     const whId = selectedWarehouseId || warehouses[0]?.id || '';
     const existingIds = new Set(poolItems.map((x) => x.sku_id));
-    const added = picked
+    const added: PoolDraftItemState[] = picked
       .filter((s) => !existingIds.has(s.id))
       .map((s) => ({
         sku_id: s.id,
         warehouse_id: whId,
         tier_code: defaultTierCode,
+        manual_weight: weightMode === 'MANUAL' ? 100_000 : undefined,
         sku_code: s.sku_code,
         display_name: s.display_name,
         front_image_url: s.front_image_url,
+        sku_type: s.sku_type,
+        grade_entity: s.grade_entity,
+        grade_score: s.grade_score,
         approved_fmv_minor: s.approved_fmv_minor,
       }));
     const nextItems = [...poolItems, ...added];
     setPoolItems(nextItems);
+    if (weightMode === 'MANUAL') {
+      syncTierSumsFromManual(nextItems);
+    }
     setPickerOpen(false);
     setCompileResult(null);
-    setToast({ kind: 'ok', text: `已将 ${picked.length} 张 SKU 合并加入当前奖池草稿（已自动去重）。` });
-    // S2.5 boundary #4: immediately refresh 1e8 ticket table & >=5.5% margin preview when editing an existing pack
-    if (selectedPack && nextItems.length > 0) {
-      void runPreviewCompileWithItems(nextItems);
-    }
+    showFeedback('ok', `已安全追加 ${added.length} 张 SKU（已自动去重，原有奖池不受覆盖）。`);
   }
 
   function addForegroundCardLayer(img: string, skuId?: string) {
@@ -410,10 +785,10 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     setAutofillOpen(false);
     setAutofillReviewPending(true);
     setCompileResult(null);
-    setToast({
-      kind: 'ok',
-      text: `已按规则回填 ${items.length} 张 SKU 至草稿清单（尚未发布！请逐卡审查并点击「预演 1e8 票表与 5.5% 毛利」复验）。`,
-    });
+    showFeedback(
+      'ok',
+      `已按规则批量装入 ${items.length} 张 SKU 至草稿（尚未发布，请逐卡审查并点击「试算毛利与发布核验」复验）。`,
+    );
     if (selectedPack && nextItems.length > 0) {
       void runPreviewCompileWithItems(nextItems);
     }
@@ -511,7 +886,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     priceOverride?: { localPriceDisplay?: string; basePriceUSD?: string },
   ) {
     if (!selectedPack) {
-      setToast({ kind: 'err', text: '请先保存卡包草稿，再执行 1e8 票表与 5.5% 毛利预演编译。' });
+      showFeedback('err', '请先保存卡包草稿，再执行概率池与毛利预演验证。');
       return;
     }
     setBusy(true);
@@ -532,19 +907,31 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
       );
       setCompileResult(res);
       if (res.eligible) {
-        setToast({ kind: 'ok', text: `预演编译 PASS！Pool Hash: ${res.pool_hash.slice(0, 16)}...` });
+        showFeedback('ok', `预演验证通过！概率池指纹：${res.pool_hash.slice(0, 16)}...`);
       } else {
-        setToast({ kind: 'err', text: `预演未通过：${(res.block_reasons ?? []).join('；')}` });
+        showFeedback('err', `预演未通过：${(res.block_reasons ?? []).join('；')}`);
       }
     } catch (err) {
-      setToast({ kind: 'err', text: `预演失败：${err instanceof Error ? err.message : String(err)}` });
+      showFeedback('err', `预演失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
   }
 
-  async function saveDraft(): Promise<PackRecord | null> {
+  async function saveDraft(silent = false): Promise<PackRecord | null> {
     if (!canWrite) return null;
+    if (!packCode.trim()) {
+      showFeedback('err', '请填写卡包编码');
+      return null;
+    }
+    if (!displayName.trim()) {
+      showFeedback('err', '请填写卡包规范名称');
+      return null;
+    }
+    if (!ipCode) {
+      showFeedback('err', '请选择卡包归属 IP');
+      return null;
+    }
     setBusy(true);
     setToast(null);
     try {
@@ -555,18 +942,20 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
           method: 'POST',
           body: JSON.stringify(payload),
         });
-        setToast({ kind: 'ok', text: `草稿卡包 ${saved.pack_code} 创建成功！` });
+        if (!silent) showFeedback('ok', `草稿卡包 ${saved.pack_code} 创建成功！`);
       } else {
         saved = await adminFetch<PackRecord>(`/api/v1/admin/packs/${selectedPack.id}`, {
           method: 'PUT',
           body: JSON.stringify(payload),
         });
-        setToast({ kind: 'ok', text: `卡包 ${saved.pack_code} 草稿已保存（乐观锁 rev ${saved.revision}）。` });
+        if (!silent) showFeedback('ok', `卡包 ${saved.pack_code} 草稿已保存（版本 rev ${saved.revision}）。`);
       }
-      await refreshBaseData(saved.id);
+      if (!silent) {
+        await refreshBaseData(saved.id);
+      }
       return saved;
     } catch (err) {
-      setToast({ kind: 'err', text: `保存草稿失败：${err instanceof Error ? err.message : String(err)}` });
+      showFeedback('err', `保存失败：${err instanceof Error ? err.message : String(err)}`);
       return null;
     } finally {
       setBusy(false);
@@ -579,10 +968,62 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
 
   async function publishOrRelist(isRelist: boolean) {
     if (!selectedPack || !canPublish) return;
-    // Save latest form draft first (staged safely if currently PUBLISHED) so edits are never silently skipped
+    if (poolItems.length === 0) {
+      showFeedback('err', '发布被阻断：奖池 SKU 为空，请先添加 SKU。');
+      return;
+    }
+    if (!localCompiled.sumValid) {
+      showFeedback(
+        'err',
+        `发布被阻断：总票权必须严格等于 100,000,000（当前差额 ${localCompiled.deltaWeight >= 0 ? '+' : ''}${localCompiled.deltaWeight.toLocaleString()}），请先点击「⚖️ 一键平账至 1 亿」。`,
+      );
+      return;
+    }
+    const nextVerNo = selectedPack.latest_version_no + 1;
+    const confirmed = await confirm({
+      tone: 'primary',
+      title: `确认发布并锁定新版本 v${nextVerNo}？`,
+      message: `将由服务端冻结 ${poolItems.length} 张 SKU 的 100,000,000 精确票段与不可变 PoolHash，C 端隐藏档位汇总，仅公开单 SKU 精确概率。`,
+      detail: isPublishedPack
+        ? `发布后线上版本将由 v${selectedPack.latest_version_no} 原子切换至 v${nextVerNo}，旧版本封存进历史记录供玩家永久验真。`
+        : '发布后卡包将立即上线 C 端开售。',
+      confirmText: '确认原子发布',
+      cancelText: '取消',
+    });
+    if (!confirmed) return;
+
+    // Pre-flight dry-run compile BEFORE persisting edits so failed PUBLISHED revisions never leave stale drafts in DB
+    setBusy(true);
+    setToast(null);
+    try {
+      const payload = buildPayload();
+      const preflight = await adminFetch<PreviewCompileResult>(
+        `/api/v1/admin/packs/${selectedPack.id}/preview-compile`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            draft_pool: payload.draft_pool,
+            base_price_micro_usd: payload.base_price_micro_usd,
+            target_margin_permille: payload.target_margin_permille,
+            listings: payload.listings,
+          }),
+        },
+      );
+      setCompileResult(preflight);
+      if (!preflight.eligible) {
+        showFeedback('err', `发布拦截：${(preflight.block_reasons ?? []).join('；')}`);
+        return;
+      }
+    } catch (err) {
+      showFeedback('err', `发布前核验失败：${err instanceof Error ? err.message : String(err)}`);
+      return;
+    } finally {
+      setBusy(false);
+    }
+
     let targetPack: PackRecord = selectedPack;
     if (canWrite) {
-      const saved = await saveDraft();
+      const saved = await saveDraft(true);
       if (!saved) return;
       targetPack = saved;
     }
@@ -599,13 +1040,13 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
           site_codes: [activeSite],
         }),
       });
-      setToast({
-        kind: 'ok',
-        text: `${isRelist ? '重新上架' : '发布上架'}成功！生成不可变概率池 v${receipt.pool_version.version_no}（Hash: ${receipt.pool_version.pool_hash.slice(0, 14)}...）`,
-      });
+      showFeedback(
+        'ok',
+        `${isRelist ? '修订重验并发布新版本' : '原子校验并发布上架'}成功！已生成不可变概率池 v${receipt.pool_version.version_no}（Hash: ${receipt.pool_version.pool_hash.slice(0, 14)}...）`,
+      );
       await refreshBaseData(receipt.pack.id);
     } catch (err) {
-      setToast({ kind: 'err', text: `发布拦截：${err instanceof Error ? err.message : String(err)}` });
+      showFeedback('err', `发布拦截：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -613,18 +1054,27 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
 
   async function deleteDraftPack() {
     if (!selectedPack || !canWrite) return;
-    if (!window.confirm(`确认删除从未发布且 0 抽数的纯草稿卡包「${selectedPack.pack_code}」？`)) return;
+    const ok = await confirm({
+      title: '确认删除草稿卡包',
+      message: `确认删除从未发布且 0 抽数的纯草稿卡包「${selectedPack.pack_code}」吗？`,
+      tone: 'danger',
+      confirmText: '确认删除',
+    });
+    if (!ok) return;
     setBusy(true);
     setToast(null);
     try {
       await adminFetch(`/api/v1/admin/packs/${selectedPack.id}`, { method: 'DELETE' });
+      notify('ok', `草稿卡包 ${selectedPack.pack_code} 已删除`);
       setToast({ kind: 'ok', text: `草稿卡包 ${selectedPack.pack_code} 已删除。` });
       setSelectedPackId('');
       setViewMode('list');
       setIsEditingForm(false);
       await refreshBaseData();
     } catch (err) {
-      setToast({ kind: 'err', text: `删除被拒：${err instanceof Error ? err.message : String(err)}` });
+      const msg = `删除被拒：${err instanceof Error ? err.message : String(err)}`;
+      setToast({ kind: 'err', text: msg });
+      notify('err', msg);
     } finally {
       setBusy(false);
     }
@@ -656,11 +1106,14 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
     [templateCode, coverPreviewUrl, displayName, packCode, showTitleOnCover, coverLayers],
   );
 
-  const tierWeightSum = tiers.reduce((acc, t) => acc + (Number(t.target_weight) || 0), 0);
-  const manualWeightSum = poolItems.reduce((acc, it) => acc + (Number(it.manual_weight) || 0), 0);
   const currentIpName = ips.find((x) => x.ip_code === ipCode)?.name_en || ipCode;
 
   const formEditable = canWrite && isEditingForm;
+  const showAutofillBtn = formEditable && (isCreating || poolItems.length === 0);
+  const canPublishNow =
+    localCompiled.rows.length > 0 &&
+    localCompiled.sumValid &&
+    localCompiled.estNetMarginPct >= Math.max(5.5, targetMarginPermille / 10);
   const publishedCount = packs.filter((p) => p.status === 'PUBLISHED').length;
   const draftCount = packs.filter((p) => p.status === 'DRAFT').length;
   const totalDraws = packs.reduce((sum, p) => sum + (p.draw_count || 0), 0);
@@ -675,6 +1128,27 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
 
   return (
     <div>
+      {viewMode === 'editor' && (
+        <div className="luka-subpage-bar">
+          <div className="luka-subpage-bar-left">
+            <button
+              type="button"
+              className="luka-back-btn"
+              onClick={() => void handleBackToList(false)}
+            >
+              ← 返回上一级（卡包列表）
+            </button>
+            <span className="luka-subpage-title">
+              {selectedPack ? `卡包详情与编辑：${selectedPack.pack_code}` : '新建卡包草稿'}
+            </span>
+          </div>
+          <div className="luka-actions-row">
+            {isDirty && <span className="l-badge amber">有未提交改动</span>}
+            <span className={`l-badge ${formEditable ? 'blue' : 'gray'}`}>{formEditable ? '编辑中' : '只读查看'}</span>
+          </div>
+        </div>
+      )}
+
       <div className="luka-page-head">
         <div>
           <h1>Pack Studio 卡包管理与组包发布（{activeSite}）</h1>
@@ -683,25 +1157,12 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
           </p>
         </div>
         <div className="luka-actions-row">
-          {viewMode === 'editor' && (
-            <button
-              type="button"
-              className="luka-btn"
-              onClick={() => {
-                setViewMode('list');
-                setIsEditingForm(false);
-                setToast(null);
-              }}
-            >
-              ← 返回卡包列表
-            </button>
-          )}
           <button
             type="button"
             className="luka-btn primary"
             disabled={!canWrite}
             title={!canWrite ? '缺少 pack:studio:write 权限' : undefined}
-            onClick={openCreateNewPack}
+            onClick={() => void openCreateNewPack()}
           >
             + 新建卡包
           </button>
@@ -944,7 +1405,11 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                           <td className="luka-num-nowrap">
                             <strong>{items.length} 张</strong>
                             <div className="luka-field-hint">
-                              {p.draft_pool_json?.weight_mode === 'MANUAL' ? '手工票权' : '倒数自动分票'}
+                              {p.draft_pool_json?.weight_mode === 'MANUAL'
+                                ? '单卡自由微调'
+                                : p.draft_pool_json?.weight_mode === 'INVERSE_VALUE'
+                                  ? '按卡价反比'
+                                  : '档内均分'}
                             </div>
                           </td>
                           <td className="luka-num-nowrap">
@@ -967,7 +1432,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                               <button
                                 type="button"
                                 className="luka-btn sm"
-                                onClick={() => openPackDetail(p, false)}
+                                onClick={() => void openPackDetail(p, false)}
                               >
                                 查看
                               </button>
@@ -976,7 +1441,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                                 className="luka-btn sm primary"
                                 disabled={!canWrite}
                                 title={!canWrite ? '缺少 pack:studio:write 权限' : undefined}
-                                onClick={() => openPackDetail(p, true)}
+                                onClick={() => void openPackDetail(p, true)}
                               >
                                 编辑
                               </button>
@@ -1026,14 +1491,23 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
               </strong>
               {selectedPack && (
                 <>
-                  <span className="l-badge gray">状态：{selectedPack.status}</span>
+                  <span className={`l-badge ${isPublishedPack ? 'green' : 'amber'}`}>
+                    {isPublishedPack ? '在售中 (PUBLISHED)' : `草稿/停售 (${selectedPack.status})`}
+                  </span>
                   <span className="l-badge gray">池版本：v{selectedPack.latest_version_no}</span>
                   <span className="l-badge gray">累计抽数：{selectedPack.draw_count}</span>
                 </>
               )}
-              <span className={`l-badge ${formEditable ? 'amber' : 'gray'}`}>
-                {formEditable ? '编辑中' : '只读保护态'}
-              </span>
+              {isPublishedPack && formEditable ? (
+                <span style={{ fontSize: 12, color: '#92400E' }}>
+                  · 当前展示<strong>线上在售 v{selectedPack?.latest_version_no}</strong>，微调后点击发布生成 v
+                  {(selectedPack?.latest_version_no ?? 0) + 1}（在售包不存中间草稿，防双版本混淆）
+                </span>
+              ) : (
+                <span className={`l-badge ${formEditable ? 'amber' : 'gray'}`}>
+                  {formEditable ? '编辑中' : '只读保护态'}
+                </span>
+              )}
             </div>
             <div className="luka-actions-row">
               {!isCreating && !formEditable && (
@@ -1052,8 +1526,11 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   type="button"
                   className="luka-btn sm"
                   onClick={() => {
-                    applyPackToForm(selectedPack, selectedWarehouseId || warehouses[0]?.id || '');
-                    setIsEditingForm(false);
+                    void confirmDiscardIfDirty().then((ok) => {
+                      if (!ok) return;
+                      applyPackToForm(selectedPack, selectedWarehouseId || warehouses[0]?.id || '');
+                      setIsEditingForm(false);
+                    });
                   }}
                 >
                   取消编辑（恢复只读）
@@ -1100,33 +1577,68 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
               </h2>
               {selectedPack && <span className="l-badge blue">乐观锁 rev {selectedPack.revision}</span>}
             </div>
-            <div className="luka-form-grid two-col">
+            <div className="luka-form-grid luka-form-grid-2">
               <label>
-                <span>卡包编码（pack_code）</span>
+                <span className="luka-label-row" style={{ justifyContent: 'space-between', width: '100%' }}>
+                  <span className="luka-label-row">
+                    <span>卡包唯一编码</span>
+                    <span className="luka-req">*</span>
+                    <HelpTip text="系统已按「PACK-站点-IP-日期-随机码」自动生成不重复编码，切换 IP 时自动联动；您也可以直接在框内手动微调。" />
+                  </span>
+                  {isCreating && formEditable && (
+                    <button
+                      type="button"
+                      className="luka-btn sm"
+                      style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+                      onClick={() => {
+                        const s = genPackSuffix();
+                        setPackCodeManual(false);
+                        setPackCodeSuffix(s);
+                        setPackCode(buildAutoPackCode(activeSite || 'TH', ipCode, s));
+                      }}
+                    >
+                      换一个编码
+                    </button>
+                  )}
+                </span>
                 <input
                   className="luka-input luka-mono"
                   value={packCode}
-                  onChange={(e) => setPackCode(e.target.value)}
+                  onChange={(e) => {
+                    setPackCodeManual(true);
+                    setPackCode(e.target.value);
+                  }}
+                  placeholder="自动生成，如 PACK-TH-PKM-20261225-A7K2"
                   disabled={!formEditable}
+                  required
                 />
               </label>
               <label>
-                <span>规范英文主名（display_name）</span>
+                <span className="luka-label-row">
+                  <span>卡包规范名称（玩家端展示名）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <input
                   className="luka-input"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Crown Chase Series"
+                  placeholder="例如：Crown Chase Series"
                   disabled={!formEditable}
+                  required
                 />
               </label>
               <label>
-                <span>归属 IP（切换将清空不匹配选卡）</span>
+                <span className="luka-label-row">
+                  <span>归属 IP</span>
+                  <span className="luka-req">*</span>
+                  <HelpTip text="切换归属 IP 将清空原奖池中不匹配的选卡，确保同包同 IP。" />
+                </span>
                 <select
                   className="luka-select"
                   value={ipCode}
                   onChange={(e) => handleChangeIpCode(e.target.value)}
                   disabled={!formEditable}
+                  required
                 >
                   {ips.map((ip) => (
                     <option key={ip.id} value={ip.ip_code}>
@@ -1136,12 +1648,17 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                 </select>
               </label>
               <label>
-                <span>履约主仓（供选卡与入池绑定）</span>
+                <span className="luka-label-row">
+                  <span>履约主仓</span>
+                  <span className="luka-req">*</span>
+                  <HelpTip text="用于装包选卡及发货履约的实体主仓。" />
+                </span>
                 <select
                   className="luka-select"
                   value={selectedWarehouseId}
                   onChange={(e) => setSelectedWarehouseId(e.target.value)}
                   disabled={!formEditable}
+                  required
                 >
                   {warehouses.map((w) => (
                     <option key={w.id} value={w.id}>
@@ -1151,19 +1668,26 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                 </select>
               </label>
               <label>
-                <span>站点定价模式（{activeSite}）</span>
+                <span className="luka-label-row">
+                  <span>站点定价模式（{activeSite}）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <select
                   className="luka-select"
                   value={pricingMode}
                   onChange={(e) => setPricingMode(e.target.value as PricingMode)}
                   disabled={!formEditable}
+                  required
                 >
-                  <option value="FIXED_LOCAL">FIXED_LOCAL · 站点固定本币售价</option>
-                  <option value="FX_FROM_USD">FX_FROM_USD · 按 USD 基准 × 汇率派生</option>
+                  <option value="FIXED_LOCAL">站点固定本币售价（FIXED_LOCAL）</option>
+                  <option value="FX_FROM_USD">按美元基准 × 汇率派生（FX_FROM_USD）</option>
                 </select>
               </label>
               <label>
-                <span>单抽本币售价（{currency}）</span>
+                <span className="luka-label-row">
+                  <span>单抽本币售价（{currency}）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <input
                   type="number"
                   step="any"
@@ -1172,10 +1696,14 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   value={localPriceDisplay}
                   onChange={(e) => setLocalPriceDisplay(e.target.value)}
                   disabled={!formEditable}
+                  required
                 />
               </label>
               <label>
-                <span>美元基准参考价（USD）</span>
+                <span className="luka-label-row">
+                  <span>美元基准参考价（USD）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <input
                   type="number"
                   step="any"
@@ -1184,30 +1712,41 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                   value={basePriceUSD}
                   onChange={(e) => setBasePriceUSD(e.target.value)}
                   disabled={!formEditable}
+                  required
                 />
               </label>
               <label>
                 <span className="luka-label-row">
-                  目标净毛利千分比（≥ 55 即 5.5%）
-                  <HelpTip text="55 代表 5.5% 净毛利底线，例如想设 10% 毛利则填 100；系统强制不可低于站点 PACK_MARGIN 毛利地板。" />
+                  <span>目标净毛利率（% · 红线 ≥ 5.5%）</span>
+                  <span className="luka-req">*</span>
+                  <HelpTip text="直接输入百分比即可（如 12 表示 12.0%，系统自动换算为 120‰）。不可低于平台 5.5% 净毛利底线；与下方实时毛利栏双向联动。" />
                 </span>
                 <input
                   type="number"
-                  min={55}
-                  max={500}
+                  step="0.5"
+                  min={5.5}
+                  max={50}
                   className="luka-input luka-num-nowrap"
-                  value={targetMarginPermille}
-                  onChange={(e) => setTargetMarginPermille(Number(e.target.value))}
+                  value={Number((targetMarginPermille / 10).toFixed(1))}
+                  onChange={(e) => {
+                    const pct = Math.max(5.5, Math.min(50, Number(e.target.value) || 5.5));
+                    setTargetMarginPermille(Math.round(pct * 10));
+                  }}
                   disabled={!formEditable}
+                  required
                 />
               </label>
               <label>
-                <span>3D 开箱容器类型</span>
+                <span className="luka-label-row">
+                  <span>3D 开箱容器类型</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <select
                   className="luka-select"
                   value={containerType}
                   onChange={(e) => setContainerType(e.target.value as UnboxContainerType)}
                   disabled={!formEditable}
+                  required
                 >
                   {containerOptions.map((c) => (
                     <option key={c.type} value={c.type}>
@@ -1217,7 +1756,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
                 </select>
               </label>
               <label>
-                <span>角标 / 排序权重</span>
+                <span>角标（选填） / 排序权重</span>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     className="luka-input"
@@ -1240,423 +1779,191 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
             </div>
           </section>
 
-          {/* Pool Tiers & SKU List */}
-          <section className="luka-card">
-            <div className="luka-card-head">
-              <h2 className="luka-card-title">奖池档位（3~6 档）与 SKU 配置（共 {poolItems.length} 张）</h2>
-              <div className="luka-actions-row">
-                <select
-                  className="luka-select"
-                  style={{ height: 30, fontSize: 12 }}
-                  value={weightMode}
-                  onChange={(e) => setWeightMode(e.target.value as WeightMode)}
-                  disabled={!formEditable}
-                >
-                  <option value="INVERSE_VALUE">INVERSE_VALUE（默认 1/C_max 自动分票）</option>
-                  <option value="MANUAL">MANUAL（单卡手工精调 1e8 票权）</option>
-                </select>
-                {formEditable && (
-                  <>
-                    <button
-                      type="button"
-                      className="luka-btn sm"
-                      disabled={!selectedPack || !ipCode || warehouses.length === 0}
-                      title={
-                        !selectedPack
-                          ? '请先保存卡包草稿骨架后再使用规则一键填充'
-                          : !ipCode
-                            ? '请先选择卡包归属 IP'
-                            : '仅只读筛选并回填草稿，绝不自动发布'
-                      }
-                      onClick={() => setAutofillOpen(true)}
-                    >
-                      ✨ 按规则一键填充草稿 (S2.6)
-                    </button>
-                    <button
-                      type="button"
-                      className="luka-btn sm primary"
-                      disabled={!ipCode}
-                      title={!ipCode ? '请先选择卡包归属 IP' : undefined}
-                      onClick={() => setPickerOpen(true)}
-                    >
-                      + 分页筛选选卡 (S2.5)
-                    </button>
-                    {poolItems.length > 0 && (
-                      <button
-                        type="button"
-                        className="luka-btn sm danger-ghost"
-                        onClick={() => {
-                          setPoolItems([]);
-                          setAutofillReviewPending(false);
-                          setCompileResult(null);
-                        }}
-                      >
-                        清空草稿
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-
-            {autofillReviewPending && (
-              <div
-                style={{
-                  marginBottom: 10,
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  background: '#FFFBEB',
-                  border: '1px solid #FDE68A',
-                  fontSize: 12.5,
-                  color: '#92400E',
-                }}
-              >
-                <strong>✨ 规则辅助回填 · 待人工审查后再发布：</strong>
-                以下 SKU 由 S2.6 辅助工具一次性填入草稿（尚未保存/发布），请逐卡审查档位与选卡、按需删改后点击「预演 1e8 票表与 5.5% 毛利」复验。
-              </div>
-            )}
-
-            {/* Tiers Table */}
-            <div className="luka-table-wrap" style={{ marginBottom: 12 }}>
-              <table className="luka-table">
-                <thead>
-                  <tr>
-                    <th>档位编码</th>
-                    <th>显示名</th>
-                    <th>档位票权（1e8 刻度）</th>
-                    <th>占比</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tiers.map((tier, idx) => (
-                    <tr key={tier.tier_code + idx}>
-                      <td>
-                        <input
-                          className="luka-input luka-mono"
-                          style={{ height: 28, width: 100 }}
-                          value={tier.tier_code}
-                          onChange={(e) => {
-                            const val = e.target.value.toUpperCase();
-                            setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, tier_code: val } : x)));
-                          }}
-                          disabled={!formEditable}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="luka-input"
-                          style={{ height: 28, width: 110 }}
-                          value={tier.label}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, label: val } : x)));
-                          }}
-                          disabled={!formEditable}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          type="number"
-                          className="luka-input luka-num-nowrap"
-                          style={{ height: 28, width: 130 }}
-                          value={tier.target_weight}
-                          disabled={!formEditable || weightMode === 'MANUAL'}
-                          onChange={(e) => {
-                            const val = Math.max(1, Number(e.target.value) || 0);
-                            setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, target_weight: val } : x)));
-                          }}
-                        />
-                      </td>
-                      <td className="luka-num-nowrap">{formatPctFromWeight(tier.target_weight)}</td>
-                      <td>
-                        {formEditable && tiers.length > 3 && (
-                          <button
-                            type="button"
-                            className="luka-btn sm danger-ghost"
-                            onClick={() => setTiers((prev) => prev.filter((_, i) => i !== idx))}
-                          >
-                            移除
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="luka-actions-row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-              <span className={`l-badge ${weightMode === 'INVERSE_VALUE' ? (tierWeightSum === 100_000_000 ? 'green' : 'red') : (manualWeightSum === 100_000_000 ? 'green' : 'red')}`}>
-                {weightMode === 'INVERSE_VALUE'
-                  ? `档位票权合计：${tierWeightSum.toLocaleString()} / 100,000,000`
-                  : `手工单卡票权合计：${manualWeightSum.toLocaleString()} / 100,000,000`}
-              </span>
+          {/* ① Tiers Configuration Card tucked directly under Basic Info (fills whitespace, zero horizontal scroll) */}
+          <section className="luka-card" style={{ marginBottom: 0 }}>
+            <div className="luka-card-head" style={{ marginBottom: 8 }}>
+              <h2 className="luka-card-title">
+                ① 奖池档位配置（{tiers.length} 档 · 3~6 档）
+                <HelpTip text="后台分组管理用（3~6 档）。C 端页面将隐藏档位总概率，仅公开每张 SKU 的精确单卡概率。在「单卡手工自由微调」模式下，此处实时汇总各档下所有 SKU 的概率合计。" />
+              </h2>
               {formEditable && tiers.length < 6 && (
                 <button
                   type="button"
                   className="luka-btn sm"
-                  onClick={() =>
+                  onClick={() => {
+                    const nextN = tiers.length + 1;
                     setTiers((prev) => [
                       ...prev,
                       {
-                        tier_code: `TIER_${prev.length + 1}`,
-                        label: `Tier ${prev.length + 1}`,
-                        sort_order: prev.length + 1,
+                        tier_code: `TIER_${nextN}`,
+                        label: `自定义档位 ${nextN}`,
+                        sort_order: nextN,
                         target_weight: 1_000_000,
                       },
-                    ])
-                  }
+                    ]);
+                    if (weightMode === 'MANUAL') setWeightMode('EQUAL_IN_TIER');
+                    setCompileResult(null);
+                  }}
                 >
-                  + 新增档位（最多 6 档）
+                  + 新增档位
                 </button>
               )}
             </div>
 
-            {/* Pool SKU Items */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+                marginBottom: 10,
+              }}
+            >
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span
+                  style={{
+                    fontSize: 12,
+                    color: '#525252',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  分票方式
+                  <HelpTip text="决定 1 亿总票权如何分配到每张 SKU：① 档内均分（默认）：先按档位分配总概率，同档内每张卡均分，可随时在下方单卡表格直接微调；② 按卡价反比自动分票：同档内越贵的卡概率越低；③ 单卡手工自由微调：修改下方任意一张卡的概率或票权后自动进入此模式，只要总票权=1亿且净毛利≥5.5%即可发布。" />
+                </span>
+                <select
+                  className="luka-select"
+                  style={{ height: 28, fontSize: 12, minWidth: 198 }}
+                  value={weightMode}
+                  onChange={(e) => handleChangeWeightMode(e.target.value as WeightMode)}
+                  disabled={!formEditable}
+                >
+                  <option value="EQUAL_IN_TIER">档内均分（默认，可单卡微调）</option>
+                  <option value="INVERSE_VALUE">按卡价反比自动分票</option>
+                  <option value="MANUAL">单卡手工自由微调</option>
+                </select>
+              </div>
+              <span className={`l-badge ${localCompiled.sumValid ? 'green' : 'red'} luka-num-nowrap`}>
+                {weightMode === 'MANUAL'
+                  ? `单卡汇总：${localCompiled.totalWeight.toLocaleString()} / 1亿`
+                  : `档位合计：${localCompiled.rawTierWeightSum.toLocaleString()} / 1亿`}
+              </span>
+            </div>
+
             <div className="luka-table-wrap">
-              <table className="luka-table">
+              <table className="luka-table luka-compact-table">
                 <thead>
                   <tr>
-                    <th>SKU ID / 名称</th>
-                    <th>归属档位</th>
-                    {weightMode === 'MANUAL' && <th>手工票权</th>}
-                    <th>前景叠层</th>
+                    <th>档位编码</th>
+                    <th>显示名</th>
+                    <th>档位票权 (1e8)</th>
+                    <th style={{ textAlign: 'right' }}>占比</th>
+                    <th style={{ textAlign: 'right' }}>SKU</th>
                     <th>操作</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {poolItems.length === 0 ? (
-                    <tr>
-                      <td colSpan={weightMode === 'MANUAL' ? 5 : 4} style={{ textAlign: 'center', padding: 20, color: '#525252' }}>
-                        尚未配置奖池 SKU，请点击右上角「+ 分页筛选选卡 (S2.5)」挑选归属 {ipCode} 的可入池 SKU。
-                      </td>
-                    </tr>
-                  ) : (
-                    poolItems.map((it, idx) => (
-                      <tr key={it.sku_id + ':' + idx}>
+                  {tiers.map((tier, idx) => {
+                    const isCustom = weightMode === 'MANUAL';
+                    const shownW = isCustom
+                      ? (localCompiled.tierWeights[tier.tier_code] ?? 0)
+                      : (Number(tier.target_weight) || 0);
+                    const cnt = localCompiled.tierSkuCounts[tier.tier_code] ?? 0;
+                    return (
+                      <tr key={tier.tier_code + idx}>
                         <td>
-                          <div style={{ fontWeight: 600 }}>{it.display_name || it.sku_code || it.sku_id}</div>
-                          <div className="luka-mono" style={{ fontSize: 11, color: '#525252' }}>
-                            SKU: {it.sku_id} · WH: {it.warehouse_id}
-                          </div>
+                          <input
+                            className="luka-input luka-mono"
+                            style={{ height: 26, width: 78, padding: '0 6px', fontSize: 12 }}
+                            value={tier.tier_code}
+                            onChange={(e) => {
+                              const oldCode = tier.tier_code;
+                              const val = e.target.value.toUpperCase();
+                              setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, tier_code: val } : x)));
+                              setPoolItems((prev) =>
+                                prev.map((it) => (it.tier_code === oldCode ? { ...it, tier_code: val } : it)),
+                              );
+                            }}
+                            disabled={!formEditable}
+                          />
                         </td>
                         <td>
-                          <select
-                            className="luka-select"
-                            style={{ height: 28, fontSize: 12 }}
-                            value={it.tier_code}
+                          <input
+                            className="luka-input"
+                            style={{ height: 26, width: 108, padding: '0 6px', fontSize: 12 }}
+                            value={tier.label}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, label: val } : x)));
+                            }}
+                            disabled={!formEditable}
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            step={10000}
+                            min={1}
+                            max={TOTAL_WEIGHT_1E8}
+                            className="luka-input luka-num-nowrap"
+                            style={{
+                              height: 26,
+                              width: 110,
+                              padding: '0 6px',
+                              fontSize: 12,
+                              ...(isCustom ? { background: '#F8FAFC', color: '#1E40AF' } : {}),
+                            }}
+                            value={shownW}
+                            title={isCustom ? '单卡微调汇总值；修改此数将切回档内均分重算' : '修改档位 1e8 票权'}
                             disabled={!formEditable}
                             onChange={(e) => {
-                              const tc = e.target.value;
-                              setPoolItems((prev) => prev.map((x, i) => (i === idx ? { ...x, tier_code: tc } : x)));
+                              const val = Math.max(1, Math.min(TOTAL_WEIGHT_1E8, Math.round(Number(e.target.value) || 0)));
+                              if (weightMode === 'MANUAL') setWeightMode('EQUAL_IN_TIER');
+                              setTiers((prev) => prev.map((x, i) => (i === idx ? { ...x, target_weight: val } : x)));
+                              setCompileResult(null);
                             }}
-                          >
-                            {tiers.map((t) => (
-                              <option key={t.tier_code} value={t.tier_code}>
-                                {t.tier_code} ({t.label})
-                              </option>
-                            ))}
-                          </select>
+                          />
                         </td>
-                        {weightMode === 'MANUAL' && (
-                          <td>
-                            <input
-                              type="number"
-                              min={1}
-                              className="luka-input luka-num-nowrap"
-                              style={{ height: 28, width: 120 }}
-                              value={it.manual_weight ?? 0}
-                              disabled={!formEditable}
-                              onChange={(e) => {
-                                const w = Math.max(0, Number(e.target.value) || 0);
-                                setPoolItems((prev) =>
-                                  prev.map((x, i) => (i === idx ? { ...x, manual_weight: w } : x)),
-                                );
-                              }}
-                            />
-                          </td>
-                        )}
-                        <td>
-                          {it.front_image_url && coverLayers.length < 3 && formEditable ? (
-                            <button
-                              type="button"
-                              className="luka-btn sm"
-                              onClick={() => addForegroundCardLayer(it.front_image_url!, it.sku_id)}
-                            >
-                              + 叠上封面
-                            </button>
-                          ) : (
-                            <span style={{ fontSize: 11, color: '#737373' }}>—</span>
-                          )}
+                        <td className="luka-num-nowrap" style={{ textAlign: 'right', fontWeight: 700, fontSize: 12 }}>
+                          {(shownW / 1_000_000).toFixed(2)}%
+                        </td>
+                        <td className="luka-num-nowrap" style={{ textAlign: 'right' }}>
+                          <span className={`l-badge ${cnt > 0 ? 'blue' : 'gray'}`}>{cnt}</span>
                         </td>
                         <td>
-                          {formEditable && (
+                          {formEditable && tiers.length > 3 ? (
                             <button
                               type="button"
                               className="luka-btn sm danger-ghost"
-                              onClick={() => setPoolItems((prev) => prev.filter((_, i) => i !== idx))}
+                              style={{ height: 24, padding: '0 6px' }}
+                              onClick={() => {
+                                const removedCode = tier.tier_code;
+                                const nextTiers = tiers.filter((_, i) => i !== idx);
+                                const fallback = nextTiers[nextTiers.length - 1]?.tier_code ?? 'BASE';
+                                setTiers(nextTiers);
+                                setPoolItems((prev) =>
+                                  prev.map((it) => (it.tier_code === removedCode ? { ...it, tier_code: fallback } : it)),
+                                );
+                                if (tierFilter === removedCode) setTierFilter('ALL');
+                                setCompileResult(null);
+                              }}
                             >
                               移除
                             </button>
+                          ) : (
+                            <span style={{ fontSize: 11, color: '#737373' }}>保留</span>
                           )}
                         </td>
                       </tr>
-                    ))
-                  )}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-
-            <div className="luka-actions-row" style={{ marginTop: 14 }}>
-              {formEditable && (
-                <button type="button" className="luka-btn primary" disabled={busy} onClick={() => void saveDraft()}>
-                  {busy ? '处理中...' : isCreating ? '保存新草稿' : '保存草稿改动'}
-                </button>
-              )}
-              {formEditable && selectedPack && (
-                <button type="button" className="luka-btn" disabled={busy} onClick={() => void runPreviewCompile()}>
-                  预演 1e8 票表与 5.5% 毛利
-                </button>
-              )}
-              {formEditable && canPublish && selectedPack && selectedPack.latest_version_no === 0 && (
-                <button
-                  type="button"
-                  className="luka-btn primary"
-                  disabled={busy}
-                  onClick={() => void publishOrRelist(false)}
-                >
-                  原子校验并发布上架 (v1)
-                </button>
-              )}
-              {formEditable && canPublish && selectedPack && selectedPack.latest_version_no > 0 && (
-                <button
-                  type="button"
-                  className="luka-btn primary"
-                  disabled={busy}
-                  onClick={() => void publishOrRelist(true)}
-                >
-                  修订重验并重新上架 (v{selectedPack.latest_version_no + 1})
-                </button>
-              )}
-            </div>
           </section>
-
-          {/* Preview Compile Output */}
-          {compileResult && (
-            <section className="luka-card">
-              <div className="luka-card-head">
-                <h2 className="luka-card-title">
-                  预演编译结果（拟生成 v{compileResult.version_no}）
-                </h2>
-                <span className={`l-badge ${compileResult.eligible ? 'green' : 'red'}`}>
-                  {compileResult.eligible ? 'PASS · 满足 >= 5.5% 净毛利与库存门禁' : 'BLOCKED · 发布将被拦截'}
-                </span>
-              </div>
-              {!compileResult.eligible && (
-                <ul style={{ margin: '0 0 10px', paddingLeft: 18, color: '#B91C1C', fontSize: 13 }}>
-                  {(compileResult.block_reasons ?? []).map((r, i) => (
-                    <li key={i}>{r}</li>
-                  ))}
-                </ul>
-              )}
-              {(compileResult.site_proofs?.length ?? 0) > 0 && (
-                <div style={{ display: 'grid', gap: 12 }}>
-                  {compileResult.eligible && compileResult.pool_hash && (
-                    <div className="luka-mono" style={{ fontSize: 12, color: '#404040', wordBreak: 'break-all' }}>
-                      <strong>Pool Hash (SHA-256):</strong> {compileResult.pool_hash}
-                    </div>
-                  )}
-                  <div className="luka-table-wrap">
-                    <table className="luka-table">
-                      <thead>
-                        <tr>
-                          <th>站点</th>
-                          <th>售价</th>
-                          <th>最高通道费</th>
-                          <th>期望 C_max</th>
-                          <th>返利信封</th>
-                          <th>要求净毛利</th>
-                          <th>实际净毛利</th>
-                          <th>反推建议售价 (S2.6)</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {compileResult.site_proofs.map((sp) => {
-                          const spDec = sites.find((s) => s.site_code === sp.site_code)?.display_decimals ?? decimals;
-                          const marginOk = sp.actual_net_margin_permille >= sp.required_margin_permille;
-                          return (
-                            <tr key={sp.site_code}>
-                              <td><strong>{sp.site_code}</strong> ({sp.currency})</td>
-                              <td className="luka-num-nowrap">{formatMinor(sp.pack_price_minor, spDec)}</td>
-                              <td className="luka-num-nowrap">{formatMinor(sp.max_deposit_fee_minor, spDec)}</td>
-                              <td className="luka-num-nowrap">{formatMinor(sp.expected_cmax_minor, spDec)}</td>
-                              <td className="luka-num-nowrap">{(sp.rebate_envelope_permille / 10).toFixed(1)}%</td>
-                              <td className="luka-num-nowrap">{(sp.required_margin_permille / 10).toFixed(1)}%</td>
-                              <td
-                                className="luka-num-nowrap"
-                                style={{ fontWeight: 700, color: marginOk ? '#15803D' : '#B91C1C' }}
-                              >
-                                {(sp.actual_net_margin_permille / 10).toFixed(1)}%
-                              </td>
-                              <td className="luka-num-nowrap">
-                                {sp.suggested_price_minor && sp.suggested_price_minor > 0 ? (
-                                  <div className="luka-actions-row">
-                                    <strong>{sp.currency} {formatMinor(sp.suggested_price_minor, spDec)}</strong>
-                                    {formEditable && sp.site_code === activeSite && (
-                                      <button
-                                        type="button"
-                                        className="luka-btn sm"
-                                        disabled={busy}
-                                        onClick={() => handleAdoptSuggestedPrice(sp)}
-                                      >
-                                        采用建议价
-                                      </button>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <span style={{ color: '#B91C1C', fontSize: 12 }}>
-                                    {sp.suggested_price_warning || '无解'}
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  {(compileResult.items?.length ?? 0) > 0 && (
-                    <div className="luka-table-wrap">
-                      <table className="luka-table">
-                        <thead>
-                          <tr>
-                            <th>档位</th>
-                            <th>SKU</th>
-                            <th>票权</th>
-                            <th>单卡概率</th>
-                            <th>1e8 连续票号区间</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {compileResult.items.map((it) => (
-                            <tr key={it.sku_id + ':' + it.ticket_start}>
-                              <td><span className="l-badge blue">{it.tier_code}</span></td>
-                              <td>{it.sku_display_name || it.sku_code || it.sku_id}</td>
-                              <td className="luka-num-nowrap">{it.weight.toLocaleString()}</td>
-                              <td className="luka-num-nowrap">{formatPctFromWeight(it.weight)}</td>
-                              <td className="luka-mono">
-                                [{it.ticket_start.toLocaleString()} .. {it.ticket_end.toLocaleString()}]
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
         </div>
 
         {/* Right: Single 2D PackCoverView + Paginated Static Template Grid + Lazy WebGL2 Preview Modal */}
@@ -1707,16 +2014,28 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
             </div>
 
             {formEditable && (
-              <div style={{ display: 'grid', gap: 8 }}>
-                <label className="luka-btn" style={{ cursor: 'pointer', width: 'fit-content' }}>
-                  上传自定义封面（CUSTOM_MEDIA）
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    style={{ display: 'none' }}
-                    onChange={(e) => void handleCustomCoverUpload(e)}
-                  />
-                </label>
+              <div style={{ display: 'grid', gap: 10 }}>
+                <MediaUploadField
+                  label="自定义卡包封面（可选）"
+                  helpText="不上传时将使用下方所选模板自动生成封面；上传自定义图片后最多保留 1 张，可随时点击删除切回模板。"
+                  accept="image/png,image/jpeg,image/webp"
+                  formatHint="支持 PNG / JPG / WebP"
+                  maxCount={1}
+                  uploading={busy}
+                  items={
+                    coverImageKey
+                      ? [{ key: coverImageKey, previewUrl: coverPreviewUrl, label: '自定义封面' }]
+                      : []
+                  }
+                  onSelectFile={(file) => void handleCustomCoverUpload(file)}
+                  onRemoveAt={() => {
+                    setCoverImageKey('');
+                    setCoverPreviewUrl('');
+                    if (templateCode === CUSTOM_MEDIA_TEMPLATE_CODE) {
+                      setTemplateCode(DEFAULT_SAFE_TEMPLATE_CODE);
+                    }
+                  }}
+                />
 
                 <div style={{ display: 'flex', gap: 6 }}>
                   <select
@@ -1800,6 +2119,684 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
             )}
           </section>
         </div>
+      </div>
+
+      {/* Full-Width Row 2: ② Detailed 9-Column SKU Table + Live Margin Bar + Bottom Actions + Preview Output */}
+      <div style={{ display: 'grid', gap: 14, marginTop: 14 }}>
+        <section className="luka-card">
+          <div className="luka-card-head" style={{ marginBottom: 10 }}>
+            <h2 className="luka-card-title">
+              ② 奖池 SKU 明细与单卡概率微调（共 {localCompiled.rows.length} 张）
+            </h2>
+            <div className="luka-actions-row">
+              {formEditable && (
+                <button
+                  type="button"
+                  className="luka-btn sm primary"
+                  disabled={!ipCode}
+                  title={!ipCode ? '请先选择卡包归属 IP' : undefined}
+                  onClick={() => setPickerOpen(true)}
+                >
+                  + 新增 SKU
+                </button>
+              )}
+              {showAutofillBtn && (
+                <button
+                  type="button"
+                  className="luka-btn sm"
+                  disabled={!selectedPack || !ipCode || warehouses.length === 0}
+                  title={
+                    !selectedPack
+                      ? '请先点击下方「保存新草稿」保存卡包骨架后再使用批量装卡'
+                      : !ipCode
+                        ? '请先选择卡包归属 IP'
+                        : '仅新建/空池草稿提供，只读筛选回填草稿，绝不直接发布'
+                  }
+                  onClick={() => setAutofillOpen(true)}
+                >
+                  ✨ 按规则批量装卡
+                </button>
+              )}
+              {formEditable && localCompiled.rows.length > 0 && (
+                <button
+                  type="button"
+                  className={`luka-btn sm${!localCompiled.sumValid ? ' primary' : ''}`}
+                  disabled={localCompiled.sumValid}
+                  onClick={handleRebalanceTo1e8}
+                >
+                  ⚖️ 一键平账至 1 亿
+                </button>
+              )}
+              {formEditable && localCompiled.rows.length > 0 && (
+                <button type="button" className="luka-btn sm" onClick={handleResetEqualInTier}>
+                  恢复档内均分
+                </button>
+              )}
+            </div>
+          </div>
+
+          {autofillReviewPending && (
+            <div
+              style={{
+                marginBottom: 10,
+                padding: '8px 12px',
+                borderRadius: 8,
+                background: '#FFFBEB',
+                border: '1px solid #FDE68A',
+                fontSize: 12.5,
+                color: '#92400E',
+              }}
+            >
+              <strong>✨ 规则批量装卡 · 待人工审查后再发布：</strong>
+              以下 SKU 由批量装卡工具填入草稿（尚未保存/发布），请逐卡审查档位与单卡概率，确认后点击「试算毛利与发布核验」复验。
+            </div>
+          )}
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              marginBottom: 10,
+            }}
+          >
+            <div className="luka-tier-pills">
+              <button
+                type="button"
+                className={`luka-tier-pill${tierFilter === 'ALL' ? ' active' : ''}`}
+                onClick={() => setTierFilter('ALL')}
+              >
+                全部 ({localCompiled.rows.length})
+              </button>
+              {tiers.map((t) => (
+                <button
+                  key={t.tier_code}
+                  type="button"
+                  className={`luka-tier-pill${tierFilter === t.tier_code ? ' active' : ''}`}
+                  onClick={() => setTierFilter(t.tier_code)}
+                >
+                  {t.label || t.tier_code} ({localCompiled.tierSkuCounts[t.tier_code] ?? 0})
+                </button>
+              ))}
+            </div>
+            {!isCreating && formEditable && (
+              <span style={{ fontSize: 11.5, color: '#737373' }}>
+                补卡请点「+ 新增 SKU」安全追加；放弃本次修改点底部「取消」即可恢复原状。
+              </span>
+            )}
+          </div>
+
+          <div className="luka-table-wrap">
+            <table className="luka-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 40, textAlign: 'center' }} title="锁定后，点「一键平账至 1 亿」不会变动该卡概率">
+                    锁
+                  </th>
+                  <th style={{ minWidth: 190 }}>SKU / 卡牌名称</th>
+                  <th style={{ width: 118 }}>归属档位</th>
+                  <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>FMV 价值</th>
+                  <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>库存 / 已抽 / 剩余可抽</th>
+                  <th style={{ textAlign: 'right', width: 110 }}>单卡概率 (%)</th>
+                  <th style={{ textAlign: 'right', width: 142 }}>1e8 票权 &amp; 区间</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>
+                    前景叠层
+                    <HelpTip text="把热门卡面实拍图叠印到右侧 2D 卡包封面上展示（最多 3 张），吸引 C 端玩家一眼看到本包核心大奖。" />
+                  </th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleCompiledRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: 24, color: '#525252' }}>
+                      {localCompiled.rows.length === 0
+                        ? `尚未配置奖池 SKU，请点击右上角「+ 新增 SKU」挑选归属 ${ipCode} 的可入池 SKU。`
+                        : '当前筛选档位下暂无 SKU，可切换「全部」或点击「+ 新增 SKU」。'}
+                    </td>
+                  </tr>
+                ) : (
+                  visibleCompiledRows.map((row) => {
+                    const it = row.item;
+                    const inv = skuInvMap[it.sku_id];
+                    const isLocked = Boolean(lockedSkus[it.sku_id]);
+                    const isZero = row.weight < 1;
+                    const lowStock = inv != null && inv.avail <= 5;
+                    const onCover = coverLayers.some((l) => l.skuId === it.sku_id);
+                    const baseInfo = baselineRowWeights[it.sku_id];
+                    const diffTag =
+                      isPublishedPack && formEditable
+                        ? !baseInfo
+                          ? 'NEW'
+                          : baseInfo.weight !== row.weight || baseInfo.tier_code !== row.tier_code
+                            ? 'MOD'
+                            : ''
+                        : '';
+                    return (
+                      <tr
+                        key={it.sku_id}
+                        style={
+                          isZero
+                            ? { background: '#FEF2F2' }
+                            : isLocked
+                              ? { background: '#F8FAFC' }
+                              : undefined
+                        }
+                      >
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={isLocked}
+                            disabled={!formEditable}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setLockedSkus((prev) => {
+                                const next = { ...prev };
+                                if (checked) next[it.sku_id] = true;
+                                else delete next[it.sku_id];
+                                return next;
+                              });
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            {it.front_image_url && (
+                              <img className="luka-card-thumb" src={it.front_image_url} alt="" />
+                            )}
+                            <div>
+                              <div style={{ fontWeight: 600, lineHeight: 1.3 }}>
+                                {it.display_name || it.sku_code || it.sku_id}
+                                {diffTag === 'NEW' && (
+                                  <span className="l-badge blue" style={{ fontSize: 10, padding: '0 5px', marginLeft: 5 }}>
+                                    本次新增
+                                  </span>
+                                )}
+                                {diffTag === 'MOD' && (
+                                  <span className="l-badge amber" style={{ fontSize: 10, padding: '0 5px', marginLeft: 5 }}>
+                                    已微调
+                                  </span>
+                                )}
+                              </div>
+                              <div className="luka-mono" style={{ fontSize: 11, color: '#737373' }}>
+                                {it.sku_code || it.sku_id}{' '}
+                                {it.grade_entity ? (
+                                  <span className="l-badge blue" style={{ fontSize: 10, padding: '0 5px' }}>
+                                    {it.grade_entity} {it.grade_score ? (it.grade_score / 10).toFixed(it.grade_score % 10 === 0 ? 0 : 1) : ''}
+                                  </span>
+                                ) : it.sku_type === 'RAW_CARD' ? (
+                                  <span className="l-badge gray" style={{ fontSize: 10, padding: '0 5px' }}>
+                                    裸卡
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <select
+                            className="luka-select"
+                            style={{ height: 28, fontSize: 12, width: 110 }}
+                            value={row.tier_code}
+                            disabled={!formEditable}
+                            onChange={(e) => {
+                              const tc = e.target.value;
+                              const next = poolItems.map((x) =>
+                                x.sku_id === it.sku_id ? { ...x, tier_code: tc } : x,
+                              );
+                              setPoolItems(next);
+                              if (weightMode === 'MANUAL') syncTierSumsFromManual(next);
+                              setCompileResult(null);
+                            }}
+                          >
+                            {tiers.map((t) => (
+                              <option key={t.tier_code} value={t.tier_code}>
+                                {t.tier_code}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="luka-num-nowrap" style={{ textAlign: 'right', fontWeight: 700 }}>
+                          {it.approved_fmv_minor != null && it.approved_fmv_minor > 0
+                            ? `${currencySymbol}${formatMinor(it.approved_fmv_minor, decimals)}`
+                            : '—'}
+                        </td>
+                        <td className="luka-num-nowrap" style={{ textAlign: 'right' }}>
+                          {inv ? (
+                            <>
+                              <div style={{ fontSize: 12.5 }}>
+                                总 <strong>{inv.total}</strong> · 已抽 {inv.drawn}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  color: lowStock ? '#B45309' : '#166534',
+                                }}
+                              >
+                                剩余可抽：{inv.avail}
+                                {lowStock ? ' ⚠' : ''}
+                              </div>
+                            </>
+                          ) : (
+                            <span style={{ color: '#737373' }}>—</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="luka-input-cell">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.0001"
+                              max="99.9999"
+                              className="luka-input luka-sku-input"
+                              style={{
+                                width: 92,
+                                ...(isZero ? { borderColor: '#DC2626' } : {}),
+                              }}
+                              value={row.pctStr}
+                              disabled={!formEditable}
+                              onChange={(e) => handleEditSkuPct(it.sku_id, e.target.value)}
+                            />
+                            <div className="luka-cell-sub">
+                              ≈ 1/{row.oneIn ? row.oneIn.toLocaleString() : '-'}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="luka-input-cell">
+                            <input
+                              type="number"
+                              step={1000}
+                              min={1}
+                              max={TOTAL_WEIGHT_1E8}
+                              className="luka-input luka-mono luka-sku-input"
+                              style={{
+                                width: 120,
+                                ...(isZero ? { borderColor: '#DC2626' } : {}),
+                              }}
+                              value={row.weight}
+                              disabled={!formEditable}
+                              onChange={(e) => handleEditSkuWeight(it.sku_id, e.target.value)}
+                            />
+                            <div className={`luka-cell-sub luka-mono${localCompiled.sumValid ? '' : ' is-err'}`}>
+                              {localCompiled.sumValid
+                                ? `[${row.ticketStart.toLocaleString()} .. ${row.ticketEnd.toLocaleString()}]`
+                                : '待平账'}
+                            </div>
+                          </div>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          {it.front_image_url && !onCover && coverLayers.length < 3 && formEditable ? (
+                            <button
+                              type="button"
+                              className="luka-btn sm"
+                              onClick={() => addForegroundCardLayer(it.front_image_url!, it.sku_id)}
+                            >
+                              + 叠上封面
+                            </button>
+                          ) : onCover ? (
+                            <span className="l-badge green">已叠封面</span>
+                          ) : (
+                            <span style={{ fontSize: 11, color: '#737373' }}>—</span>
+                          )}
+                        </td>
+                        <td>
+                          {formEditable ? (
+                            <button
+                              type="button"
+                              className="luka-btn sm danger-ghost"
+                              onClick={() => {
+                                const next = poolItems.filter((x) => x.sku_id !== it.sku_id);
+                                setPoolItems(next);
+                                setLockedSkus((prev) => {
+                                  const cp = { ...prev };
+                                  delete cp[it.sku_id];
+                                  return cp;
+                                });
+                                if (weightMode === 'MANUAL') syncTierSumsFromManual(next);
+                                setCompileResult(null);
+                              }}
+                            >
+                              移除
+                            </button>
+                          ) : (
+                            <span style={{ color: '#737373' }}>—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              {localCompiled.rows.length > 0 && (
+                <tfoot>
+                  <tr
+                    style={
+                      localCompiled.sumValid ? undefined : { background: '#FEF2F2', color: '#991B1B' }
+                    }
+                  >
+                    <td colSpan={5}>
+                      <strong>1 亿整数票权总和校验</strong>{' '}
+                      {localCompiled.sumValid
+                        ? '（严格闭合 1 .. 100,000,000 ✓）'
+                        : `（差额 ${localCompiled.deltaWeight >= 0 ? '+' : ''}${localCompiled.deltaWeight.toLocaleString()} 票，请点击「⚖️ 一键平账至 1 亿」）`}
+                    </td>
+                    <td className="luka-num-nowrap" style={{ textAlign: 'right', fontWeight: 700 }}>
+                      {(localCompiled.totalWeight / 1_000_000).toFixed(4)}%
+                    </td>
+                    <td className="luka-num-nowrap luka-mono" style={{ textAlign: 'right', fontWeight: 700 }}>
+                      {localCompiled.totalWeight.toLocaleString()}
+                    </td>
+                    <td colSpan={2} style={{ textAlign: 'right', fontWeight: 700 }}>
+                      {localCompiled.sumValid ? '1 亿闭合 ✓' : '未闭合 ✕'}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+
+          {/* Live Margin & Pricing Bar right below SKU Table */}
+          <div className="luka-tonal-well" style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5 }}>
+                <strong>实时毛利与售价微调</strong>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  单抽售价 ({currency})：
+                  <input
+                    type="number"
+                    step="any"
+                    min="0.01"
+                    className="luka-input luka-num-nowrap"
+                    style={{ width: 92, height: 28, fontWeight: 700 }}
+                    value={localPriceDisplay}
+                    disabled={!formEditable}
+                    onChange={(e) => setLocalPriceDisplay(e.target.value)}
+                  />
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  目标净毛利 (%)：
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={5.5}
+                    max={50}
+                    className="luka-input luka-num-nowrap"
+                    style={{ width: 72, height: 28, fontWeight: 700 }}
+                    value={Number((targetMarginPermille / 10).toFixed(1))}
+                    disabled={!formEditable}
+                    onChange={(e) => {
+                      const pct = Math.max(5.5, Math.min(50, Number(e.target.value) || 5.5));
+                      setTargetMarginPermille(Math.round(pct * 10));
+                    }}
+                  />
+                </label>
+                {formEditable && localCompiled.suggestedPriceMinor > 0 && (
+                  <button
+                    type="button"
+                    className="luka-btn sm"
+                    onClick={() => {
+                      const nextDisplay = (localCompiled.suggestedPriceMinor / 10 ** decimals).toFixed(decimals);
+                      setLocalPriceDisplay(nextDisplay);
+                      notify('ok', `已回填参考建议售价：${currencySymbol}${nextDisplay}（请点击「试算毛利与发布核验」以服务端口径复核）`);
+                    }}
+                  >
+                    采用参考建议价 {currencySymbol}
+                    {formatMinor(localCompiled.suggestedPriceMinor, decimals)}
+                  </button>
+                )}
+              </div>
+              <span className={`l-badge ${canPublishNow ? 'green' : 'red'}`}>
+                {localCompiled.rows.length === 0
+                  ? '奖池为空'
+                  : !localCompiled.sumValid
+                    ? '票权未闭合（需=1亿）'
+                    : localCompiled.estNetMarginPct < 5.5
+                      ? '估算净毛利低于 5.5% 红线'
+                      : localCompiled.estNetMarginPct < targetMarginPermille / 10
+                        ? `低于目标毛利 ${(targetMarginPermille / 10).toFixed(1)}%`
+                        : 'PASS · 满足 1 亿票权与估算毛利门禁'}
+              </span>
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                gap: 8,
+                background: '#FFFFFF',
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1px solid #E5E5E5',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11.5, color: '#737373' }}>预期卡值 (EV)</div>
+                <strong className="luka-num-nowrap" style={{ fontSize: 15 }}>
+                  {currencySymbol}
+                  {formatMinor(localCompiled.evMinor, decimals)}
+                </strong>
+              </div>
+              <div>
+                <div style={{ fontSize: 11.5, color: '#737373' }}>理论返还率 (RTP)</div>
+                <strong className="luka-num-nowrap" style={{ fontSize: 15, color: '#1E40AF' }}>
+                  {localCompiled.rtpPct.toFixed(2)}%
+                </strong>
+              </div>
+              <div>
+                <div style={{ fontSize: 11.5, color: '#737373' }}>通道费估算</div>
+                <strong className="luka-num-nowrap" style={{ fontSize: 15, color: '#525252' }}>
+                  {localCompiled.estFeePct.toFixed(1)}%
+                </strong>
+              </div>
+              <div>
+                <div style={{ fontSize: 11.5, color: '#737373' }}>估算净毛利（红线 ≥ 5.5%）</div>
+                <strong
+                  className="luka-num-nowrap"
+                  style={{
+                    fontSize: 15,
+                    color:
+                      localCompiled.estNetMarginPct >= Math.max(5.5, targetMarginPermille / 10)
+                        ? '#15803D'
+                        : '#B91C1C',
+                  }}
+                >
+                  {localCompiled.estNetMarginPct.toFixed(2)}%
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Action Row: Draft/Unpublished allows Save Draft; Published only allows Direct Publish v(N+1) or Cancel */}
+          <div className="luka-actions-row" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #F0F0F0' }}>
+            {formEditable && !isPublishedPack && (
+              <button type="button" className="luka-btn primary" disabled={busy} onClick={() => void saveDraft()}>
+                {busy ? '处理中...' : isCreating ? '保存新草稿' : '保存草稿'}
+              </button>
+            )}
+            {formEditable && isPublishedPack && canPublish && selectedPack && (
+              <button
+                type="button"
+                className={`luka-btn ${canPublishNow ? 'primary' : 'danger'}`}
+                disabled={busy}
+                onClick={() => void publishOrRelist(true)}
+              >
+                {busy ? '处理中...' : `修订重验并发布新版本 (v${selectedPack.latest_version_no + 1})`}
+              </button>
+            )}
+            <button
+              type="button"
+              className="luka-btn"
+              disabled={busy}
+              onClick={() => void handleBackToList(true)}
+            >
+              取消
+            </button>
+            {formEditable && selectedPack && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <button type="button" className="luka-btn" disabled={busy} onClick={() => void runPreviewCompile()}>
+                  试算毛利与发布核验
+                </button>
+                <HelpTip text="仅做只读试算（绝不修改或发布线上数据）：由服务端权威核验 1 亿票权闭合、折算真实汇率与最高支付通道费后的净毛利（≥5.5%）、反推建议售价以及拟冻结的 Pool Hash。" />
+              </span>
+            )}
+            {formEditable && !isPublishedPack && canPublish && selectedPack && selectedPack.latest_version_no === 0 && (
+              <button
+                type="button"
+                className={`luka-btn ${canPublishNow ? 'primary' : 'danger'}`}
+                style={{ marginLeft: 'auto' }}
+                disabled={busy}
+                onClick={() => void publishOrRelist(false)}
+              >
+                原子校验并发布上架 (v1)
+              </button>
+            )}
+            {formEditable && !isPublishedPack && canPublish && selectedPack && selectedPack.latest_version_no > 0 && (
+              <button
+                type="button"
+                className={`luka-btn ${canPublishNow ? 'primary' : 'danger'}`}
+                style={{ marginLeft: 'auto' }}
+                disabled={busy}
+                onClick={() => void publishOrRelist(true)}
+              >
+                修订重验并重新上架 (v{selectedPack.latest_version_no + 1})
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* Full-Width Server Dry-Run Compile Output */}
+        {compileResult && (
+          <section className="luka-card">
+            <div className="luka-card-head">
+              <h2 className="luka-card-title">
+                试算核验结果（拟生成 v{compileResult.version_no} · 只读试算，尚未发布）
+              </h2>
+              <span className={`l-badge ${compileResult.eligible ? 'green' : 'red'}`}>
+                {compileResult.eligible ? 'PASS · 满足 ≥ 5.5% 净毛利与库存门禁' : 'BLOCKED · 发布将被拦截'}
+              </span>
+            </div>
+            {!compileResult.eligible && (
+              <ul style={{ margin: '0 0 10px', paddingLeft: 18, color: '#B91C1C', fontSize: 13 }}>
+                {(compileResult.block_reasons ?? []).map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ul>
+            )}
+            {(compileResult.site_proofs?.length ?? 0) > 0 && (
+              <div style={{ display: 'grid', gap: 12 }}>
+                {compileResult.eligible && compileResult.pool_hash && (
+                  <div className="luka-mono" style={{ fontSize: 12, color: '#404040', wordBreak: 'break-all' }}>
+                    <strong>Pool Hash (SHA-256):</strong> {compileResult.pool_hash}
+                  </div>
+                )}
+                <div className="luka-table-wrap">
+                  <table className="luka-table">
+                    <thead>
+                      <tr>
+                        <th>站点</th>
+                        <th>售价</th>
+                        <th>最高通道费</th>
+                        <th>期望 C_max</th>
+                        <th>返利信封</th>
+                        <th>要求净毛利</th>
+                        <th>实际净毛利</th>
+                        <th>反推建议售价</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {compileResult.site_proofs.map((sp) => {
+                        const spDec = sites.find((s) => s.site_code === sp.site_code)?.display_decimals ?? decimals;
+                        const marginOk = sp.actual_net_margin_permille >= sp.required_margin_permille;
+                        return (
+                          <tr key={sp.site_code}>
+                            <td>
+                              <strong>{sp.site_code}</strong> ({sp.currency})
+                            </td>
+                            <td className="luka-num-nowrap">{formatMinor(sp.pack_price_minor, spDec)}</td>
+                            <td className="luka-num-nowrap">{formatMinor(sp.max_deposit_fee_minor, spDec)}</td>
+                            <td className="luka-num-nowrap">{formatMinor(sp.expected_cmax_minor, spDec)}</td>
+                            <td className="luka-num-nowrap">{(sp.rebate_envelope_permille / 10).toFixed(1)}%</td>
+                            <td className="luka-num-nowrap">{(sp.required_margin_permille / 10).toFixed(1)}%</td>
+                            <td
+                              className="luka-num-nowrap"
+                              style={{ fontWeight: 700, color: marginOk ? '#15803D' : '#B91C1C' }}
+                            >
+                              {(sp.actual_net_margin_permille / 10).toFixed(1)}%
+                            </td>
+                            <td className="luka-num-nowrap">
+                              {sp.suggested_price_minor && sp.suggested_price_minor > 0 ? (
+                                <div className="luka-actions-row">
+                                  <strong>
+                                    {sp.currency} {formatMinor(sp.suggested_price_minor, spDec)}
+                                  </strong>
+                                  {formEditable && sp.site_code === activeSite && (
+                                    <button
+                                      type="button"
+                                      className="luka-btn sm"
+                                      disabled={busy}
+                                      onClick={() => handleAdoptSuggestedPrice(sp)}
+                                    >
+                                      采用建议价
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <span style={{ color: '#B91C1C', fontSize: 12 }}>
+                                  {sp.suggested_price_warning || '无解'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {(compileResult.items?.length ?? 0) > 0 && (
+                  <div className="luka-table-wrap">
+                    <table className="luka-table">
+                      <thead>
+                        <tr>
+                          <th>档位</th>
+                          <th>SKU</th>
+                          <th>票权</th>
+                          <th>单卡概率</th>
+                          <th>1e8 连续票号区间</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {compileResult.items.map((it) => (
+                          <tr key={it.sku_id + ':' + it.ticket_start}>
+                            <td>
+                              <span className="l-badge blue">{it.tier_code}</span>
+                            </td>
+                            <td>{it.sku_display_name || it.sku_code || it.sku_id}</td>
+                            <td className="luka-num-nowrap">{it.weight.toLocaleString()}</td>
+                            <td className="luka-num-nowrap">{formatPctFromWeight(it.weight)}</td>
+                            <td className="luka-mono">
+                              [{it.ticket_start.toLocaleString()} .. {it.ticket_end.toLocaleString()}]
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </div>
         </>
       )}

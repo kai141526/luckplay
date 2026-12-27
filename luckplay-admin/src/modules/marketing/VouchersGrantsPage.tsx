@@ -675,16 +675,17 @@ export function VouchersGrantsPage({ operator, perms, sites, activeSite }: Props
             </div>
             <div className="luka-sku-picker-body luka-form-grid luka-form-grid-2">
               <label>
-                <span>卡券展示名称</span>
-                <input className="luka-input" value={tplName} onChange={(e) => setTplName(e.target.value)} />
+                <span className="luka-label-row"><span>卡券展示名称</span><span className="luka-req">*</span></span>
+                <input className="luka-input" value={tplName} onChange={(e) => setTplName(e.target.value)} required />
               </label>
               <label>
-                <span>卡券类型</span>
+                <span className="luka-label-row"><span>卡券类型</span><span className="luka-req">*</span></span>
                 <select
                   className="luka-select"
                   value={tplType}
                   disabled={Boolean(tplId)}
                   onChange={(e) => setTplType(e.target.value as 'SHIPPING_1BOX_FREE' | 'TOPUP_BONUS')}
+                  required
                 >
                   <option value="SHIPPING_1BOX_FREE">1 箱免运费券</option>
                   <option value="TOPUP_BONUS">充值加赠券</option>
@@ -693,37 +694,37 @@ export function VouchersGrantsPage({ operator, perms, sites, activeSite }: Props
 
               {tplType === 'SHIPPING_1BOX_FREE' ? (
                 <label className="luka-span-full">
-                  <span>单张最高抵扣上限（最小货币单位，填 0 表示免全额 1 箱卡箱运费）</span>
-                  <input className="luka-input" type="number" min={0} value={tplMaxDiscount} onChange={(e) => setTplMaxDiscount(e.target.value)} />
+                  <span className="luka-label-row"><span>单张最高抵扣上限（最小货币单位，填 0 表示免全额 1 箱卡箱运费）</span><span className="luka-req">*</span></span>
+                  <input className="luka-input" type="number" min={0} value={tplMaxDiscount} onChange={(e) => setTplMaxDiscount(e.target.value)} required />
                 </label>
               ) : (
                 <>
                   <label>
-                    <span>最低充值金额（最小单位）</span>
-                    <input className="luka-input" type="number" value={tplMinTopup} onChange={(e) => setTplMinTopup(e.target.value)} />
+                    <span className="luka-label-row"><span>最低充值金额（最小单位）</span><span className="luka-req">*</span></span>
+                    <input className="luka-input" type="number" value={tplMinTopup} onChange={(e) => setTplMinTopup(e.target.value)} required />
                   </label>
                   <label>
-                    <span>加赠比例（万分比，1000=10%）</span>
-                    <input className="luka-input" type="number" value={tplBonusBps} onChange={(e) => setTplBonusBps(e.target.value)} />
+                    <span className="luka-label-row"><span>加赠比例（万分比，1000=10%）</span><span className="luka-req">*</span></span>
+                    <input className="luka-input" type="number" value={tplBonusBps} onChange={(e) => setTplBonusBps(e.target.value)} required />
                   </label>
                   <label className="luka-span-full">
-                    <span>单笔最高赠金（最小单位）</span>
-                    <input className="luka-input" type="number" value={tplMaxBonus} onChange={(e) => setTplMaxBonus(e.target.value)} />
+                    <span className="luka-label-row"><span>单笔最高赠金（最小单位）</span><span className="luka-req">*</span></span>
+                    <input className="luka-input" type="number" value={tplMaxBonus} onChange={(e) => setTplMaxBonus(e.target.value)} required />
                   </label>
                 </>
               )}
 
               <label>
-                <span>默认有效期（天）</span>
-                <input className="luka-input" type="number" min={1} max={365} value={tplExpireDays} onChange={(e) => setTplExpireDays(e.target.value)} />
+                <span className="luka-label-row"><span>默认有效期（天）</span><span className="luka-req">*</span></span>
+                <input className="luka-input" type="number" min={1} max={365} value={tplExpireDays} onChange={(e) => setTplExpireDays(e.target.value)} required />
               </label>
               <label>
-                <span>单张预留预算封顶（美元 USD）</span>
-                <input className="luka-input" type="number" min={0.1} step="0.5" value={tplGuaranteeUsd} onChange={(e) => setTplGuaranteeUsd(e.target.value)} />
+                <span className="luka-label-row"><span>单张预留预算封顶（美元 USD）</span><span className="luka-req">*</span></span>
+                <input className="luka-input" type="number" min={0.1} step="0.5" value={tplGuaranteeUsd} onChange={(e) => setTplGuaranteeUsd(e.target.value)} required />
               </label>
               <label>
-                <span>绑定托管预算池</span>
-                <select className="luka-select" value={tplPool} onChange={(e) => setTplPool(e.target.value)}>
+                <span className="luka-label-row"><span>绑定托管预算池</span><span className="luka-req">*</span></span>
+                <select className="luka-select" value={tplPool} onChange={(e) => setTplPool(e.target.value)} required>
                   <option value="">请选择预算池</option>
                   {pools.map((p) => (
                     <option key={p.pool_code} value={p.pool_code}>

@@ -416,36 +416,36 @@ export function CampaignsWeeklyPage({ operator, perms, sites, activeSite }: Prop
             </div>
             <div className="luka-sku-picker-body luka-form-grid luka-form-grid-2">
               <label className="luka-span-full">
-                <span>活动展示名称</span>
-                <input className="luka-input" value={cmpTitle} onChange={(e) => setCmpTitle(e.target.value)} />
+                <span className="luka-label-row"><span>活动展示名称</span><span className="luka-req">*</span></span>
+                <input className="luka-input" value={cmpTitle} onChange={(e) => setCmpTitle(e.target.value)} required />
               </label>
               <label>
-                <span>最低充值金额（最小货币单位，如 10000 = 100.00）</span>
-                <input className="luka-input" type="number" value={cmpMinTopup} onChange={(e) => setCmpMinTopup(e.target.value)} />
+                <span className="luka-label-row"><span>最低充值金额（最小货币单位，如 10000 = 100.00）</span><span className="luka-req">*</span></span>
+                <input className="luka-input" type="number" value={cmpMinTopup} onChange={(e) => setCmpMinTopup(e.target.value)} required />
               </label>
               <label>
-                <span>加赠比例（万分比，如 1000 = 10%）</span>
-                <input className="luka-input" type="number" value={cmpBonusBps} onChange={(e) => setCmpBonusBps(e.target.value)} />
+                <span className="luka-label-row"><span>加赠比例（万分比，如 1000 = 10%）</span><span className="luka-req">*</span></span>
+                <input className="luka-input" type="number" value={cmpBonusBps} onChange={(e) => setCmpBonusBps(e.target.value)} required />
               </label>
               <label>
-                <span>单笔最高赠金（最小货币单位）</span>
-                <input className="luka-input" type="number" value={cmpMaxBonus} onChange={(e) => setCmpMaxBonus(e.target.value)} />
+                <span className="luka-label-row"><span>单笔最高赠金（最小货币单位）</span><span className="luka-req">*</span></span>
+                <input className="luka-input" type="number" value={cmpMaxBonus} onChange={(e) => setCmpMaxBonus(e.target.value)} required />
               </label>
               <label>
-                <span>每人限享次数</span>
-                <input className="luka-input" type="number" min={1} value={cmpMaxUses} onChange={(e) => setCmpMaxUses(e.target.value)} />
+                <span className="luka-label-row"><span>每人限享次数</span><span className="luka-req">*</span></span>
+                <input className="luka-input" type="number" min={1} value={cmpMaxUses} onChange={(e) => setCmpMaxUses(e.target.value)} required />
               </label>
               <label>
-                <span>开始时间</span>
-                <input className="luka-input" type="datetime-local" value={cmpStarts} onChange={(e) => setCmpStarts(e.target.value)} />
+                <span className="luka-label-row"><span>开始时间</span><span className="luka-req">*</span></span>
+                <input className="luka-input" type="datetime-local" value={cmpStarts} onChange={(e) => setCmpStarts(e.target.value)} required />
               </label>
               <label>
-                <span>结束时间</span>
-                <input className="luka-input" type="datetime-local" value={cmpEnds} onChange={(e) => setCmpEnds(e.target.value)} />
+                <span className="luka-label-row"><span>结束时间</span><span className="luka-req">*</span></span>
+                <input className="luka-input" type="datetime-local" value={cmpEnds} onChange={(e) => setCmpEnds(e.target.value)} required />
               </label>
               <label>
-                <span>绑定托管预算池</span>
-                <select className="luka-select" value={cmpPool} onChange={(e) => setCmpPool(e.target.value)}>
+                <span className="luka-label-row"><span>绑定托管预算池</span><span className="luka-req">*</span></span>
+                <select className="luka-select" value={cmpPool} onChange={(e) => setCmpPool(e.target.value)} required>
                   <option value="">请选择预算池</option>
                   {pools.map((p) => (
                     <option key={p.pool_code} value={p.pool_code}>

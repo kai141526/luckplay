@@ -5,7 +5,10 @@ import type {
   DraftTier,
   MarginProofSite,
   PricingMode,
+  WeightMode,
 } from './types';
+
+export const TOTAL_WEIGHT_1E8 = 100_000_000;
 
 export interface SkuPickerQueryInput {
   siteCode: string;
@@ -37,6 +40,9 @@ export interface PoolDraftItemState {
   sku_code?: string;
   display_name?: string;
   front_image_url?: string;
+  sku_type?: string;
+  grade_entity?: string | null;
+  grade_score?: number | null;
   approved_fmv_minor?: number;
 }
 
@@ -161,4 +167,265 @@ export function computeAdoptedPriceInputs(
       ? (sp.suggested_price_micro_usd / 1_000_000).toFixed(6)
       : currentBaseUSD;
   return { nextLocalDisplay, nextBaseUSD };
+}
+
+export interface LocalCompiledRow {
+  item: PoolDraftItemState;
+  tier_code: string;
+  weight: number;
+  pctStr: string;
+  oneIn: number;
+  ticketStart: number;
+  ticketEnd: number;
+}
+
+export interface LocalCompileSummary {
+  rows: LocalCompiledRow[];
+  totalWeight: number;
+  deltaWeight: number;
+  rawTierWeightSum: number;
+  invalidZeroCount: number;
+  sumValid: boolean;
+  tierSkuCounts: Record<string, number>;
+  tierWeights: Record<string, number>;
+  evMinor: number;
+  rtpPct: number;
+  estFeePct: number;
+  estNetMarginPct: number;
+  suggestedPriceMinor: number;
+}
+
+function largestRemainderInt(rawShares: number[], totalInt: number, keys: string[]): number[] {
+  if (rawShares.length === 0) return [];
+  const floors = rawShares.map((v) => Math.max(1, Math.floor(v)));
+  let rem = totalInt - floors.reduce((s, v) => s + v, 0);
+  const order = rawShares
+    .map((v, i) => ({ i, frac: v - Math.floor(v), key: keys[i] ?? String(i) }))
+    .sort((a, b) => b.frac - a.frac || a.key.localeCompare(b.key));
+  let idx = 0;
+  while (rem !== 0 && order.length > 0) {
+    const t = order[idx % order.length].i;
+    if (rem > 0) {
+      floors[t] += 1;
+      rem -= 1;
+    } else if (floors[t] > 1) {
+      floors[t] -= 1;
+      rem += 1;
+    }
+    idx += 1;
+    if (idx > order.length * 10 && rem < 0) break;
+  }
+  return floors;
+}
+
+/**
+ * 实时前端 1e8 票权与毛利试算引擎：支持 EQUAL_IN_TIER（默认档内均分）、INVERSE_VALUE（按卡价反比）与 MANUAL（单卡自由微调）。
+ * 所有正式发布仍由后端 pure *big.Int 编译器权威复验并生成不可变 PoolHash。
+ */
+export function compileLocalPackDraft(params: {
+  weightMode: WeightMode;
+  tiers: DraftTier[];
+  items: PoolDraftItemState[];
+  localPriceMinor: number;
+  targetMarginPct: number;
+  estFeePct?: number;
+}): LocalCompileSummary {
+  const { weightMode, tiers, items, localPriceMinor, targetMarginPct } = params;
+  const estFeePct = params.estFeePct ?? 2.1;
+  const tierSet = new Set(tiers.map((t) => t.tier_code));
+  const fallbackTier = tiers[tiers.length - 1]?.tier_code ?? 'BASE';
+  const tierSkuCounts: Record<string, number> = {};
+  const tierWeights: Record<string, number> = {};
+  for (const t of tiers) {
+    tierSkuCounts[t.tier_code] = 0;
+    tierWeights[t.tier_code] = 0;
+  }
+  const normalized = items.map((it) => {
+    const tc = tierSet.has(it.tier_code) ? it.tier_code : fallbackTier;
+    tierSkuCounts[tc] = (tierSkuCounts[tc] ?? 0) + 1;
+    return { item: it, tier_code: tc };
+  });
+  const rawTierWeightSum = tiers.reduce((s, t) => s + (Number(t.target_weight) || 0), 0);
+
+  if (normalized.length === 0) {
+    return {
+      rows: [],
+      totalWeight: 0,
+      deltaWeight: -TOTAL_WEIGHT_1E8,
+      rawTierWeightSum,
+      invalidZeroCount: 0,
+      sumValid: false,
+      tierSkuCounts,
+      tierWeights,
+      evMinor: 0,
+      rtpPct: 0,
+      estFeePct,
+      estNetMarginPct: 0,
+      suggestedPriceMinor: 0,
+    };
+  }
+
+  let w1e8: number[];
+  if (weightMode === 'MANUAL') {
+    w1e8 = normalized.map(({ item }) => {
+      const w = Number(item.manual_weight);
+      return Number.isFinite(w) && w > 0 ? Math.round(w) : 0;
+    });
+  } else {
+    // Compute per-tier deterministic distribution matching backend compiler
+    const weightByIdx = new Array<number>(normalized.length).fill(0);
+    const idxsByTier = new Map<string, number[]>();
+    normalized.forEach((n, idx) => {
+      const arr = idxsByTier.get(n.tier_code) ?? [];
+      arr.push(idx);
+      idxsByTier.set(n.tier_code, arr);
+    });
+    for (const t of tiers) {
+      const idxs = idxsByTier.get(t.tier_code) ?? [];
+      if (idxs.length === 0) continue;
+      const tw = Math.max(0, Math.round(Number(t.target_weight) || 0));
+      if (tw < idxs.length) {
+        for (const i of idxs) weightByIdx[i] = 0;
+        continue;
+      }
+      // Sort deterministically by sku_id ASC
+      const sorted = [...idxs].sort((a, b) => normalized[a].item.sku_id.localeCompare(normalized[b].item.sku_id));
+      if (weightMode === 'INVERSE_VALUE') {
+        const invs = sorted.map((i) => 1 / Math.max(1, normalized[i].item.approved_fmv_minor || 100));
+        const invSum = invs.reduce((s, v) => s + v, 0) || 1;
+        const alloc = largestRemainderInt(
+          invs.map((v) => (v / invSum) * tw),
+          tw,
+          sorted.map((i) => normalized[i].item.sku_id),
+        );
+        sorted.forEach((origIdx, j) => {
+          weightByIdx[origIdx] = alloc[j];
+        });
+      } else {
+        // EQUAL_IN_TIER exact integer split
+        const base = Math.floor(tw / sorted.length);
+        const rem = tw % sorted.length;
+        sorted.forEach((origIdx, j) => {
+          weightByIdx[origIdx] = base + (j < rem ? 1 : 0);
+        });
+      }
+    }
+    w1e8 = weightByIdx;
+  }
+
+  const totalWeight = w1e8.reduce((s, v) => s + v, 0);
+  const invalidZeroCount = w1e8.filter((v) => v < 1).length;
+  const sumValid =
+    totalWeight === TOTAL_WEIGHT_1E8 &&
+    invalidZeroCount === 0 &&
+    (weightMode === 'MANUAL' || rawTierWeightSum === TOTAL_WEIGHT_1E8);
+
+  let cursor = 1;
+  let evMinor = 0;
+  const rows: LocalCompiledRow[] = normalized.map(({ item, tier_code }, idx) => {
+    const w = w1e8[idx];
+    tierWeights[tier_code] = (tierWeights[tier_code] ?? 0) + w;
+    const ticketStart = cursor;
+    const ticketEnd = w > 0 ? cursor + w - 1 : cursor;
+    if (w > 0) cursor = ticketEnd + 1;
+    const fmv = Number(item.approved_fmv_minor || 0);
+    evMinor += fmv * (w / TOTAL_WEIGHT_1E8);
+    return {
+      item,
+      tier_code,
+      weight: w,
+      pctStr: (w / 1_000_000).toFixed(4),
+      oneIn: w > 0 ? Math.max(1, Math.round(TOTAL_WEIGHT_1E8 / w)) : 0,
+      ticketStart,
+      ticketEnd,
+    };
+  });
+
+  const rtpPct = localPriceMinor > 0 ? Math.round((evMinor / localPriceMinor) * 10000) / 100 : 0;
+  const estNetMarginPct = Math.round((100 - rtpPct - estFeePct) * 100) / 100;
+  const reqMargin = Math.max(5.5, targetMarginPct || 5.5);
+  const denom = Math.max(0.2, 1 - (reqMargin + estFeePct) / 100);
+  const suggestedPriceMinor = evMinor > 0 ? Math.ceil(evMinor / denom) : 0;
+
+  return {
+    rows,
+    totalWeight,
+    deltaWeight: totalWeight - TOTAL_WEIGHT_1E8,
+    rawTierWeightSum,
+    invalidZeroCount,
+    sumValid,
+    tierSkuCounts,
+    tierWeights,
+    evMinor: Math.round(evMinor),
+    rtpPct,
+    estFeePct,
+    estNetMarginPct,
+    suggestedPriceMinor,
+  };
+}
+
+/**
+ * 一键平账至 100,000,000：保持已锁定 SKU 不动，优先将差额按比例平摊至未锁定的基础档 SKU，若不足则平摊至所有未锁定 SKU。
+ */
+export function rebalanceManualWeightsTo1e8(
+  items: PoolDraftItemState[],
+  tiers: DraftTier[],
+  lockedSkuIds: Record<string, boolean>,
+): { items: PoolDraftItemState[]; message?: string; error?: string } {
+  if (items.length === 0) return { items, error: '奖池为空，无法平账。' };
+  const next = items.map((it) => ({
+    ...it,
+    manual_weight: Math.max(1, Math.round(Number(it.manual_weight) || 1)),
+  }));
+  let lockedSum = 0;
+  const unlockedIdxs: number[] = [];
+  next.forEach((it, idx) => {
+    if (lockedSkuIds[it.sku_id]) lockedSum += it.manual_weight;
+    else unlockedIdxs.push(idx);
+  });
+  if (unlockedIdxs.length === 0) {
+    return { items, error: '所有 SKU 均已锁定，无法自动平账！请至少取消锁定 1 张 SKU。' };
+  }
+  const targetUnlocked = TOTAL_WEIGHT_1E8 - lockedSum;
+  if (targetUnlocked < unlockedIdxs.length) {
+    return {
+      items,
+      error: `已锁定 SKU 票权合计已达 ${lockedSum.toLocaleString()}，剩余空间不足，请调低锁定卡概率。`,
+    };
+  }
+  const lastTier = tiers[tiers.length - 1]?.tier_code ?? 'BASE';
+  const unlockedBase = unlockedIdxs.filter((i) => next[i].tier_code === lastTier);
+  const unlockedSum = unlockedIdxs.reduce((s, i) => s + next[i].manual_weight, 0);
+  const diff = targetUnlocked - unlockedSum;
+
+  if (unlockedBase.length > 0) {
+    const baseSum = unlockedBase.reduce((s, i) => s + next[i].manual_weight, 0);
+    if (baseSum + diff >= unlockedBase.length) {
+      const nextBaseTotal = baseSum + diff;
+      const alloc = largestRemainderInt(
+        unlockedBase.map((i) => (next[i].manual_weight / Math.max(1, baseSum)) * nextBaseTotal),
+        nextBaseTotal,
+        unlockedBase.map((i) => next[i].sku_id),
+      );
+      unlockedBase.forEach((origIdx, j) => {
+        next[origIdx].manual_weight = alloc[j];
+      });
+      return {
+        items: next,
+        message: `已将差额 ${diff >= 0 ? '+' : ''}${diff.toLocaleString()} 票平账至 ${unlockedBase.length} 张未锁定基础档 SKU，总票权严格闭合 100,000,000！`,
+      };
+    }
+  }
+  const allocAll = largestRemainderInt(
+    unlockedIdxs.map((i) => (next[i].manual_weight / Math.max(1, unlockedSum)) * targetUnlocked),
+    targetUnlocked,
+    unlockedIdxs.map((i) => next[i].sku_id),
+  );
+  unlockedIdxs.forEach((origIdx, j) => {
+    next[origIdx].manual_weight = allocAll[j];
+  });
+  return {
+    items: next,
+    message: `已按比例平账至 ${unlockedIdxs.length} 张未锁定 SKU，总票权严格闭合 100,000,000！`,
+  };
 }

@@ -472,7 +472,7 @@ export function ExternalOraclePage({ operator, perms }: Props) {
             <div className="luka-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {mapErr && <div className="luka-alert err">{mapErr}</div>}
               <div>
-                <label className="luka-field-label">商品 SKU ID</label>
+                <label className="luka-field-label">商品 SKU ID<span className="luka-req">*</span></label>
                 <input
                   type="text"
                   className="l-input"
@@ -482,7 +482,7 @@ export function ExternalOraclePage({ operator, perms }: Props) {
                 />
               </div>
               <div>
-                <label className="luka-field-label">外部行情数据平台</label>
+                <label className="luka-field-label">外部行情数据平台<span className="luka-req">*</span></label>
                 <select className="l-select" value={mapSource} onChange={(e) => setMapSource(e.target.value)}>
                   {ORACLE_SOURCE_CODES.map((c) => (
                     <option key={c} value={c}>
@@ -492,7 +492,7 @@ export function ExternalOraclePage({ operator, perms }: Props) {
                 </select>
               </div>
               <div>
-                <label className="luka-field-label">外部平台商品编号 / 索引键</label>
+                <label className="luka-field-label">外部平台商品编号 / 索引键<span className="luka-req">*</span></label>
                 <input
                   type="text"
                   className="l-input"

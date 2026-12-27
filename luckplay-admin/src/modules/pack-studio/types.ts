@@ -4,7 +4,7 @@ export type PackMode = 'VENDING' | 'ORIPA';
 export type PackStatus = 'DRAFT' | 'PUBLISHED' | 'UNPUBLISHED' | 'DISABLED_RISK';
 export type PoolStatus = 'ACTIVE' | 'SUPERSEDED' | 'DISABLED_RISK' | 'UNPUBLISHED';
 export type PricingMode = 'FIXED_LOCAL' | 'FX_FROM_USD';
-export type WeightMode = 'INVERSE_VALUE' | 'MANUAL';
+export type WeightMode = 'EQUAL_IN_TIER' | 'INVERSE_VALUE' | 'MANUAL';
 export type UnpublishMode = 'EMERGENCY_HALT' | 'GRACEFUL_OFFLINE';
 
 export interface CatalogIP {
@@ -64,6 +64,10 @@ export interface DraftPoolItem {
   sku_code?: string;
   sku_display_name?: string;
   front_image_url?: string;
+  sku_type?: string;
+  grade_entity?: string | null;
+  grade_score?: number | null;
+  approved_fmv_minor?: number;
 }
 
 export interface StagedSiteListingInput {

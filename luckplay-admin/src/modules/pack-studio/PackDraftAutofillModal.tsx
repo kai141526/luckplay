@@ -134,7 +134,7 @@ export function PackDraftAutofillModal({
         <div className="luka-sku-picker-head">
           <div className="luka-actions-row">
             <h2 id="pack-autofill-title" style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
-              ✨ 按规则一键填充草稿（S2.6 辅助工具）
+              ✨ 按规则批量装卡（仅填草稿）
             </h2>
             <span className="l-badge blue">
               自动锁定卡包 IP：{ipDisplayName || ipCode} ({ipCode})

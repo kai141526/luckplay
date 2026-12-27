@@ -8,6 +8,7 @@ import {
   type TreasurySummaryResponse,
 } from '../../app/api';
 import { HelpTip } from '../../shared/HelpTip';
+import { useAdminFeedback } from '../../shared/ConfirmProvider';
 import {
   estimateLocalFromMicroUSD,
   formatMicroRateInput,
@@ -35,6 +36,7 @@ function formatCoverLabel(bps: number, infinite: boolean): string {
 }
 
 export function TreasurySeedPage({ operator, perms, sites = [], activeSite }: TreasurySeedPageProps) {
+  const { confirm, notify } = useAdminFeedback();
   const canSeed = hasPerm(operator, perms, 'treasury:reserve:write');
   const siteMeta = sites.find((s) => s.site_code === activeSite) ?? null;
 
@@ -85,11 +87,13 @@ export function TreasurySeedPage({ operator, perms, sites = [], activeSite }: Tr
     }
 
     const railLabel = rail === 'FIAT' ? 'FIAT（本地法币储备桶）' : 'CRYPTO_USDT（USDT 链上储备桶）';
-    if (
-      !window.confirm(
-        `二次确认：确定向 ${activeSite} 站 ${railLabel} 注入 $${addUsdInput.trim()} USD 储备吗？（底层：${parsed.value.toLocaleString()} micro_usd，操作将永久写入审计日志）`,
-      )
-    ) {
+    const ok = await confirm({
+      title: `确认向 ${activeSite} 站注资 $${addUsdInput.trim()} USD`,
+      message: `确定向 ${activeSite} 站 ${railLabel} 注入 $${addUsdInput.trim()} USD 储备吗？`,
+      detail: '注资后将立即计入站点偿付准备金并永久写入操作审计日志。',
+      confirmText: '确认注资',
+    });
+    if (!ok) {
       return;
     }
 
@@ -106,11 +110,14 @@ export function TreasurySeedPage({ operator, perms, sites = [], activeSite }: Tr
       setIsEditing(false);
       setToast({
         kind: 'ok',
-        text: `站点 ${data.site_code} (${data.rail}) 储备注资 $${addUsdInput.trim()} 成功，已同步写入 sys_audit_logs`,
+        text: `站点 ${data.site_code} (${data.rail}) 储备注资 $${addUsdInput.trim()} 成功，已同步写入操作审计日志`,
       });
+      notify('ok', `站点 ${data.site_code} 储备注资 $${addUsdInput.trim()} 成功`);
       await loadSummary();
     } catch (err) {
-      setToast({ kind: 'err', text: `注资失败：${err instanceof Error ? err.message : String(err)}` });
+      const msg = `注资失败：${err instanceof Error ? err.message : String(err)}`;
+      setToast({ kind: 'err', text: msg });
+      notify('err', msg);
     } finally {
       setSubmitting(false);
     }
@@ -162,7 +169,7 @@ export function TreasurySeedPage({ operator, perms, sites = [], activeSite }: Tr
           <div className="luka-card-head">
             <h2 className="luka-card-title">
               全平台实时总储备（已授权 {summary.platform_totals.site_count} 个站点汇总）
-              <HelpTip text="汇总所有已授权站点在 br_treasury_solvency 与 br_rail_cover_buckets 中的真实未质押储备（统一按美元等值核算，同时展示法币轨道与 USDT 轨道拆分）。" />
+              <HelpTip text="汇总所有已授权站点的实时未质押偿付储备（统一按美元等值核算，同时展示法币轨道与 USDT 轨道拆分）。" />
             </h2>
             <div className="luka-actions-row">
               <span className={`l-badge ${summary.healthy ? 'green' : 'red'}`}>
@@ -217,7 +224,7 @@ export function TreasurySeedPage({ operator, perms, sites = [], activeSite }: Tr
             <div className="luka-readonly-cell">
               <div className="luka-readonly-cell-label">
                 {activeSite} 站总未质押储备
-                <HelpTip text="br_treasury_solvency.unencumbered_reserve_micro_usd" />
+                <HelpTip text="当前站点可供兑付使用的未质押资金准备金总额（按美元等值核算）。" />
               </div>
               <div className="luka-readonly-cell-val">
                 {formatMicroUSD(summary.unencumbered_reserve_micro_usd)}
@@ -446,7 +453,7 @@ export function TreasurySeedPage({ operator, perms, sites = [], activeSite }: Tr
                 </div>
               </div>
               <p className="luka-field-hint">
-                注：当站点处于 <code>RECONCILE_ONLY</code> 核对冻结模式时，后端将返回 <code>409 RECONCILE_ONLY</code> 阻止注资；每次成功注资都会在 <code>sys_audit_logs</code> 记录注资前后的全站与单轨储备快照。
+                注：当站点处于对账只读冻结模式时，系统会拦截注资操作以防账目漂移；每次成功注资都会在操作审计日志中记录注资前后的全站与单轨储备快照。
               </p>
             </>
           ) : (

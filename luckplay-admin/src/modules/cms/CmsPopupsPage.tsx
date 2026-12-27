@@ -696,7 +696,10 @@ export function CmsPopupsPage({ operator, perms, sites, activeSite }: Props) {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
               <label className="luka-field">
-                <span>弹窗类型</span>
+                <span className="luka-label-row">
+                  <span>弹窗类型</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <select className="luka-input" value={pKind} onChange={(e) => setPKind(e.target.value as typeof pKind)}>
                   <option value="ANNOUNCEMENT">图文公告</option>
                   <option value="CAMPAIGN_POSTER">活动海报弹窗</option>
@@ -723,12 +726,18 @@ export function CmsPopupsPage({ operator, perms, sites, activeSite }: Props) {
                 <input className="luka-input" type="number" value={pPrio} onChange={(e) => setPPrio(e.target.value)} />
               </label>
               <label className="luka-field">
-                <span>开始时间（{siteInfo?.iana_timezone || '站点本地时区'}）</span>
-                <input className="luka-input" value={pStartsAt} onChange={(e) => setPStartsAt(e.target.value)} placeholder="YYYY-MM-DD HH:MM" />
+                <span className="luka-label-row">
+                  <span>开始时间（{siteInfo?.iana_timezone || '站点本地时区'}）</span>
+                  <span className="luka-req">*</span>
+                </span>
+                <input className="luka-input" value={pStartsAt} onChange={(e) => setPStartsAt(e.target.value)} placeholder="YYYY-MM-DD HH:MM" required />
               </label>
               <label className="luka-field">
-                <span>结束时间（{siteInfo?.iana_timezone || '站点本地时区'}）</span>
-                <input className="luka-input" value={pEndsAt} onChange={(e) => setPEndsAt(e.target.value)} placeholder="YYYY-MM-DD HH:MM" />
+                <span className="luka-label-row">
+                  <span>结束时间（{siteInfo?.iana_timezone || '站点本地时区'}）</span>
+                  <span className="luka-req">*</span>
+                </span>
+                <input className="luka-input" value={pEndsAt} onChange={(e) => setPEndsAt(e.target.value)} placeholder="YYYY-MM-DD HH:MM" required />
               </label>
               <label className="luka-field">
                 <span>海报相对路径（可选，如 perm/...）</span>
@@ -769,20 +778,28 @@ export function CmsPopupsPage({ operator, perms, sites, activeSite }: Props) {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <label className="luka-field">
-                <span>标题（{pLang}）</span>
+                <span className="luka-label-row">
+                  <span>标题（{pLang}）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <input
                   className="luka-input"
                   value={pTitleMap[pLang] ?? ''}
                   onChange={(e) => setPTitleMap((prev) => ({ ...prev, [pLang]: e.target.value }))}
+                  required
                 />
               </label>
               <label className="luka-field">
-                <span>正文（{pLang}）</span>
+                <span className="luka-label-row">
+                  <span>正文（{pLang}）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <textarea
                   className="luka-input"
                   rows={3}
                   value={pBodyMap[pLang] ?? ''}
                   onChange={(e) => setPBodyMap((prev) => ({ ...prev, [pLang]: e.target.value }))}
+                  required
                 />
               </label>
               <label className="luka-field">

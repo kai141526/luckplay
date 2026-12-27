@@ -260,28 +260,46 @@ export function RedeemCodesPage({ operator, perms, sites, activeSite }: Props) {
             </div>
             <div className="luka-sku-picker-body luka-form-grid luka-form-grid-2">
               <label>
-                <span>兑换口令（4~32 位字母/数字）</span>
-                <input className="luka-input luka-mono" value={plainCode} onChange={(e) => setPlainCode(e.target.value.toUpperCase())} />
+                <span className="luka-label-row">
+                  <span>兑换口令（4~32 位字母/数字）</span>
+                  <span className="luka-req">*</span>
+                </span>
+                <input className="luka-input luka-mono" value={plainCode} onChange={(e) => setPlainCode(e.target.value.toUpperCase())} required />
               </label>
               <label>
-                <span>活动名称</span>
-                <input className="luka-input" value={label} onChange={(e) => setLabel(e.target.value)} />
+                <span className="luka-label-row">
+                  <span>活动名称</span>
+                  <span className="luka-req">*</span>
+                </span>
+                <input className="luka-input" value={label} onChange={(e) => setLabel(e.target.value)} required />
               </label>
               <label>
-                <span>单次赠金（最小货币单位）</span>
-                <input className="luka-input" type="number" min={1} value={rewardMinor} onChange={(e) => setRewardMinor(e.target.value)} />
+                <span className="luka-label-row">
+                  <span>单次赠金（最小货币单位）</span>
+                  <span className="luka-req">*</span>
+                </span>
+                <input className="luka-input" type="number" min={1} value={rewardMinor} onChange={(e) => setRewardMinor(e.target.value)} required />
               </label>
               <label>
-                <span>总发放份数</span>
-                <input className="luka-input" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} />
+                <span className="luka-label-row">
+                  <span>总发放份数</span>
+                  <span className="luka-req">*</span>
+                </span>
+                <input className="luka-input" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} required />
               </label>
               <label>
-                <span>截止时间</span>
-                <input className="luka-input" type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+                <span className="luka-label-row">
+                  <span>截止时间</span>
+                  <span className="luka-req">*</span>
+                </span>
+                <input className="luka-input" type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} required />
               </label>
               <label>
-                <span>绑定托管预算池</span>
-                <select className="luka-select" value={poolCode} onChange={(e) => setPoolCode(e.target.value)}>
+                <span className="luka-label-row">
+                  <span>绑定托管预算池</span>
+                  <span className="luka-req">*</span>
+                </span>
+                <select className="luka-select" value={poolCode} onChange={(e) => setPoolCode(e.target.value)} required>
                   <option value="">请选择预算池</option>
                   {pools.map((p) => (
                     <option key={p.pool_code} value={p.pool_code}>

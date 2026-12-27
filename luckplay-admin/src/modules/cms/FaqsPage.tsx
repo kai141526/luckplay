@@ -242,7 +242,10 @@ export function FaqsPage({ operator, perms, sites, activeSite }: Props) {
             <div className="luka-sku-picker-body" style={{ display: 'grid', gap: 12 }}>
               <div className="luka-form-grid luka-form-grid-3">
                 <label>
-                  <span>分类</span>
+                  <span className="luka-label-row">
+                    <span>分类</span>
+                    <span className="luka-req">*</span>
+                  </span>
                   <select className="luka-select" value={category} onChange={(e) => setCategory(e.target.value)}>
                     <option value="GENERAL">常规问题</option>
                     <option value="TOPUP">充值与礼遇</option>
@@ -299,20 +302,28 @@ export function FaqsPage({ operator, perms, sites, activeSite }: Props) {
               </div>
 
               <label style={{ display: 'grid', gap: 4 }}>
-                <span>问题标题（{activeLang}）</span>
+                <span className="luka-label-row">
+                  <span>问题标题（{activeLang}）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <input
                   className="luka-input"
                   value={qI18n[activeLang] ?? ''}
                   onChange={(e) => setQI18n((prev) => ({ ...prev, [activeLang]: e.target.value }))}
+                  required
                 />
               </label>
               <label style={{ display: 'grid', gap: 4 }}>
-                <span>回答正文（{activeLang}）</span>
+                <span className="luka-label-row">
+                  <span>回答正文（{activeLang}）</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <textarea
                   className="luka-textarea"
                   rows={5}
                   value={aI18n[activeLang] ?? ''}
                   onChange={(e) => setAI18n((prev) => ({ ...prev, [activeLang]: e.target.value }))}
+                  required
                 />
               </label>
             </div>

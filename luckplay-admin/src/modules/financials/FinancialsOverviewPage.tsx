@@ -198,9 +198,9 @@ export function FinancialsOverviewPage({ sites, activeSite }: FinancialsOverview
             }}
           >
             <div>
-              <strong style={{ fontSize: 15 }}>实时偿付能力与双轨 Cash Cover 快照（T0-2 ≥ 110%）</strong>
+              <strong style={{ fontSize: 15 }}>实时偿付能力与双轨准备金快照（安全线 ≥ 110%）</strong>
               <span style={{ fontSize: 12, color: '#737373', marginLeft: 10 }}>
-                单点主键直读 br_treasury_solvency + br_rail_cover_buckets
+                实时汇总站点总准备金与法币 / USDT 分轨覆盖率
               </span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>

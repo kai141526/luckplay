@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { adminFetch, ApiError, hasPerm, type Operator, type Site } from '../../app/api';
+import { useAdminFeedback } from '../../shared/ConfirmProvider';
 import { HelpTip } from '../../shared/HelpTip';
+import { MediaUploadField } from '../../shared/MediaUploadField';
 import {
   ALLOWED_INTERNAL_ROUTES,
   MAX_ENABLED_BANNERS,
@@ -39,6 +41,7 @@ function fromDatetimeLocal(val: string): string | null {
 }
 
 export function BannersPage({ operator, perms, sites, activeSite }: Props) {
+  const { confirm, notify } = useAdminFeedback();
   const canWrite = hasPerm(operator, perms, 'cms:banner:write');
   const [banners, setBanners] = useState<AdminBanner[]>([]);
   const [loading, setLoading] = useState(false);
@@ -154,9 +157,8 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
     setModalOpen(true);
   }
 
-  async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !activeSite) return;
+  async function handleFileUpload(file: File) {
+    if (!activeSite) return;
     setUploading(true);
     setError(null);
     try {
@@ -175,12 +177,14 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
       }
       setImageKey(env.data.storage_key);
       setImagePreviewUrl(env.data.preview_url || env.data.public_url || '');
-      setNotice('横幅已上传至临时区（点击保存时自动转正为 perm/ 持久路径）');
+      notify('ok', '横幅图片已上传，保存轮播图后将正式生效');
+      setNotice('横幅已上传，点击保存后正式生效。');
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      notify('err', msg);
     } finally {
       setUploading(false);
-      e.target.value = '';
     }
   }
 
@@ -205,14 +209,15 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
     });
     if (validationErr) {
       setError(validationErr);
+      notify('err', validationErr);
       return;
     }
 
-    if (
-      !window.confirm(
-        `二次确认：确定${editing ? `更新轮播图「${title.trim()}」` : `新增轮播图「${title.trim()}」`}（状态：${isEnabled ? '启用' : '停用'}）？`,
-      )
-    ) {
+    const ok = await confirm({
+      title: editing ? '确认更新轮播图' : '确认新增轮播图',
+      message: `确定${editing ? `更新轮播图「${title.trim()}」` : `新增轮播图「${title.trim()}」`}（状态：${isEnabled ? '启用' : '停用'}）？`,
+    });
+    if (!ok) {
       return;
     }
 
@@ -266,7 +271,13 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
 
   async function handleDelete(b: AdminBanner) {
     if (!canWrite || !activeSite || saving) return;
-    if (!window.confirm(`二次确认：删除轮播图「${b.title}」吗？删除后将立即从前台移除。`)) return;
+    const ok = await confirm({
+      title: '确认删除轮播图',
+      message: `确定删除轮播图「${b.title}」吗？删除后将立即从前台首页移除。`,
+      tone: 'danger',
+      confirmText: '确认删除',
+    });
+    if (!ok) return;
     setError(null);
     setNotice(null);
     setSaving(true);
@@ -466,7 +477,10 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
                 </div>
                 <div className="luka-form-grid luka-form-grid-2">
                   <label>
-                    <span>内部识别主标题 (EN) *</span>
+                    <span className="luka-label-row">
+                      <span>内部识别主标题 (EN)</span>
+                      <span className="luka-req">*</span>
+                    </span>
                     <input
                       className="luka-input"
                       type="text"
@@ -552,19 +566,23 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
                   <h3 className="luka-policy-subcard-title">2. 横幅图片上传与排期</h3>
                 </div>
                 <div className="luka-form-grid luka-form-grid-2">
-                  <label className="luka-span-full">
-                    <span className="luka-label-row">
-                      横幅图片（推荐 16:5 PNG / WebP / JPG）*
-                      <HelpTip text="上传后自动进入临时区，点击保存后自动转正至 perm/ 持久目录并推送到 C 端。" />
-                    </span>
-                    <input
-                      type="file"
+                  <div className="luka-span-full">
+                    <MediaUploadField
+                      label="横幅图片（推荐 16:5）"
+                      helpText="上传后点击保存即可正式发布并推送到玩家端首页。"
+                      required
                       accept="image/png,image/jpeg,image/webp"
-                      disabled={uploading}
-                      onChange={(e) => void handleFileUpload(e)}
+                      formatHint="支持 PNG / WebP / JPG（推荐 16:5）"
+                      maxCount={1}
+                      uploading={uploading}
+                      items={imageKey ? [{ key: imageKey, previewUrl: imagePreviewUrl, label: '轮播横幅图' }] : []}
+                      onSelectFile={(file) => void handleFileUpload(file)}
+                      onRemoveAt={() => {
+                        setImageKey('');
+                        setImagePreviewUrl('');
+                      }}
                     />
-                    {imageKey && <span className="luka-field-hint luka-mono">{imageKey}</span>}
-                  </label>
+                  </div>
                   {imagePreviewUrl && (
                     <div className="luka-span-full">
                       <img
@@ -572,7 +590,7 @@ export function BannersPage({ operator, perms, sites, activeSite }: Props) {
                         alt="Banner preview"
                         style={{
                           width: '100%',
-                          maxHeight: 180,
+                          maxHeight: 160,
                           objectFit: 'cover',
                           borderRadius: 10,
                           border: '1px solid #E5E5E5',

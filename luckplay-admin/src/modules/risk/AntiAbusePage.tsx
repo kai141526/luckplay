@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { hasPerm, type Operator } from '../../app/api';
+import { useAdminFeedback } from '../../shared/ConfirmProvider';
 import {
   fetchAntiAbusePolicy,
   fetchFlaggedUsers,
@@ -31,6 +32,7 @@ const FILTER_OPTIONS = [
 ];
 
 export function AntiAbusePage({ operator, perms, activeSite }: AntiAbusePageProps) {
+  const { confirm, notify } = useAdminFeedback();
   const canReview = hasPerm(operator, perms, 'risk:anti_abuse:write');
   const canOverride = hasPerm(operator, perms, 'risk:phone:override');
   const canEditPolicy = hasPerm(operator, perms, 'risk:policy:write') || hasPerm(operator, perms, 'site:policy:write');
@@ -114,9 +116,15 @@ export function AntiAbusePage({ operator, perms, activeSite }: AntiAbusePageProp
   async function handleConfirmReview() {
     if (!reviewTarget || !revReason.trim()) {
       setToast({ kind: 'err', text: '请填写复核原因（写入审计日志）' });
+      notify('err', '请填写复核原因');
       return;
     }
-    if (!window.confirm(`确认对玩家 ${reviewTarget.public_uid} 执行反作弊复核处置？`)) return;
+    const ok = await confirm({
+      title: '确认执行反作弊复核处置',
+      message: `确认对玩家 ${reviewTarget.public_uid} 执行反作弊复核处置？`,
+      tone: revFreeze || revPromoRest ? 'danger' : 'primary',
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       await submitUserReview(reviewTarget.user_id, {
@@ -147,9 +155,14 @@ export function AntiAbusePage({ operator, perms, activeSite }: AntiAbusePageProp
   async function handleConfirmOverride() {
     if (!overrideTarget || !ovReason.trim()) {
       setToast({ kind: 'err', text: '请填写人工调整原因' });
+      notify('err', '请填写人工调整原因');
       return;
     }
-    if (!window.confirm(`确认调整 ${overrideTarget.public_uid} 的内部豁免 / 手机核验状态？`)) return;
+    const ok = await confirm({
+      title: '确认调整豁免 / 手机核验状态',
+      message: `确认调整 ${overrideTarget.public_uid} 的内部豁免 / 手机核验状态？`,
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       await submitPhoneOverride(overrideTarget.user_id, {
@@ -169,7 +182,12 @@ export function AntiAbusePage({ operator, perms, activeSite }: AntiAbusePageProp
   }
 
   async function handleRunScan() {
-    if (!window.confirm('确认立即执行一轮全站女巫团伙聚类评分扫描？')) return;
+    const ok = await confirm({
+      title: '确认触发全站风险聚类扫描',
+      message: '确认立即执行一轮全站女巫团伙聚类评分扫描？',
+      confirmText: '立即扫描',
+    });
+    if (!ok) return;
     setScanning(true);
     setToast(null);
     try {
@@ -217,7 +235,12 @@ export function AntiAbusePage({ operator, perms, activeSite }: AntiAbusePageProp
       return;
     }
     const modeLabel = nextCfg.phone_verify_gate_enabled ? '开启写前强制手机验证' : '关闭手机验证门禁';
-    if (!window.confirm(`确认发布 ${activeSite} 站防羊毛策略新版？（${modeLabel}，一次性邮箱拦截=${nextCfg.block_disposable_email ? '开' : '关'}）`)) {
+    const ok = await confirm({
+      title: `确认发布 ${activeSite} 站防羊毛策略新版`,
+      message: `${modeLabel}，一次性邮箱拦截=${nextCfg.block_disposable_email ? '开' : '关'}。发布后将立即生效。`,
+      confirmText: '确认发布',
+    });
+    if (!ok) {
       return;
     }
     setSaving(true);
@@ -769,13 +792,17 @@ export function AntiAbusePage({ operator, perms, activeSite }: AntiAbusePageProp
                 <input type="checkbox" checked={revFreeze} onChange={(e) => setRevFreeze(e.target.checked)} />
                 <span style={{ color: '#dc2626' }}>冻结整个账号并立即吊销全端会话</span>
               </label>
-              <label>
-                审计原因（必填）：
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <span className="luka-label-row">
+                  <span>审计原因</span>
+                  <span className="luka-req">*</span>
+                </span>
                 <input
                   className="luka-input"
                   value={revReason}
                   onChange={(e) => setRevReason(e.target.value)}
                   placeholder="例如：核实为同屋正常玩家，放行白名单 / 确认为工作室小号"
+                  required
                 />
               </label>
             </div>
