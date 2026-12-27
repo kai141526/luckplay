@@ -20,6 +20,7 @@ import (
 	"luckplay-core-server/internal/modules/shipping/calculator"
 	"luckplay-core-server/internal/modules/vaultdisp"
 	platformdb "luckplay-core-server/internal/platform/db"
+	"luckplay-core-server/internal/platform/deadline"
 	"luckplay-core-server/internal/platform/idgen"
 )
 
@@ -306,7 +307,7 @@ func TestS53ParcelCheckoutZeroFeePaidTimeoutLateRefundAndConcurrency(t *testing.
 	cryptoBox, _ := shipping.NewCryptoBox("local", "", "", "")
 	hub := &stubPayinHub{queryStatus: "CLOSED_UNPAID"}
 
-	now := time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	clk := func() time.Time { return now }
 	svc := shipping.NewService(db, stubConfig{}, hub, vaultdisp.NewService(), cryptoBox, gen, clk)
 	ctx := context.Background()
@@ -514,12 +515,115 @@ func TestS53ParcelCheckoutZeroFeePaidTimeoutLateRefundAndConcurrency(t *testing.
 		t.Fatal(err)
 	}
 	now = now.Add(31 * time.Minute)
-	swept, err := svc.SweepExpiredParcels(ctx, 20)
-	if err != nil || swept < 1 {
-		t.Fatalf("expected SweepExpiredParcels to reconcile >=1 parcel, got swept=%d err=%v", swept, err)
+	// Drive the same provider reconciliation through a persisted lease.
+	due := time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond)
+	if _, err = db.Exec("UPDATE br_shipment_parcels SET pay_expires_at=? WHERE id=?", due, resSweep.Parcel.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE br_payment_attempts SET pay_expires_at=? WHERE id=?", due, *resSweep.Parcel.PaymentAttemptID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE sys_scheduled_tasks SET execute_at=?,status='PROCESSING',lease_token=41,locked_until=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE WHERE business_id=? AND task_type='SHIPPING_EXPIRE' AND status='PENDING'", due, resSweep.Parcel.ID); err != nil {
+		t.Fatal(err)
+	}
+	task := deadline.Task{Kind: deadline.Shipping, Site: "TH", BusinessID: resSweep.Parcel.ID, At: due, Token: 41}
+	if err = db.QueryRow("SELECT id,version FROM sys_scheduled_tasks WHERE business_id=? AND task_type='SHIPPING_EXPIRE'", resSweep.Parcel.ID).Scan(&task.ID, &task.Version); err != nil {
+		t.Fatal(err)
+	}
+	hub.queryStatus = "UNKNOWN"
+	if err = svc.ExpirePayment(ctx, task); err == nil {
+		t.Fatal("inconclusive query released parcel")
+	}
+	hub.queryStatus = "CLOSED_UNPAID"
+	if err = svc.ExpirePayment(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	var rearmed int
+	if err = db.QueryRow("SELECT COUNT(*) FROM sys_scheduled_tasks WHERE business_id=? AND task_type='SHIP_DEADLINE' AND status='PENDING' AND execute_at=?", vPaid, origDeadline).Scan(&rearmed); err != nil || rearmed != 1 {
+		t.Fatal("original deadline not restored", err)
 	}
 	afterSweep, err := svc.GetParcelSummaryByID(ctx, userID, resSweep.Parcel.ID)
 	if err != nil || afterSweep.Status != shipping.ParcelCancelledUnpaid {
 		t.Fatalf("expected swept parcel CANCELLED_UNPAID, got %+v err=%v", afterSweep, err)
+	}
+}
+
+func TestVaultDeadlineRepairAndReleaseOnce(t *testing.T) {
+	db, cleanup := openShippingTestDB(t)
+	defer cleanup()
+	tag := time.Now().UnixNano()%100000 + 300000
+	wh, user, _, sku, draw, seed, pool := seedShippingFixtures(t, db, tag)
+	ctx := context.Background()
+	gen, _ := idgen.NewGenerator(62)
+	id, err := gen.NextID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond)
+	seedVaultItem(t, db, id, user, sku, wh, draw, pool, seed, 1, "IN_VAULT", "PAID", 1, due, 10000)
+	if _, err = db.Exec("INSERT INTO br_inv_sku_supply_state (warehouse_id,sku_id,selected_source,active_quota_revision,latest_quota_revision) VALUES (?,?,'IN_VAULT',0,0)", wh, sku); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO br_inv_supply_ledger (warehouse_id,sku_id,physical_on_hand,unallocated,pool_allocated_available,order_pre_reserved,granted_shippable,locked_in_transfer_or_ship) VALUES (?,?,1,0,0,0,1,0)", wh, sku); err != nil {
+		t.Fatal(err)
+	}
+	w := deadline.Worker{DB: db, Gen: gen}
+	for i := 0; i < 2; i++ {
+		if err = w.Repair(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task := deadline.Task{Kind: deadline.Vault, Site: "TH", BusinessID: id, At: due, Token: 43}
+	if err = db.QueryRow("SELECT id,version FROM sys_scheduled_tasks WHERE business_id=? AND task_type='SHIP_DEADLINE'", id).Scan(&task.ID, &task.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE sys_scheduled_tasks SET status='PROCESSING',lease_token=43,locked_until=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE WHERE id=?", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	h := vaultdisp.NewService().ExpiryHandler(db)
+	// A late backfill can race the initial cancellation. The same deadline must
+	// remain reusable after a rejected cashout or an unpaid parcel.
+	for _, locked := range []string{"CASHOUT_LOCKED", "SHIP_PAYMENT_PENDING"} {
+		if _, err = db.Exec("UPDATE br_vault_items SET status=? WHERE id=?", locked, id); err != nil {
+			t.Fatal(err)
+		}
+		if err = h(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+		tx, e := db.Begin()
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer tx.Rollback()
+		if _, e = tx.Exec("UPDATE br_vault_items SET status='KEPT' WHERE id=?", id); e != nil {
+			t.Fatal(e)
+		}
+		if e = deadline.Schedule(ctx, tx, gen, deadline.Vault, "TH", id, due, deadline.Actor); e != nil {
+			t.Fatal(e)
+		}
+		if e = tx.Commit(); e != nil {
+			t.Fatal(e)
+		}
+		if err = db.QueryRow("SELECT version FROM sys_scheduled_tasks WHERE id=? AND status='PENDING'", task.ID).Scan(&task.Version); err != nil {
+			t.Fatal("rearm", locked, err)
+		}
+		if _, err = db.Exec("UPDATE sys_scheduled_tasks SET status='PROCESSING',lease_token=43,locked_until=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE WHERE id=?", task.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := task
+	stale.Token++
+	if err = h(ctx, stale); !errors.Is(err, deadline.ErrStale) {
+		t.Fatal("lost lease", err)
+	}
+	if err = h(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if err = h(ctx, task); !errors.Is(err, deadline.ErrStale) {
+		t.Fatal("duplicate", err)
+	}
+	var count int
+	if err = db.QueryRow("SELECT COUNT(*) FROM br_inv_supply_ledger l JOIN br_vault_items i ON i.warehouse_id=l.warehouse_id AND i.sku_id=l.sku_id WHERE i.id=? AND i.status='KEPT' AND i.ship_expired=1 AND l.granted_shippable=0 AND l.pool_allocated_available=1", id).Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
 	}
 }

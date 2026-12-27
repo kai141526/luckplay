@@ -7,9 +7,9 @@
 
 ## 一、当前断点（Live Checkpoint）
 
-- **当前主线位置**：`Phase 3 进行中（已完成 P0 2 片 + Phase 1 24 片 + Phase 2 6 片 + S8 全部 6 片 + S10.1，总进度 39/41）；S10.1（Admin 管理员/角色/菜单与授权站点管理页，迁移 0023）已完成并通过独立 Reviewer 两轮审计 PASS，已提交并推送至 main（4e371bf）`
+- **当前主线位置**：Phase 3 已完成 8/10，总计 40/42。最近完成 [S10.2 统一到期任务](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md)。
 - **进行中的局部需求变更**：`无`
-- **上次停下的位置**：已完成 **S10.1 全部开发与审计**！落盘 `0023_s10_1_rbac_console_menus.{up,down}.sql`（零建表零 ALTER：`sys_menus` 种子 ID 段 `2111~2118` 含「系统与权限管理」目录/菜单/`sys:operator:*`/`sys:role:*`/`sys:menu:*` 权限点 + `SUPER_ADMIN(1001)` 8 条绑定）；后端 `adminauth` 扩展 `password_policy.go`（服务端权威强密码校验）、`rbac_http.go`/`rbac_service.go`（管理员/角色/菜单 11 个 `:9443` 接口）与 repo 事务实现；**Reviewer 首轮 NEEDS_FIX 的 2 个 P1 已闭合**：非超管绑 `SUPER_ADMIN` 角色提权（service `ensureNoBuiltinRoleEscalation` + repo 双兜底 + 前端隐藏选项）、非超管给角色挂 `sys:*` 高危权限点（`filterAssignableMenuIDs` 显式校验）；P2 六项同步清理（审计 before 补 role_codes、canResetPwd 加权限点、demo-ui 密码策略对齐等）；`luckplay_local` 迁移 `0023` `up→down→up` 往返通过（104 表）；core-server 全量包测试、`go vet`、admin `npm test 34/34`/`typecheck`/`build` 全绿；二轮复核 **PASS**。遗留 backlog：非 `sys:` 前缀的全局权限点（如 `approval:cosign:write`）层级治理需后续切片统一定义。
+- **上次停下的位置**：S10.2 已部署至本机开发环境，开发库已迁至 0024，Core 与 Mock Hub 使用最新工作区构建。
 - **下次开场直接做什么**：可启动 **S9.1**（真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付，`Risk: HIGH`）或先跑全流程 E2E。
 
 ---
@@ -18,6 +18,8 @@
 
 | 日期 | 切片 / 变更 | 状态 | 本次完成内容与验证结果 | 下一步 / 遗留断点 |
 |---|---|---|---|---|
+| 2026-12-27 | S10.2 本机部署 | ✅ 已验证 | 备份 luckplay_local，核对已存在的 8 个菜单和 8 个超管绑定后补登记 0023，应用 0024。实测后台权限页、调度中心、C 端大厅和 Mock 入口正常。 | 仅本机开发环境 |
+| 2026-12-27 | S10.2 | ✅ 已实现 | 统一到期表与三域处理器、调度中心、Web、原型及全局规范，验收见切片 | 部署时执行 0024 并核对 Worker 心跳及死信 |
 | 2026-12-27 | S10.1 交接复核 | ✅ 已核对 | 远端 main 与本地 HEAD 均为 4e371bf。核对 11 个接口与迁移 0023，adminauth 11/11、go vet、Admin 34/34、类型检查与构建通过。本次未重跑实库迁移和浏览器 E2E。 | 可启动 S9.1 或先做全流程回归 |
 | 2026-12-27 | `S10.1` 管理员、角色、菜单与授权站点管理页（迁移 `0023`，`Risk: HIGH`） | ✅ 已完成 | 续作中断半成品并补全：落盘 `0023`（`sys_menus` 种子 `2111~2118` + `SUPER_ADMIN` 绑定，零建表零 ALTER）；后端 `password_policy` 服务端权威强密码校验 + 11 个 RBAC `:9443` 接口（超管重置密码踢会话、防自停/防停最后超管双护栏、越站/越权拦截、审计零明文）；前端 `sys-rbac` 三页签（默认只读+弹窗编辑+二次确认+密码规则条）并接线菜单/App；新增前后端单测（Go 9 组含 P1 防线 2 组、前端 34/34）；`luckplay_local` `0023` 往返通过（104 表）；全量验收全绿。**Reviewer 首轮 NEEDS_FIX → 修复 P1-1 角色旁路（`ensureNoBuiltinRoleEscalation` service+repo 双护栏+前端隐藏）与 P1-2 `sys:*` 高危权限点分配（`filterAssignableMenuIDs`）+ P2 六项 → 二轮复核 PASS**；顺带修复历史遗留 `auth` 429 断言（改 `Retry-After` 头 3600/600/300） | 已推送 `4e371bf`；backlog：非 `sys:` 全局权限点层级治理留后续切片 |
 | 2026-12-27 | `S10 / S10.1` 规划新增（Admin 常规迭代：管理员/角色/菜单与授权站点管理页）+ 同步更新仓库内 `demo-ui/admin` | ✅ 已落盘 | 新增大切片 `S10-admin-regular-iterations` 与小切片 `S10.1-admin-rbac-operators-roles-menus.md`（复用既有 5 张 `sys_*` 表、计划迁移 `0023` 补权限种子，涵盖菜单/角色/管理员三页签、新建账号分配角色与授权站点、强密码策略校验与弱密码拦截、超管重置密码强制吊销会话、离职停用防自停/防停最后超管）；同步更新 `luckplay/demo-ui/admin/demo-admin.js` 新增「系统与权限管理 → 管理员与权限管理」完整可交互原型；同步更新 `INDEX.md`（`38/41`）与 `PROGRESS.md` | 待确认开工 `S10.1` 正式代码开发（或继续 `S9.1` 联调） |

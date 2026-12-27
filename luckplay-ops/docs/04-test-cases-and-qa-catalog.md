@@ -152,3 +152,9 @@
 | **Linux `go test -race` 竞态扫描** | ⏳ 待 Linux CI / 预发环境补跑 | 本机 Windows 无 `gcc`/CGO，上 Linux 构建机后执行 `go test -race ./...` |
 | **`S9.1` 真实第三方零资金联调** | ⏳ 待正式商户号与测试环境 | TopPay TH（RSA 加签/回调/查单）、Resend 邮件、Cloudflare Turnstile、R2、USDT 托管 |
 | **`S9.2` 真 YubiKey 双签与 5-Zone 生产硬化** | ⏳ 待上线前预发/生产主机到位 | 真 WebAuthn/YubiKey、独立 Zone 4 `:8444`、`nftables` 气隙防火墙、去特征构建与压测 |
+
+## S10.2 到期任务专项回归（2026-12-27）
+
+- MySQL 8 独立测试库完成 0024 up/down/up。DEADLINE_TEST_DSN 仅指向空闲的 lpqa_s102_ 专库，执行 go test -count=1 -v ./internal/platform/deadline。验证两实例单次领取、到期前不执行、提前与延长、取消后重挂、旧令牌拒绝、崩溃租约回收、重试耗尽死信。一次本机模拟启动处理 32 条已逾期空业务任务约 504 ms，不含渠道延迟，不代表生产吞吐。
+- MYSQL_DSN 指向独立测试库运行 cashier、shipping、cashout、draw、vaultdisp、jobops 等包。验证充值关单和重复回调、渠道未确认不回库、明确未付恢复原期限、补登记重跑、旧租约回滚、现货只释放一次、扫描间隔越界和旧版本冲突。独立审查后补充锁后取时、渠道响应单号校验、折现撤销及临时锁定与补登记并发保护。
+- Chromium 实际登录隔离 Admin，调整 1 → 3 → 1 秒，两次 PUT 均为 200，页面可见测试死信和降级。两个独立 Worker 进程同时启动，对同一条测试死信仅生成 1 条 DEADLINE_FAILED 告警。Web 使用模拟会话和待支付记录，停留跨过截止点由待支付变成已过期，刷新后保持。Go 全量测试与 vet、双端测试、类型检查、构建和 demo JS 语法检查通过。未连接真实第三方，未做生产容量压测。

@@ -1,3 +1,8 @@
+// This is the only configurable field on a protected core worker.
+export function canEditDeadlinePoll(code: string, superAdmin: boolean, canWrite: boolean): boolean {
+  return code === 'core_shipping_timeout_sweeper' && superAdmin && canWrite;
+}
+
 import { adminFetch } from '../../app/api';
 
 export type CutoverMode = 'ALERT_ONLY' | 'GUARD_HALT_ONLY' | 'FULL_AUTO';
@@ -27,6 +32,7 @@ export interface JobScheduleDTO {
   last_status: string;
   last_duration_ms: number;
   last_error?: string;
+  poll_interval_seconds?: number;
   last_stats: Record<string, unknown>;
   next_run_at?: string;
   handler_ready: boolean;
@@ -354,7 +360,7 @@ export const jobOpsApi = {
 
   updateSchedule: (
     jobCode: string,
-    payload: {
+    payload: { poll_interval_seconds: number; expected_version: number } | {
       is_enabled: boolean;
       schedule_mode: 'DAILY_TIME' | 'INTERVAL_MINUTES';
       daily_hhmm: string;

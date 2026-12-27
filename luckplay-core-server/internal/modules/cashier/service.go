@@ -43,6 +43,9 @@ func NewService(repo Repository, cfg ConfigProvider, hub PayinHubClient, idGen *
 	if clock == nil {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
+	if mysql, ok := repo.(*MySQLRepository); ok {
+		mysql.deadlineGen = idGen
+	}
 	return &Service{
 		repo:  repo,
 		cfg:   cfg,
@@ -97,7 +100,16 @@ func (s *Service) GetWalletSummary(ctx context.Context, userID idgen.ID) (Wallet
 
 // ListTopups returns cursor-paginated top-up attempts for the player (0 JOIN, no OFFSET).
 func (s *Service) ListTopups(ctx context.Context, siteCode string, userID idgen.ID, cursorID idgen.ID, limit int) ([]PaymentAttempt, error) {
-	return s.repo.ListTopupAttemptsCursor(ctx, strings.ToUpper(strings.TrimSpace(siteCode)), userID, cursorID, limit)
+	items, err := s.repo.ListTopupAttemptsCursor(ctx, strings.ToUpper(strings.TrimSpace(siteCode)), userID, cursorID, limit)
+	now := s.clock().UTC()
+	for i := range items {
+		a := &items[i]
+		if (a.Status == StatusInitiated || a.Status == StatusPendingPay) && !now.Before(a.PayExpiresAt) {
+			a.Status = StatusExpired
+			a.CashierURL = ""
+		}
+	}
+	return items, err
 }
 
 type CreateTopupInput struct {
@@ -308,7 +320,7 @@ func (s *Service) CreateTopup(ctx context.Context, in CreateTopupInput) (Payment
 		FeeMinor:          0,
 		Status:            StatusInitiated,
 		AppliedVoucherID:  in.VoucherID,
-		PayExpiresAt:      now.Add(time.Duration(ttlSec) * time.Second),
+		PayExpiresAt:      now.Add(time.Duration(ttlSec) * time.Second).Truncate(time.Microsecond),
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}, actor)
@@ -316,10 +328,13 @@ func (s *Service) CreateTopup(ctx context.Context, in CreateTopupInput) (Payment
 		return PaymentAttempt{}, err
 	}
 	if createdRes.Existing {
+		if createdRes.Attempt.Status == StatusPendingPay && !now.Before(createdRes.Attempt.PayExpiresAt) {
+			return PaymentAttempt{}, ErrAttemptExpired
+		}
 		if createdRes.Attempt.Status != StatusInitiated {
 			return createdRes.Attempt, nil
 		}
-		if now.After(createdRes.Attempt.PayExpiresAt.UTC()) {
+		if !now.Before(createdRes.Attempt.PayExpiresAt.UTC()) {
 			_ = s.repo.MarkAttemptExpiredTx(ctx, createdRes.Attempt.ID, "sys:cashier", now)
 			return PaymentAttempt{}, ErrAttemptExpired
 		}

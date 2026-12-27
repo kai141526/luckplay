@@ -1,3 +1,5 @@
+import { effectiveStatus } from '../cashier/effectiveStatus';
+import { serverNowMs } from '../../app/serverClock';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
@@ -45,6 +47,15 @@ function resolveMediaUrl(raw?: string | null): string {
 }
 
 export function OrdersPage() {
+  const [now, setNow] = useState(serverNowMs);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(serverNowMs()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  function paymentLabel(row: {status: string; pay_expires_at?: string}) {
+    const status = effectiveStatus(row, now);
+    return status === 'EXPIRED' || status === 'PAYMENT_EXPIRED' ? t(locale, 'status.' + status) : status;
+  }
   const { bootstrap, locale, user, authChecked, accountEpoch, openAuthModal, resolveIpLabel } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (() => {
@@ -444,7 +455,7 @@ export function OrdersPage() {
                     <strong className="mono">{o.attempt_no}</strong>
                     <span className="lp-micro-tag">{o.channel_code}</span>
                     <span className={o.status === 'SETTLED' ? 'lp-pill-ok' : 'lp-pill-muted'}>
-                      {o.status}
+                      {paymentLabel(o)}
                     </span>
                   </div>
                   <div className="lp-order-sub mono">
@@ -483,7 +494,7 @@ export function OrdersPage() {
                   <div className="lp-order-main">
                     <div className="lp-order-title">
                       <strong className="mono">{p.parcel_ref}</strong>
-                      <span className={p.status === 'SHIPPED' ? 'lp-pill-ok' : 'lp-pill-muted'}>{p.status}</span>
+                      <span className={p.status === 'SHIPPED' ? 'lp-pill-ok' : 'lp-pill-muted'}>{paymentLabel(p)}</span>
                       <span className="lp-micro-tag">{p.zone_code} ({p.postal_code})</span>
                       {p.tracking_no && (
                         <span className="lp-pill-ok mono">
@@ -510,7 +521,7 @@ export function OrdersPage() {
                     )}
                   </div>
                   <div className="lp-order-actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {p.status === 'PENDING_PAYMENT' && p.cashier_url && (
+                    {effectiveStatus(p, now) === 'PENDING_PAYMENT' && p.cashier_url && (
                       <a
                         href={p.cashier_url}
                         target="_blank"
@@ -599,7 +610,7 @@ export function OrdersPage() {
               <div>
                 <h3 className="mono">{parcelDetail.parcel_ref}</h3>
                 <span className="lp-muted mono">
-                  {parcelDetail.zone_code} ({parcelDetail.postal_code}) · {parcelDetail.status}
+                  {parcelDetail.zone_code} ({parcelDetail.postal_code}) · {paymentLabel(parcelDetail)}
                   {parcelDetail.tracking_no ? ` · ${parcelDetail.carrier_code} ${parcelDetail.tracking_no}` : ''}
                 </span>
               </div>

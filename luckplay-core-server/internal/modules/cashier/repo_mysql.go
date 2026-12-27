@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"luckplay-core-server/internal/platform/deadline"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 type VaultUnlockHook func(ctx context.Context, tx *sql.Tx, userID idgen.ID, actor string, nowUTC time.Time) (shiftedCeilingMicroUSD int64, err error)
 
 type MySQLRepository struct {
+	deadlineGen   *idgen.Generator
 	db            *sql.DB
 	vaultUnlocker VaultUnlockHook
 	benefitPort   mktport.TopupBenefitPort
@@ -240,6 +242,11 @@ INSERT INTO br_payment_attempts (
 			return CreateAttemptResult{}, err
 		}
 	}
+	if attempt.Purpose == PurposeTopup {
+		if err := deadline.Schedule(ctx, tx, r.deadlineGen, deadline.Topup, attempt.SiteCode, attempt.ID, attempt.PayExpiresAt, actor); err != nil {
+			return CreateAttemptResult{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return CreateAttemptResult{}, err
 	}
@@ -288,7 +295,18 @@ func (r *MySQLRepository) MarkAttemptCreateFailedTx(ctx context.Context, attempt
 UPDATE br_payment_attempts
 SET status = ?, failure_reason = ?, version = version + 1, update_by = ?, updated_at = ?
 WHERE id = ? AND status = ? AND is_delete = 0`
-	if _, err := tx.ExecContext(ctx, upd, StatusFailed, reason, actor, nowUTC.UTC(), attemptID, StatusInitiated); err != nil {
+	res, err := tx.ExecContext(ctx, upd, StatusFailed, reason, actor, nowUTC.UTC(), attemptID, StatusInitiated)
+	if err != nil {
+		return err
+	}
+	if n, e := res.RowsAffected(); e != nil || n == 0 {
+		return e
+	}
+	var site string
+	if err = tx.QueryRowContext(ctx, "SELECT site_code FROM br_payment_attempts WHERE id=?", attemptID).Scan(&site); err != nil {
+		return err
+	}
+	if err = deadline.Cancel(ctx, tx, deadline.Topup, site, attemptID, actor); err != nil {
 		return err
 	}
 	if r.benefitPort != nil {
@@ -305,15 +323,28 @@ func (r *MySQLRepository) MarkAttemptExpiredTx(ctx context.Context, attemptID id
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	return r.expireInTx(ctx, tx, attemptID, actor, nowUTC, nil)
+}
+func (r *MySQLRepository) expireInTx(ctx context.Context, tx *sql.Tx, attemptID idgen.ID, actor string, nowUTC time.Time, task *deadline.Task) error {
 	const upd = `
 UPDATE br_payment_attempts
 SET status = ?, failure_reason = 'PAY_WINDOW_EXPIRED', version = version + 1, update_by = ?, updated_at = ?
 WHERE id = ? AND status IN (?, ?) AND is_delete = 0`
-	if _, err := tx.ExecContext(ctx, upd, StatusExpired, actor, nowUTC.UTC(), attemptID, StatusInitiated, StatusPendingPay); err != nil {
+	res, err := tx.ExecContext(ctx, upd, StatusExpired, actor, nowUTC.UTC(), attemptID, StatusInitiated, StatusPendingPay)
+	if err != nil {
 		return err
 	}
-	if r.benefitPort != nil {
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 1 && r.benefitPort != nil {
 		if err := r.benefitPort.ReleaseTopupVoucherTx(ctx, tx, attemptID, actor, nowUTC.UTC()); err != nil {
+			return err
+		}
+	}
+	if task != nil {
+		if err := task.Finish(ctx, tx); err != nil {
 			return err
 		}
 	}
@@ -549,6 +580,13 @@ FOR UPDATE`
 		return SettlementOutcome{}, err
 	}
 
+	// [T0-1 #4] Lock br_payment_attempts(id)
+	qLockAtt := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts WHERE id = ? AND is_delete = 0 FOR UPDATE`
+	att, err := scanPaymentAttempt(tx.QueryRowContext(ctx, qLockAtt, p.AttemptID))
+	if err != nil {
+		return SettlementOutcome{}, err
+	}
+
 	// Authoritative Zone 2 DB clock (§5.1 & §5.9.1) for payment deadline decisions.
 	var dbNowUTC time.Time
 	if err := tx.QueryRowContext(ctx, `SELECT UTC_TIMESTAMP(6)`).Scan(&dbNowUTC); err != nil {
@@ -558,13 +596,6 @@ FOR UPDATE`
 	effectiveNow := dbNowUTC
 	if p.NowUTC.UTC().After(effectiveNow) {
 		effectiveNow = p.NowUTC.UTC()
-	}
-
-	// [T0-1 #4] Lock br_payment_attempts(id)
-	qLockAtt := `SELECT ` + selectAttemptCols + ` FROM br_payment_attempts WHERE id = ? AND is_delete = 0 FOR UPDATE`
-	att, err := scanPaymentAttempt(tx.QueryRowContext(ctx, qLockAtt, p.AttemptID))
-	if err != nil {
-		return SettlementOutcome{}, err
 	}
 
 	cbStatus := strings.ToUpper(strings.TrimSpace(p.Callback.Status))
@@ -636,6 +667,9 @@ WHERE id = ?`
 				return SettlementOutcome{}, err
 			}
 		}
+		if err := deadline.Cancel(ctx, tx, deadline.Topup, att.SiteCode, att.ID, p.Actor); err != nil {
+			return SettlementOutcome{}, err
+		}
 		if err := tx.Commit(); err != nil {
 			return SettlementOutcome{}, err
 		}
@@ -675,6 +709,9 @@ WHERE id = ?`
 				return SettlementOutcome{}, err
 			}
 		}
+		if err := deadline.Cancel(ctx, tx, deadline.Topup, att.SiteCode, att.ID, p.Actor); err != nil {
+			return SettlementOutcome{}, err
+		}
 		if err := tx.Commit(); err != nil {
 			return SettlementOutcome{}, err
 		}
@@ -683,7 +720,7 @@ WHERE id = ?`
 
 	// Late-paid guard: check BOTH provider paid_at AND Zone 2 authoritative DB clock against pay_expires_at,
 	// plus any attempt already marked EXPIRED. NEVER credit playable balance or unlock first deposit!
-	if att.Status == StatusExpired || p.PaidAtUTC.UTC().After(att.PayExpiresAt.UTC()) || effectiveNow.After(att.PayExpiresAt.UTC()) {
+	if att.Status == StatusExpired || !p.PaidAtUTC.UTC().Before(att.PayExpiresAt.UTC()) || !effectiveNow.Before(att.PayExpiresAt.UTC()) {
 		const updLate = `
 UPDATE br_payment_attempts
 SET status = ?, provider_code = ?, provider_tx_id = ?, paid_at = ?, failure_reason = ?, version = version + 1, update_by = ?, updated_at = ?
@@ -698,6 +735,9 @@ WHERE id = ?`
 			if err := r.benefitPort.ReleaseTopupVoucherTx(ctx, tx, att.ID, p.Actor, effectiveNow); err != nil {
 				return SettlementOutcome{}, err
 			}
+		}
+		if err := deadline.Cancel(ctx, tx, deadline.Topup, att.SiteCode, att.ID, p.Actor); err != nil {
+			return SettlementOutcome{}, err
 		}
 		if err := tx.Commit(); err != nil {
 			return SettlementOutcome{}, err
@@ -985,6 +1025,9 @@ INSERT INTO br_outbox_events (
 		outboxID, att.SiteCode, att.ID.String(), EventTopupSettled, "topup:settled:"+att.ID.String(),
 		string(payloadBytes), p.NowUTC.UTC(), p.Actor, p.Actor, p.NowUTC.UTC(), p.NowUTC.UTC(),
 	); err != nil {
+		return SettlementOutcome{}, err
+	}
+	if err := deadline.Cancel(ctx, tx, deadline.Topup, att.SiteCode, att.ID, p.Actor); err != nil {
 		return SettlementOutcome{}, err
 	}
 

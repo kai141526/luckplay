@@ -1,0 +1,1796 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Luckplay 运营实战操作说明书（Admin 管理后台 + C 端全链路串联）</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --line-strong: #cbd5e1;
+    --nav-bg: #0f172a;
+    --nav-ink: #cbd5e1;
+    --primary: #2563eb;
+    --primary-soft: #eff6ff;
+    --emerald: #059669;
+    --emerald-soft: #ecfdf5;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --rose: #dc2626;
+    --rose-soft: #fef2f2;
+    --violet: #7c3aed;
+    --violet-soft: #f5f3ff;
+    --cyan: #0891b2;
+    --cyan-soft: #ecfeff;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, .05);
+    --shadow-md: 0 6px 18px rgba(15, 23, 42, .07);
+    --radius: 12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 13.5px;
+    line-height: 1.68;
+  }
+
+  /* Top sticky header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: #0f172a;
+    color: #f8fafc;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, .25);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 15px; color: #fff; flex-shrink: 0;
+  }
+  .brand h1 { font-size: 16.5px; font-weight: 700; letter-spacing: .2px; }
+  .brand .sub { font-size: 11.5px; color: #94a3b8; }
+
+  .search-wrap {
+    display: flex; align-items: center; gap: 8px;
+    background: #1e293b; border: 1px solid #334155;
+    border-radius: 10px; padding: 6px 12px; min-width: 280px; max-width: 420px; flex: 1;
+  }
+  .search-wrap input {
+    background: transparent; border: none; outline: none;
+    color: #f8fafc; font-size: 12.5px; width: 100%;
+  }
+  .search-wrap input::placeholder { color: #94a3b8; }
+  .search-count { font-size: 11px; color: #93c5fd; white-space: nowrap; font-family: Consolas, monospace; }
+  .btn-clear {
+    background: #334155; color: #e2e8f0; border: none; border-radius: 6px;
+    padding: 2px 7px; font-size: 11px; cursor: pointer; display: none;
+  }
+  .btn-clear:hover { background: #475569; }
+
+  .env-pills { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11.5px; }
+  .env-pill {
+    background: #1e293b; border: 1px solid #334155; color: #e2e8f0;
+    padding: 4px 10px; border-radius: 999px; text-decoration: none;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .env-pill:hover { border-color: #60a5fa; color: #fff; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .dot.green { background: #22c55e; }
+  .dot.blue { background: #38bdf8; }
+
+  /* Layout */
+  .layout {
+    display: grid;
+    grid-template-columns: 252px minmax(0, 1fr);
+    min-height: calc(100vh - 60px);
+  }
+  @media (max-width: 1024px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { position: static !important; height: auto !important; border-right: none !important; border-bottom: 1px solid var(--line); }
+  }
+
+  /* Left Sidebar TOC */
+  .sidebar {
+    position: sticky;
+    top: 58px;
+    height: calc(100vh - 58px);
+    overflow-y: auto;
+    background: #ffffff;
+    border-right: 1px solid var(--line);
+    padding: 16px 14px 30px;
+  }
+  .toc-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .8px; color: var(--muted); padding: 10px 8px 6px;
+  }
+  .toc-link {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 7px 10px; border-radius: 8px; color: var(--ink-2);
+    text-decoration: none; font-size: 12.5px; margin-bottom: 2px;
+    transition: background .12s, color .12s;
+  }
+  .toc-link:hover { background: #f1f5f9; color: var(--ink); }
+  .toc-link.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+  .toc-sub { padding-left: 20px; font-size: 12px; color: var(--muted); }
+  .toc-tag {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: #f1f5f9; color: #475569; font-weight: 600;
+  }
+
+  /* Main content */
+  .main { padding: 24px 30px 64px; max-width: 1320px; width: 100%; }
+  @media (max-width: 768px) { .main { padding: 16px 14px 48px; } }
+
+  /* Hero */
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #1e3a8a 100%);
+    color: #f8fafc;
+    border-radius: 16px;
+    padding: 24px 28px;
+    margin-bottom: 22px;
+    box-shadow: var(--shadow-md);
+  }
+  .hero h2 { font-size: 21px; font-weight: 800; margin-bottom: 8px; }
+  .hero p { color: #cbd5e1; font-size: 13px; max-width: 960px; line-height: 1.75; }
+  .hero-stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 10px; margin-top: 18px;
+  }
+  .h-stat {
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14);
+    border-radius: 10px; padding: 10px 14px;
+  }
+  .h-stat .num { font-size: 18px; font-weight: 800; font-family: Consolas, monospace; color: #fff; }
+  .h-stat .lbl { font-size: 11.5px; color: #cbd5e1; margin-top: 2px; }
+
+  /* Role Filter Bar */
+  .role-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 14px; margin-bottom: 22px;
+    box-shadow: var(--shadow-sm);
+  }
+  .role-bar span { font-size: 12px; font-weight: 700; color: var(--muted); margin-right: 4px; }
+  .role-btn {
+    border: 1px solid var(--line-strong); background: #fff; color: var(--ink-2);
+    padding: 5px 12px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    font-weight: 500; transition: all .15s;
+  }
+  .role-btn:hover { border-color: var(--primary); color: var(--primary); }
+  .role-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+
+  /* Sections */
+  section.block { margin-bottom: 34px; scroll-margin-top: 74px; }
+  .sec-head {
+    display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+    gap: 10px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--line);
+  }
+  .sec-head h2 { font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .sec-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 8px; background: #0f172a; color: #fff;
+    font-size: 12.5px; font-weight: 700; font-family: Consolas, monospace;
+  }
+  .sec-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
+
+  /* Cards & Grids */
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
+    transition: border-color .15s, box-shadow .15s, opacity .15s;
+  }
+  .card.dimmed { opacity: .32; }
+  .card.highlight { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, .14); }
+  .card h3 { font-size: 14.5px; font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .card p { font-size: 12.5px; color: var(--ink-2); margin-bottom: 8px; }
+  .card ul, .card ol { padding-left: 18px; font-size: 12.5px; color: var(--ink-2); }
+  .card li { margin-bottom: 4px; }
+
+  /* Badges */
+  .badge {
+    display: inline-block; font-size: 10.5px; font-weight: 700;
+    padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  }
+  .b-blue { background: var(--primary-soft); color: var(--primary); }
+  .b-green { background: var(--emerald-soft); color: var(--emerald); }
+  .b-amber { background: var(--amber-soft); color: var(--amber); }
+  .b-red { background: var(--rose-soft); color: var(--rose); }
+  .b-violet { background: var(--violet-soft); color: var(--violet); }
+  .b-cyan { background: var(--cyan-soft); color: var(--cyan); }
+  .b-gray { background: #f1f5f9; color: #475569; }
+
+  code {
+    background: #eef2f7; color: #0f172a; padding: 1px 5px;
+    border-radius: 4px; font-size: 11.5px; font-family: Consolas, monospace;
+  }
+
+  /* Callout boxes */
+  .callout {
+    border-radius: 10px; padding: 12px 15px; margin: 12px 0;
+    font-size: 12.5px; line-height: 1.7; border-left: 4px solid var(--primary);
+    background: var(--primary-soft); color: #1e3a8a;
+  }
+  .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); color: #92400e; }
+  .callout.danger { border-left-color: var(--rose); background: var(--rose-soft); color: #991b1b; }
+  .callout.ok { border-left-color: var(--emerald); background: var(--emerald-soft); color: #065f46; }
+  .callout strong { font-weight: 700; }
+
+  /* Day 0 Checklist */
+  .progress-bar-wrap {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 18px; margin-bottom: 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .prog-track {
+    flex: 1; min-width: 200px; height: 10px; background: #e2e8f0;
+    border-radius: 999px; overflow: hidden;
+  }
+  .prog-fill {
+    height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #10b981);
+    transition: width .25s ease;
+  }
+  .step-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    padding: 15px 18px; margin-bottom: 10px; display: grid;
+    grid-template-columns: 34px minmax(0, 1fr); gap: 14px; align-items: start;
+    box-shadow: var(--shadow-sm);
+  }
+  .step-card.done { background: #f8fafc; border-color: #bbf7d0; }
+  .step-card.done .step-title { text-decoration: line-through; color: var(--muted); }
+  .step-check {
+    width: 22px; height: 22px; margin-top: 2px; cursor: pointer; accent-color: var(--emerald);
+  }
+  .step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .step-title { font-size: 14.5px; font-weight: 700; color: var(--ink); }
+  .step-path { font-size: 11.5px; color: var(--primary); font-weight: 600; background: var(--primary-soft); padding: 2px 9px; border-radius: 6px; }
+  .step-body { font-size: 12.5px; color: var(--ink-2); }
+  .step-why { margin-top: 6px; font-size: 12px; color: #475569; background: #f8fafc; padding: 6px 10px; border-radius: 8px; border: 1px dashed #cbd5e1; }
+
+  /* Accordion for 7 Menu Groups */
+  .menu-group {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    margin-bottom: 14px; overflow: hidden; box-shadow: var(--shadow-sm);
+  }
+  .mg-head {
+    padding: 13px 18px; background: #f8fafc; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    cursor: pointer; user-select: none;
+  }
+  .mg-head:hover { background: #f1f5f9; }
+  .mg-title { font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+  .mg-body { padding: 14px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+  .mg-body.collapsed { display: none; }
+  .mod-box {
+    border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; background: #fff;
+    border-top: 3px solid var(--primary);
+  }
+  .mod-box.c-green { border-top-color: var(--emerald); }
+  .mod-box.c-amber { border-top-color: var(--amber); }
+  .mod-box.c-red { border-top-color: var(--rose); }
+  .mod-box.c-violet { border-top-color: var(--violet); }
+  .mod-box.c-cyan { border-top-color: var(--cyan); }
+  .mod-box.c-gray { border-top-color: #94a3b8; background: #fafafa; }
+  .mod-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+  .mod-name { font-size: 14px; font-weight: 700; color: var(--ink); }
+  .mod-meta { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+  .mod-box ul { padding-left: 17px; font-size: 12.2px; color: var(--ink-2); }
+  .mod-box li { margin-bottom: 4px; }
+  .mod-link-c {
+    margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line);
+    font-size: 11.8px; color: #1d4ed8;
+  }
+
+  /* Flow Diagram Box */
+  .svg-wrap {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px; overflow-x: auto; box-shadow: var(--shadow-sm); margin-bottom: 16px;
+  }
+  svg text { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; }
+
+  /* Bridge Cards (Admin <-> Web) */
+  .bridge-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; margin-bottom: 12px; box-shadow: var(--shadow-sm);
+  }
+  .bridge-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .bridge-head h3 { font-size: 14.5px; font-weight: 800; }
+  .bridge-cols {
+    display: grid; grid-template-columns: 1fr 26px 1fr 26px 1fr; gap: 8px; align-items: stretch;
+  }
+  @media (max-width: 900px) {
+    .bridge-cols { grid-template-columns: 1fr; }
+    .bridge-arrow { transform: rotate(90deg); height: 22px; }
+  }
+  .b-col {
+    border-radius: 9px; padding: 11px 13px; font-size: 12.2px; line-height: 1.65;
+  }
+  .b-col.admin { background: #eff6ff; border: 1px solid #bfdbfe; }
+  .b-col.sys { background: #f8fafc; border: 1px solid #cbd5e1; }
+  .b-col.web { background: #ecfdf5; border: 1px solid #a7f3d0; }
+  .b-col h4 { font-size: 11.5px; font-weight: 800; margin-bottom: 5px; text-transform: uppercase; letter-spacing: .3px; }
+  .b-col.admin h4 { color: #1d4ed8; }
+  .b-col.sys h4 { color: #334155; }
+  .b-col.web h4 { color: #047857; }
+  .bridge-arrow {
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 800; color: #94a3b8;
+  }
+
+  /* Tables */
+  .tbl-wrap {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    overflow-x: auto; box-shadow: var(--shadow-sm);
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th {
+    background: #f1f5f9; color: #1e293b; font-weight: 700; text-align: left;
+    padding: 10px 13px; border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  td {
+    padding: 10px 13px; border-bottom: 1px solid #eef2f7; vertical-align: top; color: var(--ink-2);
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #fafcff; }
+
+  /* Search highlight */
+  mark.hit { background: #fef08a; color: #0f172a; padding: 0 2px; border-radius: 3px; }
+
+  /* Footer */
+  footer {
+    margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">LP</div>
+    <div>
+      <h1>Luckplay 运营实战操作说明书</h1>
+      <div class="sub">新手运营零基础上手指南 · Admin 后台全模块操作 + C 端玩家串联闭环</div>
+    </div>
+  </div>
+
+  <div class="search-wrap">
+    <span>🔎</span>
+    <input id="globalSearch" type="text" placeholder="搜功能/报错/关键词：如 熔断、补货、双签、折现、邮编、手机验证…">
+    <span id="searchCount" class="search-count"></span>
+    <button id="clearSearch" class="btn-clear" type="button">清空</button>
+  </div>
+
+  <div class="env-pills">
+    <a class="env-pill" href="http://127.0.0.1:18711/mock/" target="_blank" rel="noopener noreferrer"><span class="dot green"></span>Mock 模拟台 :18711</a>
+    <a class="env-pill" href="http://127.0.0.1:5174/" target="_blank" rel="noopener noreferrer"><span class="dot blue"></span>Admin 后台 :5174</a>
+    <a class="env-pill" href="http://127.0.0.1:5173/" target="_blank" rel="noopener noreferrer"><span class="dot green"></span>C 端门户 :5173</a>
+    <a class="env-pill" href="../../../docs/drill-report-index.html"><span class="dot green"></span>全流程实测与压测报告</a>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="toc-title">快速导航目录</div>
+    <a class="toc-link" href="#sec-mock-dir">零、Mock 模拟台与联调地址速查 <span class="toc-tag">置顶</span></a>
+    <a class="toc-link active" href="#sec-intro">一、3 分钟读懂 6 大核心规则 <span class="toc-tag">必读</span></a>
+    <a class="toc-link" href="#sec-day0">二、Day 0 开站 8 步通关清单 <span class="toc-tag">可勾选</span></a>
+    <a class="toc-link" href="#sec-diagram">三、Admin ↔ C 端全局联动图</a>
+    <a class="toc-link" href="#sec-admin">四、Admin 后台 27 模块详解 <span class="toc-tag">S10.2</span></a>
+    <a class="toc-link toc-sub" href="#grp-config">4.1 站点与公共配置（4 页）</a>
+    <a class="toc-link toc-sub" href="#grp-tcg">4.2 TCG 商品与仓配（3 页）</a>
+    <a class="toc-link toc-sub" href="#grp-finance">4.3 资金与风控审批（3 页全上线）</a>
+    <a class="toc-link toc-sub" href="#grp-fulfillment">4.4 履约与采购（3 页）</a>
+    <a class="toc-link toc-sub" href="#grp-marketing">4.5 营销中心（5 页）</a>
+    <a class="toc-link toc-sub" href="#grp-cms">4.6 内容管理 CMS（3 页）</a>
+    <a class="toc-link toc-sub" href="#grp-analytics">4.7 事件与经营宽表（5 页）</a>
+    <a class="toc-link toc-sub" href="#grp-system">4.8 系统与权限管理（1 页）</a>
+    <a class="toc-link" href="#sec-bridge">五、8 大业务前后台串联闭环 <span class="toc-tag">核心</span></a>
+    <a class="toc-link" href="#sec-sop">六、日常运营 SOP（每日/每周）</a>
+    <a class="toc-link" href="#sec-troubleshoot">七、高频报错排障速查表</a>
+    <a class="toc-link" href="#sec-redlines">八、绝对禁止触碰的 8 条红线</a>
+  </aside>
+
+  <main class="main" id="manualContent">
+
+    <!-- HERO -->
+    <div class="hero">
+      <h2>欢迎上手 Luckplay 运营中台 👋</h2>
+      <p>
+        这份手册专为<strong>第一次接触本项目的运营同事</strong>编写：不讲晦涩代码，直接按<strong>「先理解核心规则 → 照着 Day 0 清单把站点与第一个卡包跑通 → 逐页掌握 Admin 27 个模块 → 看懂每个操作在 C 端产生什么变化 → 遇到报错秒查原因」</strong>的真实工作动线组织。
+      </p>
+      <div class="hero-stats">
+        <div class="h-stat"><div class="num">8 组 · 27 页</div><div class="lbl">Admin 模块数，实际可见范围按权限确定</div></div>
+        <div class="h-stat"><div class="num">默认只读防误改</div><div class="lbl">表单点击「编辑/新建」解锁 + 防重提交</div></div>
+        <div class="h-stat"><div class="num">正常小数录入</div><div class="lbl">汇率/资金/策略可视化表单 + ? 提示气泡</div></div>
+        <div class="h-stat"><div class="num">110% Cover</div><div class="lbl">偿付安全红线 &amp; 5.5% 净毛利地板</div></div>
+      </div>
+      <div class="callout" style="margin-top:14px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;">
+        <strong>本机联调 · S10.2 修订版 · 2026-12-27</strong><br>
+        手册按最新代码编写。本机开发库已执行 0024，已通过浏览器核对新版后台和 C 端。测试前先确认后台出现「统一到期扫描器」并有近期心跳。<br>
+        测双签请用两个独立浏览器会话，分别登录已授权的发起人和复核人。账号和密码请从本地测试负责人处获取。不要将测试密码、验证码或会话信息写入手册或截图。
+      </div>
+    </div>
+
+    <!-- Role Filter -->
+    <div class="role-bar">
+      <span>🎯 按岗位高亮重点模块：</span>
+      <button class="role-btn active" data-role="all">全部运营（全景）</button>
+      <button class="role-btn" data-role="launch">冷启动/开站配置</button>
+      <button class="role-btn" data-role="merch">商品/仓库/组包运营</button>
+      <button class="role-btn" data-role="risk">财务/折现/风控审核</button>
+      <button class="role-btn" data-role="fulfill">采购/发货履约</button>
+      <button class="role-btn" data-role="growth">活动/营销/内容运营</button>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- SECTION 0: Local Mock & Service Quick Directory -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-mock-dir">
+      <div class="sec-head">
+        <h2><span class="sec-num">0</span> 本地 Mock 模拟台与联调地址速查目录（置顶）</h2>
+        <span class="badge b-green">DEV_MOCK=true · :18711</span>
+      </div>
+      <p class="sec-sub">自测时查邮箱/手机验证码、模拟充值回调、模拟提现打款、模拟 3PL 物流发货均走 <strong>External Hub（<code>:18711</code>）</strong>；以下链接供运行服务的这台电脑使用。先在 C 端发码，再查对应渠道，返回值看 <code>data.code</code>。查询不到时先确认渠道、号码及有效期。</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mock 模拟通道</th>
+              <th>本机测试链接</th>
+              <th>接口路径</th>
+              <th>使用提示</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Mock 控制台首页</strong></td>
+              <td><a href="http://127.0.0.1:18711/mock/" target="_blank" rel="noopener noreferrer"><code>http://127.0.0.1:18711/mock/</code></a></td>
+              <td><code>http://127.0.0.1:18711/mock/</code></td>
+              <td>Zone 3 本地模拟台总入口</td>
+            </tr>
+            <tr>
+              <td><strong>邮箱验证码查询（Email OTP）</strong></td>
+              <td><a href="http://127.0.0.1:18711/mock/otp/latest?email=player@example.com" target="_blank" rel="noopener noreferrer"><code>http://127.0.0.1:18711/mock/otp/latest?email=player@example.com</code></a></td>
+              <td><code>GET /mock/otp/latest?email=你的邮箱</code></td>
+              <td>C 端注册/登录发码后，把 <code>email</code> 换成你的测试邮箱刷新取 6 位码</td>
+            </tr>
+            <tr>
+              <td><strong>手机 / WhatsApp 验证码</strong></td>
+              <td><a href="http://127.0.0.1:18711/mock/otp/latest?phone=%2B66812345678" target="_blank" rel="noopener noreferrer"><code>http://127.0.0.1:18711/mock/otp/latest?phone=%2B66812345678</code></a></td>
+              <td><code>GET /mock/otp/latest?phone=%2B66...</code></td>
+              <td>反作弊手机绑定发码后查码；注意 <code>+</code> 需编码为 <code>%2B</code>（支持 <code>destination</code> &amp; <code>channel</code>）</td>
+            </tr>
+            <tr>
+              <td><strong>手机短信验证码（SMS）</strong></td>
+              <td><a href="http://127.0.0.1:18711/mock/otp/latest?channel=PHONE_SMS_OTP&amp;phone=%2B66812345678" target="_blank" rel="noopener noreferrer">查询短信示例号码</a></td>
+              <td><code>channel=PHONE_SMS_OTP&amp;phone=%2B66...</code></td>
+              <td>仅在 ANTI_ABUSE 的手机渠道配置为短信时使用。TH 本机核对时走 WhatsApp，手机号要带国家码。</td>
+            </tr>
+            <tr>
+              <td><strong>充值 / 运费模拟收银台</strong></td>
+              <td><code>http://127.0.0.1:18711/mock/cashier/{attempt_no}</code></td>
+              <td><code>GET /mock/cashier/{attempt_no}</code></td>
+              <td>替换真实支付单号 <code>{attempt_no}</code>，每种场景单独建测试单。SUCCESS 验证正常支付，FAILED 验证失败，LATE PAID 验证迟付，DUPLICATE 5x 验证只入账一次，TAMPERED AMOUNT 验证金额异常挂起。</td>
+            </tr>
+            <tr>
+              <td><strong>提现 / 折现打款模拟台</strong></td>
+              <td><a href="http://127.0.0.1:18711/mock/payout" target="_blank" rel="noopener noreferrer"><code>http://127.0.0.1:18711/mock/payout</code></a></td>
+              <td><code>http://127.0.0.1:18711/mock/payout</code></td>
+              <td>模拟代付通道成功/失败回调（列表 JSON：<a href="http://127.0.0.1:18711/mock/payout/items" target="_blank" rel="noopener noreferrer">/mock/payout/items</a>）</td>
+            </tr>
+            <tr>
+              <td><strong>盲仓 3PL 物流模拟台</strong></td>
+              <td><a href="http://127.0.0.1:18711/mock/logistics" target="_blank" rel="noopener noreferrer"><code>http://127.0.0.1:18711/mock/logistics</code></a></td>
+              <td><code>http://127.0.0.1:18711/mock/logistics</code></td>
+              <td>模拟实物发货装箱、面单回传与签收状态回调</td>
+            </tr>
+            <tr>
+              <td><strong>External Hub 健康检查</strong></td>
+              <td><a href="http://127.0.0.1:18711/healthz" target="_blank" rel="noopener noreferrer"><code>http://127.0.0.1:18711/healthz</code></a></td>
+              <td><code>http://127.0.0.1:18711/healthz</code></td>
+              <td>确认 <code>dev_mock: true</code>（内部 S2S 监听隔离在 <code>:18712</code>）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout info" style="margin-top:10px;">
+        <strong>配套联调入口：</strong>
+        C 端门户 <a href="http://127.0.0.1:5173/packs" target="_blank" rel="noopener noreferrer"><code>http://127.0.0.1:5173/packs</code></a> ｜
+        Admin 后台 <a href="http://127.0.0.1:5174/" target="_blank" rel="noopener noreferrer"><code>http://127.0.0.1:5174/</code></a> ｜
+        原型 Demo（<a href="../../demo-ui/web/index.html" target="_blank" rel="noopener noreferrer">C 端</a> / <a href="../../demo-ui/admin/index.html" target="_blank" rel="noopener noreferrer">Admin</a>）｜
+        健康检查（<a href="http://127.0.0.1:9999/healthz" target="_blank" rel="noopener noreferrer">C 端 API</a> / <a href="http://127.0.0.1:9443/admin/healthz" target="_blank" rel="noopener noreferrer">Admin API</a> / <a href="http://127.0.0.1:18712/healthz" target="_blank" rel="noopener noreferrer">Hub 内部服务</a>）
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECTION 1: 6 Core Concepts -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-intro">
+      <div class="sec-head">
+        <h2><span class="sec-num">1</span> 上手前必懂的 6 个核心规则（3 分钟扫盲）</h2>
+        <span class="badge b-blue">避免 90% 新手误操作</span>
+      </div>
+      <p class="sec-sub">在点任何按钮前，先花 3 分钟理解 Luckplay 底层最重要的 6 条业务铁律，你会立刻明白为什么后台很多按钮有「拦截提示」或「需要第二个人复核」。</p>
+
+      <div class="grid-3">
+        <div class="card" data-roles="launch,merch,risk,fulfill,growth">
+          <h3>🌏 1. 多国单币物理隔离 <span class="badge b-blue">先看左上角</span></h3>
+          <p>Admin 左上角有一个<strong>站点切换器</strong>（当前首发泰国站 <code>TH · THB ฿</code>，后续可扩展 <code>MY</code> 等）。</p>
+          <ul>
+            <li>策略、汇率、储备金、售价、邮编运区、轮播图、营销活动均<strong>按站点完全隔离</strong>。</li>
+            <li>每次配置前先确认左上角选的是目标站点，防止把活动或价格错发到别的国家。</li>
+          </ul>
+        </div>
+
+        <div class="card" data-roles="risk,growth,launch">
+          <h3>💰 2. 玩家三桶钱包 &amp; 首充解锁 <span class="badge b-green">防白嫖核心</span></h3>
+          <p>玩家 C 端只看到一个总余额，但后台账本严格分为三桶，<strong>严禁混桶洗钱</strong>：</p>
+          <ul>
+            <li><code>PAID</code>：真金白银充值入账（可抽卡、可卖回、可折现/发货）。</li>
+            <li><code>FREE</code>：已解锁赠金（首充后获得的活动奖励/卖回赠金）。</li>
+            <li><code>FREE_LOCKED</code>：未首充体验金（<strong>不可与 PAID 混扣</strong>，抽出的卡必须先完成合格首充才能折现或发货）。</li>
+          </ul>
+        </div>
+
+        <div class="card" data-roles="merch,fulfill">
+          <h3>📦 3. 两种供货源 &amp; 低库存 <code>&lt;=5</code> 硬熔断 <span class="badge b-amber">库存铁律</span></h3>
+          <p>每个 SKU 进卡包前，必须在仓库明确二选一供货模式：</p>
+          <ul>
+            <li><code>IN_VAULT</code>（主仓现货）：真卡已在仓并划拨到奖池；只要池内任一现货 SKU 可抽数跌到 <strong>&le; 5 张</strong>，系统自动触发<strong>跨包硬熔断停售</strong>，绝不超卖！</li>
+            <li><code>PREORDER_QUOTA</code>（先挂后采）：配置配额与最高采购预算，玩家申请实体发货时才进「待买清单」采购。</li>
+          </ul>
+        </div>
+
+        <div class="card" data-roles="merch,launch">
+          <h3>🎲 4. 不可变概率版本 &amp; 5.5% 毛利地板 <span class="badge b-violet">公平合规</span></h3>
+          <p>卡包发布上架那一刻，系统会锁定总计 <code>100,000,000</code>（一亿）票权并生成不可篡改的 <code>Version</code> 快照：</p>
+          <ul>
+            <li>发布门槛：全池净毛利必须 <strong>&ge; 5.5%</strong>，所有卡图齐全、站点 FMV 价格未过期、库存达标，缺一不可。</li>
+            <li>改权重或换卡必须先停售再重新发布，系统会升级为 <code>v2</code>，历史 <code>v1</code> 抽出的卡在 C 端永远能离线验真。</li>
+          </ul>
+        </div>
+
+        <div class="card" data-roles="risk,launch">
+          <h3>🏦 5. 110% 偿付红线 &amp; 原路退本 <span class="badge b-red">资金安全</span></h3>
+          <p>平台始终校验 <code>无负担现金储备 / 潜在现金负债 &ge; 110%</code>（全站 + <code>FIAT</code> / <code>CRYPTO_USDT</code> 分轨双校验）：</p>
+          <ul>
+            <li>若储备不足 110%，系统会自动拉闸暂停抽卡与折现（需财务到「资金储备注资」补足）。</li>
+            <li>玩家折现时，系统按「<strong>原路退本瀑布</strong>」先退净充值本金，超额盈利部分再走溢出渠道，防止洗钱与拒付套利。</li>
+          </ul>
+        </div>
+
+        <div class="card" data-roles="risk,launch">
+          <h3>🔐 6. 异员双签 &amp; 零明文隐私（Zero-PII） <span class="badge b-cyan">权限红线</span></h3>
+          <p>高风险动作不能由一个人拍板，且后台界面绝不暴露玩家真实隐私：</p>
+          <ul>
+            <li><strong>异员双签（2/2）</strong>：<strong>在售卡包下架/紧急停售（<code>PACK_UNPUBLISH</code>）</strong>、大额折现、波动 &gt;5% 改汇率、营销预算池注资、失败折现改换收款账号，必须由<strong>两个不同管理员</strong>分别完成 1签发起与 2签复核；系统硬防同人双签（403）与单号重放（403）。</li>
+            <li><strong>脱敏展示</strong>：运营只看 <code>LPxxxxxxxx</code> 玩家号与脱敏后四位；发货面单走独立盲发仓，后台无法导出全量收件人地址。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <strong>💡 新手最常踩的坑（T0-6「未配置即关闭」原则）：</strong>
+        Luckplay 所有核心能力默认都是<strong>关闭</strong>的——没有配置 <code>TOPUP</code> 策略就不能充值；没有配置 <code>CASHOUT</code> 策略就不能折现；没有配置邮编运区，玩家输入该邮编就会被拦住提示「当前地区不支持配送」。<strong>所以一定要严格按下面第二章的 8 步顺序开站！</strong>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECTION 2: Day 0 Cold-Start 8-Step Checklist -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-day0">
+      <div class="sec-head">
+        <h2><span class="sec-num">2</span> Day 0 新站点冷启动 8 步通关清单（从 0 到第一包开售）</h2>
+        <span class="badge b-green">支持勾选并自动保存进度</span>
+      </div>
+      <p class="sec-sub">如果你接手的是一个全新站点（或要在本地测试环境从头配出一个可抽卡的站点），请严格按 1 &rarr; 8 的先后顺序操作。</p>
+
+      <div class="progress-bar-wrap">
+        <div>
+          <strong>冷启动完成进度：</strong>
+          <span id="day0Text" style="color:var(--primary);font-weight:700;">0 / 8 步</span>
+        </div>
+        <div class="prog-track"><div id="day0Fill" class="prog-fill"></div></div>
+        <button id="resetDay0" class="role-btn" type="button">重置勾选</button>
+      </div>
+
+      <div class="step-card" data-step="1" data-roles="launch">
+        <input class="step-check" type="checkbox" data-check="1">
+        <div>
+          <div class="step-head">
+            <span class="step-title">第 1 步：确认并启用目标国家站点</span>
+            <span class="step-path">站点与公共配置 &rarr; 多国站点配置</span>
+          </div>
+          <div class="step-body">检查站点编码（如 <code>TH</code>）、币种（<code>THB / ฿</code>）、小数位（<code>2</code>）、时区（<code>Asia/Bangkok</code>）、支持语言（<code>th/en/zh-Hans/zh-Hant</code>）及状态为<strong>已启用</strong>。完成后确认左上角站点选择器已切到该站点。</div>
+          <div class="step-why">为什么先做：后续所有策略、汇率、仓库映射、卡包上架都依赖已启用的站点记录。</div>
+        </div>
+      </div>
+
+      <div class="step-card" data-step="2" data-roles="launch,risk">
+        <input class="step-check" type="checkbox" data-check="2">
+        <div>
+          <div class="step-head">
+            <span class="step-title">第 2 步：发布站点双边汇率（Buy / Sell）</span>
+            <span class="step-path">站点与公共配置 &rarr; 双边汇率与双签</span>
+          </div>
+          <div class="step-body">配置 1 USD 兑换本币的买入/卖出汇率（如 <code>35.00 THB/USD</code>）并发布。日常微调（&le;5%）单人可生效；单次波动 &gt;5% 会自动进入「待第二人复核」状态，需换另一位审批员点确认。</div>
+          <div class="step-why">为什么必做：充值、抽卡负债估算（micro_usd）、折现审批门槛、营销托管池全靠此汇率换算。</div>
+        </div>
+      </div>
+
+      <div class="step-card" data-step="3" data-roles="launch,risk">
+        <input class="step-check" type="checkbox" data-check="3">
+        <div>
+          <div class="step-head">
+            <span class="step-title">第 3 步：发布 7 套业务策略版本（解锁系统开关）</span>
+            <span class="step-path">站点与公共配置 &rarr; 业务策略版本</span>
+          </div>
+          <div class="step-body">
+            依次选择并发布以下策略（未发布则对应功能在 C 端关闭）：
+            <strong>① <code>PACK_MARGIN</code></strong>（毛利地板 5.5%、折现率 90%、卖回率 93%、发货截止 7 天）
+            <strong>② <code>TOPUP</code></strong>（开启充值通道如 PromptPay、起充/上限、冷却期）
+            <strong>③ <code>FIRST_DEPOSIT</code></strong>（首充解锁最低金额，如 ฿100）
+            <strong>④ <code>CASHOUT</code></strong>（开启银行/USDT 通道、报价有效期、自动/单签/双签金额阈值）
+            <strong>⑤ <code>ANTI_ABUSE</code></strong>（是否开启写前手机强制验真、一次性邮箱拦截、同设备风险分）
+            <strong>⑥ <code>SHIPPING</code> / <code>WRITEOFF</code></strong>（发货与核销策略）。
+          </div>
+          <div class="step-why">提示：每次发布都会递增版本号，可随时查阅历史版本，不存在“改坏找不到原配置”的风险。</div>
+        </div>
+      </div>
+
+      <div class="step-card" data-step="4" data-roles="launch,risk">
+        <input class="step-check" type="checkbox" data-check="4">
+        <div>
+          <div class="step-head">
+            <span class="step-title">第 4 步：向资金储备池注入初始保证金</span>
+            <span class="step-path">站点与公共配置 &rarr; 资金储备注资</span>
+          </div>
+          <div class="step-body">分别向 <code>FIAT</code>（法币轨）与 <code>CRYPTO_USDT</code>（如启用）注入初始无负担现金储备（以 USD 计价），确保页面显示的 <strong>全站 Cover 与分轨 Cover 远高于 110%</strong>。</div>
+          <div class="step-why">为什么必做：如果储备为 0，玩家一抽卡系统算完潜在最大现金赔付后 Cover &lt; 110%，会直接报错 <code>503 SOLVENCY_GUARD_HOLD</code> 拦单！</div>
+        </div>
+      </div>
+
+      <div class="step-card" data-step="5" data-roles="launch,merch">
+        <input class="step-check" type="checkbox" data-check="5">
+        <div>
+          <div class="step-head">
+            <span class="step-title">第 5 步：建 IP、建 SKU 商品并批核站点 FMV 价格</span>
+            <span class="step-path">TCG 商品与仓配 &rarr; 商品库与评级卡</span>
+          </div>
+          <div class="step-body">
+            1) 先建 IP（如 Pokemon <code>PKM</code>、One Piece <code>OP</code>）；<br>
+            2) 新建 SKU：填商品名、选类型（裸卡/评级卡/原封盒等）、选渲染模式（<code>DIRECT_PHOTO</code> 实拍图直出 或 <code>TEMPLATE_SLAB</code> 评级壳模板）、上传高清正面图（系统自动剥离 EXIF/抹除证号条码）；<br>
+            3) <strong>关键一步</strong>：点该 SKU 的<strong>「批核站点 FMV 价格」</strong>，填本币 FMV、美元估值与有效期（例如 72 小时/30 天）。
+          </div>
+          <div class="step-why">新手常漏：只建了 SKU 没批核站点 FMV（或价格已过期），去 Pack Studio 选卡时会被标红拦截！</div>
+        </div>
+      </div>
+
+      <div class="step-card" data-step="6" data-roles="launch,merch">
+        <input class="step-check" type="checkbox" data-check="6">
+        <div>
+          <div class="step-head">
+            <span class="step-title">第 6 步：建主仓与库位、入库划拨并选定供货源</span>
+            <span class="step-path">TCG 商品与仓配 &rarr; 主仓与库位 WMS</span>
+          </div>
+          <div class="step-body">
+            1) 创建默认主仓（映射当前站点 <code>TH</code>）及至少 1 个库位（如 <code>A-01</code>）；<br>
+            2) 对第 5 步的每个 SKU 执行<strong>现货入库</strong>（录入进货数量与单价，并把「划拨至奖池数量」填上，建议单 SKU <strong>&gt; 10 张</strong>避免立刻触碰 &le;5 低库存红线）——或录入「先挂后采配额」；<br>
+            3) 在该 SKU 行点<strong>「切换供货源」</strong>明确选为 <code>IN_VAULT</code>（主仓现货）或 <code>PREORDER_QUOTA</code>（先挂配额）。
+          </div>
+          <div class="step-why">新手常漏：只入库到 <code>unallocated</code> 没划拨到 <code>pool_allocated_available</code>，或者忘了「选定供货源」，组包发布都会被拦！</div>
+        </div>
+      </div>
+
+      <div class="step-card" data-step="7" data-roles="launch,merch">
+        <input class="step-check" type="checkbox" data-check="7">
+        <div>
+          <div class="step-head">
+            <span class="step-title">第 7 步：在 Pack Studio 组包、试算毛利并发布上架</span>
+            <span class="step-path">TCG 商品与仓配 &rarr; Pack Studio 组包</span>
+          </div>
+          <div class="step-body">
+            1) 新建卡包草稿：填中英泰名称、选 3D 渲染模板（右侧可实时预览 WebGL 卡包）、设定单抽价格（如 <code>฿350</code>）；<br>
+            2) 配置 3~6 个奖级（如 <code>GRAIL</code> 神卡 / <code>RARE</code> 稀有 / <code>BASE</code> 保底），点<strong>「选卡弹窗」</strong>（支持按 IP/FMV/评级筛选）或用<strong>「一键自动填充草稿」</strong>批量装卡；<br>
+            3) 确认总权重严格等于 <code>100%</code>（<code>100,000,000</code> 票）且预期净毛利 <strong>&ge; 5.5%</strong>，点击<strong>「发布上架」</strong>！
+          </div>
+          <div class="step-why">立刻验证：打开 C 端 <code>/packs</code> 大厅刷新，就能看到刚发布的 3D 卡包并能正常下单开抽。</div>
+        </div>
+      </div>
+
+      <div class="step-card" data-step="8" data-roles="launch,fulfill,growth">
+        <input class="step-check" type="checkbox" data-check="8">
+        <div>
+          <div class="step-head">
+            <span class="step-title">第 8 步：补齐邮编运费表、轮播图与四语 FAQ（开门迎客）</span>
+            <span class="step-path">履约与采购 &rarr; 邮编运区 / 内容管理 CMS</span>
+          </div>
+          <div class="step-body">
+            1) 在<strong>邮编运区与运费</strong>点击「编辑」开启修改，添加全国邮编段（如泰国 <code>10000~10900</code> 曼谷、<code>11000~99999</code> 其他府）、填每箱基础运费/原封盒运费/保价费率并二次确认保存；<br>
+            2) 在<strong>首页轮播图配置</strong>上架 1~5 张活动 Banner；<br>
+            3) 在<strong>四语帮助中心 FAQ</strong>发布玩法说明与公平验真指引。
+          </div>
+          <div class="step-why">至此，新站点的「注册 &rarr; 充值 &rarr; 抽卡 &rarr; 卖回 / 折现 / 发货」全链路已 100% 跑通！</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECTION 3: Visual Swimlane Diagram -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-diagram">
+      <div class="sec-head">
+        <h2><span class="sec-num">3</span> Admin 管理后台 &harr; C 端玩家门户全景联动图</h2>
+        <span class="badge b-violet">一眼看清前后谁驱动谁</span>
+      </div>
+      <p class="sec-sub">上面一行是运营在 Admin（<code>:5174</code>）的动作，下面一行是玩家在 C 端（<code>:5173</code>）实时感知的页面与反馈，中间虚线代表系统自动守卫。</p>
+
+      <div class="svg-wrap">
+        <svg viewBox="0 0 1180 350" width="1180" height="350" style="min-width:1040px;display:block;margin:0 auto;">
+          <defs>
+            <marker id="arrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 Z" fill="#2563eb"/>
+            </marker>
+            <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 Z" fill="#059669"/>
+            </marker>
+            <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 Z" fill="#d97706"/>
+            </marker>
+          </defs>
+
+          <!-- Lane backgrounds -->
+          <rect x="8" y="10" width="1164" height="108" rx="12" fill="#eff6ff" stroke="#bfdbfe"/>
+          <text x="24" y="32" font-size="12" font-weight="700" fill="#1d4ed8">ADMIN 管理后台（运营 / 仓管 / 财务 / 风控）</text>
+
+          <rect x="8" y="132" width="1164" height="72" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="6,4"/>
+          <text x="24" y="153" font-size="11.5" font-weight="700" fill="#475569">CORE 自动引擎守卫（零浮点账本 · 110% Cover · 低库存熔断 · 反作弊门禁 · 异步事件总线）</text>
+
+          <rect x="8" y="218" width="1164" height="118" rx="12" fill="#ecfdf5" stroke="#a7f3d0"/>
+          <text x="24" y="240" font-size="12" font-weight="700" fill="#047857">C 端玩家门户（泰国站 / 未来多国站点玩家实操路径）</text>
+
+          <!-- Admin Boxes -->
+          <g transform="translate(24,44)">
+            <rect width="166" height="60" rx="8" fill="#fff" stroke="#3b82f6" stroke-width="1.5"/>
+            <text x="12" y="22" font-size="12" font-weight="700" fill="#0f172a">① 站点/汇率/策略/储备</text>
+            <text x="12" y="40" font-size="10.5" fill="#475569">开站开关、7套策略</text>
+            <text x="12" y="53" font-size="10.5" fill="#475569">注资保 110% Cover</text>
+          </g>
+          <g transform="translate(212,44)">
+            <rect width="166" height="60" rx="8" fill="#fff" stroke="#3b82f6" stroke-width="1.5"/>
+            <text x="12" y="22" font-size="12" font-weight="700" fill="#0f172a">② SKU / 仓库 / 组包</text>
+            <text x="12" y="40" font-size="10.5" fill="#475569">批核FMV、现货划拨</text>
+            <text x="12" y="53" font-size="10.5" fill="#475569">Pack Studio 发布上架</text>
+          </g>
+          <g transform="translate(400,44)">
+            <rect width="166" height="60" rx="8" fill="#fff" stroke="#7c3aed" stroke-width="1.5"/>
+            <text x="12" y="22" font-size="12" font-weight="700" fill="#0f172a">③ 营销 / CMS / 广播</text>
+            <text x="12" y="40" font-size="10.5" fill="#475569">托管池、周签/兑换码</text>
+            <text x="12" y="53" font-size="10.5" fill="#475569">轮播图、公告与站内信</text>
+          </g>
+          <g transform="translate(588,44)">
+            <rect width="176" height="60" rx="8" fill="#fff" stroke="#dc2626" stroke-width="1.5"/>
+            <text x="12" y="22" font-size="12" font-weight="700" fill="#0f172a">④ 折现审批 &amp; 反作弊</text>
+            <text x="12" y="40" font-size="10.5" fill="#475569">1/1单审 或 2/2异员双签</text>
+            <text x="12" y="53" font-size="10.5" fill="#475569">多号团伙冻结/白名单</text>
+          </g>
+          <g transform="translate(786,44)">
+            <rect width="176" height="60" rx="8" fill="#fff" stroke="#d97706" stroke-width="1.5"/>
+            <text x="12" y="22" font-size="12" font-weight="700" fill="#0f172a">⑤ 运区 / 采购 / 盲发</text>
+            <text x="12" y="40" font-size="10.5" fill="#475569">邮编运费、先挂签收</text>
+            <text x="12" y="53" font-size="10.5" fill="#475569">盲发打单回填物流号</text>
+          </g>
+          <g transform="translate(984,44)">
+            <rect width="172" height="60" rx="8" fill="#fff" stroke="#0891b2" stroke-width="1.5"/>
+            <text x="12" y="22" font-size="12" font-weight="700" fill="#0f172a">⑥ 监控 / 行情 / 宽表</text>
+            <text x="12" y="40" font-size="10.5" fill="#475569">告警铃铛、异步重试</text>
+            <text x="12" y="53" font-size="10.5" fill="#475569">五源比价、损益RTP</text>
+          </g>
+
+          <!-- Middle engine pills -->
+          <rect x="28" y="164" width="190" height="28" rx="6" fill="#fff" stroke="#94a3b8"/>
+          <text x="123" y="182" text-anchor="middle" font-size="11" fill="#334155">写前手机 OTP + 一次性邮箱拦截</text>
+
+          <rect x="234" y="164" width="190" height="28" rx="6" fill="#fff" stroke="#94a3b8"/>
+          <text x="329" y="182" text-anchor="middle" font-size="11" fill="#334155">1e8 公平算奖 + &lt;=5 库存硬熔断</text>
+
+          <rect x="440" y="164" width="190" height="28" rx="6" fill="#fff" stroke="#94a3b8"/>
+          <text x="535" y="182" text-anchor="middle" font-size="11" fill="#334155">卖回瞬时回池 + 营销预算隔离</text>
+
+          <rect x="646" y="164" width="220" height="28" rx="6" fill="#fff" stroke="#94a3b8"/>
+          <text x="756" y="182" text-anchor="middle" font-size="11" fill="#334155">原路退本拆单 + 不可逆打款闸门</text>
+
+          <rect x="882" y="164" width="272" height="28" rx="6" fill="#fff" stroke="#94a3b8"/>
+          <text x="1018" y="182" text-anchor="middle" font-size="11" fill="#334155">15格分箱算运费 + Outbox 事件宽表汇总</text>
+
+          <!-- C-End Boxes -->
+          <g transform="translate(24,254)">
+            <rect width="170" height="66" rx="8" fill="#fff" stroke="#10b981" stroke-width="1.5"/>
+            <text x="12" y="21" font-size="12" font-weight="700" fill="#065f46">A. 注册登录 &amp; 充值</text>
+            <text x="12" y="38" font-size="10.5" fill="#334155">/cashier · 手机认证弹窗</text>
+            <text x="12" y="54" font-size="10.5" fill="#64748b">首充自动解锁体验金卡</text>
+          </g>
+          <g transform="translate(216,254)">
+            <rect width="174" height="66" rx="8" fill="#fff" stroke="#10b981" stroke-width="1.5"/>
+            <text x="12" y="21" font-size="12" font-weight="700" fill="#065f46">B. 选包抽卡 &amp; 验真</text>
+            <text x="12" y="38" font-size="10.5" fill="#334155">/packs · /packs/:id</text>
+            <text x="12" y="54" font-size="10.5" fill="#64748b">3D开包、神卡榜、离线验真</text>
+          </g>
+          <g transform="translate(412,254)">
+            <rect width="170" height="66" rx="8" fill="#fff" stroke="#10b981" stroke-width="1.5"/>
+            <text x="12" y="21" font-size="12" font-weight="700" fill="#065f46">C. 福利中心 &amp; 消息</text>
+            <text x="12" y="38" font-size="10.5" fill="#334155">/rewards · 公告弹窗/铃铛</text>
+            <text x="12" y="54" font-size="10.5" fill="#64748b">周签、输码、邀请码返佣</text>
+          </g>
+          <g transform="translate(604,254)">
+            <rect width="174" height="66" rx="8" fill="#fff" stroke="#10b981" stroke-width="1.5"/>
+            <text x="12" y="21" font-size="12" font-weight="700" fill="#065f46">D. 藏品盒柜 3 选 1</text>
+            <text x="12" y="38" font-size="10.5" fill="#334155">/vault（7 天发货倒计时）</text>
+            <text x="12" y="54" font-size="10.5" fill="#64748b">卖回积分 / 折现 / 申请发货</text>
+          </g>
+          <g transform="translate(800,254)">
+            <rect width="176" height="66" rx="8" fill="#fff" stroke="#10b981" stroke-width="1.5"/>
+            <text x="12" y="21" font-size="12" font-weight="700" fill="#065f46">E. 订单与物流跟踪</text>
+            <text x="12" y="38" font-size="10.5" fill="#334155">/orders（折现+发货+缺货）</text>
+            <text x="12" y="54" font-size="10.5" fill="#64748b">查打款进度、缺货选赔付</text>
+          </g>
+          <g transform="translate(998,254)">
+            <rect width="158" height="66" rx="8" fill="#fff" stroke="#10b981" stroke-width="1.5"/>
+            <text x="12" y="21" font-size="12" font-weight="700" fill="#065f46">F. 个人中心 &amp; FAQ</text>
+            <text x="12" y="38" font-size="10.5" fill="#334155">/profile · /faq</text>
+            <text x="12" y="54" font-size="10.5" fill="#64748b">像素头像、手机换绑、四语帮助</text>
+          </g>
+
+          <!-- Vertical arrows connecting Admin <-> C-end -->
+          <line x1="107" y1="104" x2="107" y2="250" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+          <line x1="295" y1="104" x2="295" y2="250" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+          <line x1="485" y1="104" x2="485" y2="250" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+          <line x1="686" y1="254" x2="686" y2="108" stroke="#059669" stroke-width="1.8" marker-end="url(#arrGreen)"/>
+          <line x1="878" y1="104" x2="878" y2="250" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrAmber)"/>
+          <line x1="1070" y1="254" x2="1070" y2="108" stroke="#059669" stroke-width="1.8" marker-end="url(#arrGreen)"/>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECTION 4: Admin 7 Menu Groups / 25 Modules -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-admin">
+      <div class="sec-head">
+        <h2><span class="sec-num">4</span> Admin 后台 8 大菜单分组 · 27 个模块逐页操作指南</h2>
+        <span class="badge b-blue">按管理后台菜单分组 · 点击标题可折叠</span>
+      </div>
+      <p class="sec-sub">每一个小卡片都按<strong>「干什么用 &rarr; 怎么操作 &rarr; 注意事项 &rarr; 对 C 端的影响」</strong>编写，你随时可按顶部搜索框定位到具体菜单。</p>
+
+      <!-- Group 1: Config -->
+      <div class="menu-group" id="grp-config" data-roles="launch,risk">
+        <div class="mg-head" onclick="toggleGroup(this)">
+          <div class="mg-title"><span>⚙️ 4.1 站点与公共配置</span><span class="badge b-blue">4 个线上模块</span></div>
+          <span class="mg-toggle">收起 ▴</span>
+        </div>
+        <div class="mg-body">
+          <div class="mod-box" data-roles="launch">
+            <div class="mod-top"><span class="mod-name">多国站点配置</span><span class="badge b-blue">S1.1</span></div>
+            <div class="mod-meta">权限：<code>site:config:read / write</code></div>
+            <ul>
+              <li><strong>用途</strong>：管理国家站点（如 <code>TH</code>），定义本币符号、小数位、IANA 时区及多语言开关。</li>
+              <li><strong>操作</strong>：新建或编辑站点，支持启停站点；若停用站点，该国 C 端入口立即不可用。</li>
+              <li><strong>注意</strong>：站点币种与结算模式上线后严禁随意篡改，避免历史账本币种混乱。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：决定 C 端 <code>/bootstrap</code> 返回的币种符号（฿）、默认语言与切日时区。</div>
+          </div>
+
+          <div class="mod-box" data-roles="launch,risk">
+            <div class="mod-top"><span class="mod-name">业务策略版本</span><span class="badge b-blue">S1.1 ~ S8.6 · 可视化表单</span></div>
+            <div class="mod-meta">权限：<code>site:policy:read / write</code> · 默认只读 + 字段 <code>?</code> 说明气泡（无需手写 JSON）</div>
+            <ul>
+              <li><strong>操作升级</strong>：进入默认只读展示当前生效配置，点「编辑新版本」解锁可视化表单（每个参数与 Tab 均有 <code>?</code> 悬浮解释，金额按正常小数录入，保存前二次确认并防重复点击）。</li>
+              <li><strong><code>PACK_MARGIN</code></strong>：净毛利地板（默认 5.5%）、折现率（90%）、卖回率（93%）、发货截止天数（7 天）。</li>
+              <li><strong><code>TOPUP</code> / <code>FIRST_DEPOSIT</code></strong>：充值渠道开关、限额、首充解锁最低金额。</li>
+              <li><strong><code>CASHOUT</code></strong>：折现通道开关、自动放行 / 单签 / 异员双签金额阈值、日净流出上限。</li>
+              <li><strong><code>ANTI_ABUSE</code></strong>：防羊毛总开关（写前强验唯一手机、拦截一次性邮箱、单设备上限、强 2/2 风险分阈值）。</li>
+              <li><strong><code>SHIPPING</code> / <code>WRITEOFF</code></strong>：发货基础规则与核销参数。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：所有充值/折现/风控开关实时生效，发布新版本即刻覆盖旧版本。</div>
+          </div>
+
+          <div class="mod-box" data-roles="launch,risk">
+            <div class="mod-top"><span class="mod-name">双边汇率与双签</span><span class="badge b-amber">S1.1 · 波动&gt;5%双签</span></div>
+            <div class="mod-meta">权限：<code>fx:rate:read / write / approval:cosign:write</code> · 默认只读 + 正常小数录入</div>
+            <ul>
+              <li><strong>用途</strong>：维护本币与 USD 的买入/卖出汇率（如直接填 <code>35.00</code> / <code>35.50</code>，前端自动无损转底层整数）及法币/USDT 代付费；硬约束 <code>卖出价 ≥ 买入价</code> 防套利。</li>
+              <li><strong>操作</strong>：点「编辑发布新汇率」解锁输入。变动 &le;5% 单人确认生效；变动 &gt;5% 自动要求 <strong>2/2 异员双签</strong>（下方双签记录表直观显示 1签/2签操作员账号）。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：影响卡包 FX 动态定价模式售价、充值/折现锁汇基准。</div>
+          </div>
+
+          <div class="mod-box c-green" data-roles="launch,risk">
+            <div class="mod-top"><span class="mod-name">资金储备注资</span><span class="badge b-green">S1.3 · 110% Cover</span></div>
+            <div class="mod-meta">权限：<code>treasury:reserve:write</code> · 实时展示平台法币 + USDT 总储备</div>
+            <ul>
+              <li><strong>用途</strong>：顶部 KPI 实时展示当前站点与全平台 <strong>法币轨（FIAT）+ 稳定币轨（CRYPTO_USDT）总储备余额</strong>、在途负债与 Cover 覆盖率。</li>
+              <li><strong>操作</strong>：点击「新增储备注资」解锁表单，按正常 USD 小数金额录入（自动无损转 micro_usd），提交前二次确认。</li>
+              <li><strong>红线</strong>：当 Cover 逼近 115% 时就会触发告警，跌破 110% 自动熔断抽卡与折现！</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：Cover &ge; 110% 时抽卡与折现畅通；不足时 C 端会提示系统保护中暂停下单。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Group 2: TCG -->
+      <div class="menu-group" id="grp-tcg" data-roles="launch,merch">
+        <div class="mg-head" onclick="toggleGroup(this)">
+          <div class="mg-title"><span>🃏 4.2 TCG 商品与仓配</span><span class="badge b-violet">3 个核心经营模块</span></div>
+          <span class="mg-toggle">收起 ▴</span>
+        </div>
+        <div class="mg-body">
+          <div class="mod-box c-violet" data-roles="launch,merch">
+            <div class="mod-top"><span class="mod-name">商品库与评级卡</span><span class="badge b-violet">S2.1 + S2.5</span></div>
+            <div class="mod-meta">权限：<code>catalog:sku:read / write</code></div>
+            <ul>
+              <li><strong>IP 管理</strong>：先维护宝可梦/航海王等 IP 分类，方便后续 Pack Studio 按 IP 过滤选卡。</li>
+              <li><strong>建 SKU 必选</strong>：商品形态（裸卡 / 评级卡 / 标准卡 / 原封包 / 原封盒 / 原封箱），以及<strong>渲染模式</strong>：
+                <br>• <code>DIRECT_PHOTO</code>：直接展示已拍好的实拍图（兼容已带评级壳的照片，不重复套壳）。
+                <br>• <code>TEMPLATE_SLAB</code>：系统按 PSA/BGS/CGC 等级自动套标准评级壳渲染。</li>
+              <li><strong>上传卡图</strong>：上传自动经过内存安全脱敏（清除 EXIF/GPS、遮挡评级证号条码）。</li>
+              <li><strong>批核站点 FMV 价格</strong>：必须点击批核并设置<strong>有效期</strong>，抽中该卡时的卖回/折现上限即按此冻结！</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：C 端奖池图鉴、揭晓动效卡片、藏品库展示与 90%/93% 报价均源自此处冻结数据。</div>
+          </div>
+
+          <div class="mod-box c-violet" data-roles="launch,merch">
+            <div class="mod-top"><span class="mod-name">主仓与库位 WMS</span><span class="badge b-violet">S2.2 · 五态守恒</span></div>
+            <div class="mod-meta">权限：<code>warehouse:bin:read / write</code></div>
+            <ul>
+              <li><strong>建仓与库位</strong>：创建仓库并勾选映射站点（支持多国共享仓），建立物理库位（有货库位禁止停用）。</li>
+              <li><strong>现货入库与划拨</strong>：录入入库数量、成本单价与评级证号（自动大小写归一防重复录入），勾选同时「划拨至奖池可抽数」。原封盒禁止拆零。</li>
+              <li><strong>先挂后采配额</strong>：无现货但可快速采购的卡，录配额数量与单件最高采购预算。</li>
+              <li><strong>选定供货源</strong>：明确切换 <code>IN_VAULT</code> 或 <code>PREORDER_QUOTA</code>；注意<strong>正在热卖的卡包中 SKU 禁止中途切换供货源</strong>（需先停售）。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：玩家抽中现货立即扣减可抽数，卖回/折现完成后自动释回奖池，支持「边补库存边抽卡」。</div>
+          </div>
+
+          <div class="mod-box c-violet" data-roles="launch,merch">
+            <div class="mod-top"><span class="mod-name">Pack Studio 组包</span><span class="badge b-violet">S2.3 ~ S2.6 · 列表优先 + 下架双签</span></div>
+            <div class="mod-meta">权限：<code>pack:studio:read / write / publish / unpublish</code></div>
+            <ul>
+              <li><strong>列表优先 + 只读保护</strong>：进入先看全站卡包表格（封面、状态、售价、累计售出、剩余库存、多维度筛选）；点「+ 新建卡包」或行内「查看 / 编辑」才进入编辑器，默认只读点「进入编辑」解锁。</li>
+              <li><strong>高效装卡</strong>：分页选卡弹窗（10~50 条/页多条件筛选）+ 一键自动填充草稿（按档位预算挑卡并给建议售价）。</li>
+              <li><strong>发布校验</strong>：强制校验 3~6 档位、权重和=<code>100%</code>、净毛利 &ge;5.5%、无缺图、价格未过期、库存达标。</li>
+              <li><strong>下架权限与 2/2 异员双签</strong>：无 <code>pack:studio:unpublish</code> 权限（如 <code>th_ops_alice</code>）按钮自动禁用且服务端 403 拦截；有权限者（如 <code>th_site_admin</code>）下架在售卡包时，须在弹窗内完成 <strong>1签发起 → 异员 2签复核 → 核销下架</strong>！</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：直接驱动 C 端 <code>/packs</code> 大厅展示（轮播图右侧同步展示 <code>Top 24H Hits</code> 神卡榜）、透明概率公示与 1x~5x 抽卡。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Group 3: Finance & Risk -->
+      <div class="menu-group" id="grp-finance" data-roles="risk">
+        <div class="mg-head" onclick="toggleGroup(this)">
+          <div class="mg-title"><span>🛡️ 4.3 资金与风控审批</span><span class="badge b-red">3 个线上模块全点亮</span></div>
+          <span class="mg-toggle">收起 ▴</span>
+        </div>
+        <div class="mg-body">
+          <div class="mod-box c-red" data-roles="risk">
+            <div class="mod-top"><span class="mod-name">折现审批与风控抽屉</span><span class="badge b-red">S4.2 · 不可逆闸门</span></div>
+            <div class="mod-meta">权限：<code>cashout:read / approve</code></div>
+            <ul>
+              <li><strong>四档自动分流</strong>：
+                <br>• <code>AUTO</code>：小额且低风险自动派发，无需人工点。
+                <br>• <code>SINGLE_1_OF_1</code>：中额单人初审即可放行。
+                <br>• <code>DUAL_2_OF_2</code>：大额或触发反作弊红旗，必须<strong>两不同管理员</strong>先后点一审/二审！
+                <br>• <code>HOLD</code>：触及日流出上限或风控拦截，强制挂起待核查。</li>
+              <li><strong>风控抽屉</strong>：点开单据可看该玩家总充值、抽卡数、历史卖回/折现、24h 累计与原路退本拆腿明细（零明文 PII）。</li>
+              <li><strong>失败改付</strong>：某条打款腿银行退票（<code>FAILED_CONFIRMED</code>）时，必须先让玩家在 C 端确认新收款账户与手续费，再由后台 <strong>2/2 异员双签</strong>重新派发（主轨退本腿严禁跨轨改付）。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：审批通过/打款成功实时同步 C 端 <code>/orders</code> 状态并推送站内信；一旦进入派发（<code>first_dispatched_at</code> 非空），前后台均永久禁止取消。</div>
+          </div>
+
+          <div class="mod-box c-red" data-roles="risk">
+            <div class="mod-top"><span class="mod-name">防羊毛与反作弊中心</span><span class="badge b-red">S8.6 · 风控</span></div>
+            <div class="mod-meta">权限：<code>risk:anti_abuse:read / write</code></div>
+            <ul>
+              <li><strong>顶部风控概览</strong>：一目了然查看「待复核风险号」「已拦截一次性邮箱」「高危多号设备」「当前强验手机开关状态」。</li>
+              <li><strong>玩家风险队列</strong>：查看每个被标红玩家的 <code>risk_score</code> 与命中标签（如：一机多号、收款账户跨号碰撞 +50 分、同 IP 聚集）。</li>
+              <li><strong>处置动作</strong>：
+                <br>• <strong>人工放行（白名单）</strong>：确认是正常玩家（如网吧/家庭共用 Wi-Fi）后放行，后续不再重复误杀。
+                <br>• <strong>冻结账号</strong>：封禁套利羊毛党，立即阻止其登录与资金操作。
+                <br>• <strong>设备团伙聚合</strong>：点开拥挤设备，一键「保留主号、限流/冻结小号」。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：控制 C 端是否拦截一次性邮箱、未验手机是否弹 OTP 验证窗、高风险号折现是否被强推 2/2 审批。</div>
+          </div>
+
+          <div class="mod-box c-red" data-roles="risk">
+            <div class="mod-top"><span class="mod-name">异常单与退款查证</span><span class="badge b-red">S4.3 · 异常处理</span></div>
+            <div class="mod-meta">权限：<code>cashout:read / cashout:reconcile</code> · 双 Tab 工作台 + 唯一核销防重退款锁</div>
+            <ul>
+              <li><strong>Tab 1 · 入金异常与原路退款核销</strong>：集中处置迟到付款（<code>LATE_PAID_REFUND_PENDING</code>，系统绝不给钱包加钱）与金额/币种不符挂起单（<code>AMOUNT_MISMATCH_HOLD</code>）。点开详情（默认只读）先点「向通道原单查证」核实真实收款，财务在外部渠道原路退款后，点击「进入核销」录入银行/链上退款流水号与金额结案；数据库唯一索引硬防二次重复退款（409）。</li>
+              <li><strong>Tab 2 · 出金代付异常查证</strong>：汇总超时代付腿（<code>UNKNOWN</code>）与银行退票失败单（<code>FAILED_CONFIRMED</code>），支持一键「原单查证（reconcile）」收敛真实结果，严禁盲目重发打款。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：迟到付款绝不误入玩家钱包；出金 <code>UNKNOWN</code> 查证收敛后实时同步玩家 <code>/orders</code> 状态。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Group 4: Fulfillment -->
+      <div class="menu-group" id="grp-fulfillment" data-roles="fulfill,launch">
+        <div class="mg-head" onclick="toggleGroup(this)">
+          <div class="mg-title"><span>🚚 4.4 履约与采购</span><span class="badge b-amber">3 个实操模块</span></div>
+          <span class="mg-toggle">收起 ▴</span>
+        </div>
+        <div class="mg-body">
+          <div class="mod-box c-amber" data-roles="fulfill,launch">
+            <div class="mod-top"><span class="mod-name">邮编运区与运费</span><span class="badge b-amber">S5.1 + S5.2</span></div>
+            <div class="mod-meta">权限：<code>shipping:zone:read / write</code> · 默认只读防误改</div>
+            <ul>
+              <li><strong>防误操作机制</strong>：进入页面默认是<strong>只读展示态</strong>，必须先点右上角<strong>「进入编辑」</strong>才能修改费率，保存时会有二次弹窗确认。</li>
+              <li><strong>运区表格</strong>：可视化逐行添加邮编区间（支持前导零如 <code>01000</code>，系统自动拦截重叠区间）。</li>
+              <li><strong>费用口径</strong>：
+                <br>• <strong>每箱基础运费</strong>：按 15 格/箱计价（发 1 张卡也占 1 箱保底运费）。
+                <br>• <strong>原封盒运费</strong>：原封盒/箱不凑格，按件单独计费。
+                <br>• <strong>保价费率（%）&amp; 最低保价</strong>：按卡面冻结 FMV 自动算保价并采用最大余数法分摊到每张卡。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：玩家在 <code>/vault</code> 选卡申请发货时实时算价；若所填邮编不在任何运区，系统直接拦截提示「暂不支持配送」。</div>
+          </div>
+
+          <div class="mod-box c-amber" data-roles="fulfill">
+            <div class="mod-top"><span class="mod-name">待买清单与签收</span><span class="badge b-amber">S5.4 · 先挂后采专属</span></div>
+            <div class="mod-meta">权限：<code>procurement:task:read / write</code></div>
+            <ul>
+              <li><strong>何时出现待办</strong>：玩家对「先挂后采（<code>PREORDER_QUOTA</code>）」抽中的卡付完运费申请发货后，自动生成待买任务。</li>
+              <li><strong>两步安全签收</strong>：采购买到真卡寄回仓后，仓管先点「到货录入（填入采购成本与实拍/证号）」，再点「验货签收解锁」，包裹才会解锁流转到发货工作台！</li>
+              <li><strong>真买不到怎么办（缺货赔付）</strong>：若市场断货无法履约，点<strong>「标记缺货」</strong>，系统会自动通知玩家在 C 端 <code>/orders</code> 选择「等值积分赔付」或「现金赔付」并原路退还该卡分摊的运费差额。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：玩家 <code>/orders</code> 看到「采购备货中」&rarr; 签收后变「待发货」；若缺货则弹出赔付二选一弹窗。</div>
+          </div>
+
+          <div class="mod-box c-amber" data-roles="fulfill">
+            <div class="mod-top"><span class="mod-name">发货工作台</span><span class="badge b-amber">S5.4 · 盲发保护</span></div>
+            <div class="mod-meta">权限：<code>fulfillment:parcel:read / write</code></div>
+            <ul>
+              <li><strong>用途</strong>：处理所有已付运费（或免邮券 0 元直通）且备货就绪的实体包裹。</li>
+              <li><strong>盲发操作流程</strong>：按单拣货打包 &rarr; 点<strong>「生成盲发凭据 / 核销打单」</strong>（收件人真实姓名电话地址加密直传 Zone 4 盲发站打印面单，Admin 后台全程不可见明文隐私）&rarr; 回填快递公司与运单号 &rarr; 标记<strong>「已发货出库」</strong>。</li>
+              <li><strong>提示</strong>：出库后五态库存中的 <code>locked_in_transfer_or_ship</code> 正式核销扣减物理在库数。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：玩家在 <code>/orders</code> 看到运单号与发货状态，并收到站内信发货通知。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Group 5: Marketing -->
+      <div class="menu-group" id="grp-marketing" data-roles="growth">
+        <div class="mg-head" onclick="toggleGroup(this)">
+          <div class="mg-title"><span>🎁 4.5 营销中心</span><span class="badge b-green">5 个增长与激励模块</span></div>
+          <span class="mg-toggle">收起 ▴</span>
+        </div>
+        <div class="mg-body">
+          <div class="mod-box c-green" data-roles="growth,risk">
+            <div class="mod-top"><span class="mod-name">概览与托管预算池</span><span class="badge b-green">S7.1 · 预算先存后花</span></div>
+            <div class="mod-meta">权限：<code>marketing:read / write / approve</code></div>
+            <ul>
+              <li><strong>核心逻辑</strong>：所有周签奖励、兑换码、直发赠金、邀请返佣都必须绑定一个<strong>营销托管预算池（Escrow Pool）</strong>，花完即止，绝不超支！</li>
+              <li><strong>充值预算池</strong>：运营发起「申请注资」，必须由<strong>第二位管理员双签审批</strong>后资金才划入预算池。</li>
+              <li><strong>故障隔离</strong>：即便营销预算池耗尽，也绝不会阻断玩家的正常实付充值或抽卡！</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：支撑 C 端 <code>/rewards</code> 所有活动的真金赠金发放。</div>
+          </div>
+
+          <div class="mod-box c-green" data-roles="growth">
+            <div class="mod-top"><span class="mod-name">活动与周签排期</span><span class="badge b-green">S7.1</span></div>
+            <div class="mod-meta">权限：<code>marketing:read / write</code></div>
+            <ul>
+              <li><strong>周签排期</strong>：配置第 1~7 天阶梯奖励（按站点自然日切日，例如曼谷 00:00 刷新），绑定托管池与起止时间。</li>
+              <li><strong>充值/首充活动</strong>：配置满额送券或赠送加码规则，系统自动在 C 端充值页展示活动角标。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：玩家进入 <code>/rewards</code> 每日签到领奖，连续断签或跨周自动重置。</div>
+          </div>
+
+          <div class="mod-box c-green" data-roles="growth">
+            <div class="mod-top"><span class="mod-name">卡券与定向直发</span><span class="badge b-green">S7.1</span></div>
+            <div class="mod-meta">权限：<code>marketing:read / write</code></div>
+            <ul>
+              <li><strong>卡券模板</strong>：创建运费满减/免邮券（注：0 卡箱禁止用券）、充值加赠券，设置有效期与每人限领数。</li>
+              <li><strong>定向直发（补偿/VIP 福利）</strong>：输入玩家 <code>LPxxxxxxxx</code> 编号直接发放卡券或小额赠金（自动走托管池记账）。</li>
+              <li><strong>智能退券</strong>：若发货遇缺货取消，原券若未过期自动退回，过期则幂等补发 7 天新券。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：卡券直达玩家 <code>/rewards</code> 卡包，在 <code>/cashier</code> 或发货结算时自动择优勾选抵扣。</div>
+          </div>
+
+          <div class="mod-box c-green" data-roles="growth">
+            <div class="mod-top"><span class="mod-name">口令兑换码</span><span class="badge b-green">S7.1</span></div>
+            <div class="mod-meta">权限：<code>marketing:read / write</code></div>
+            <ul>
+              <li><strong>用途</strong>：社媒/直播间引流口令码（如 <code>LUCKY50</code>）。</li>
+              <li><strong>配置项</strong>：明文口令、单次奖励金额、总可用次数（<code>MaxUses</code>）、是否要求已完成首充、绑定预算池与有效期。</li>
+              <li><strong>防刷</strong>：后台存 HMAC 哈希防碰撞，高并发抢码严格锁死总次数，绝不超发 1 份。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：玩家在 <code>/rewards</code> 输入口令秒到账（自动按首充状态入 <code>FREE</code> 或 <code>FREE_LOCKED</code> 桶）。</div>
+          </div>
+
+          <div class="mod-box c-green" data-roles="growth">
+            <div class="mod-top"><span class="mod-name">好友邀请返佣</span><span class="badge b-green">S7.2</span></div>
+            <div class="mod-meta">权限：<code>marketing:referral:read / write</code></div>
+            <ul>
+              <li><strong>规则配置</strong>：开启/关闭站点一级返佣、设定返佣比例、每位邀请人<strong>自然月返佣封顶</strong>、绑定托管预算池。</li>
+              <li><strong>防作弊约束</strong>：仅支持一级裂变；受邀人须在注册后 5 分钟内、尚未完成达标首充时绑定邀请码；禁止互邀刷佣；系统按站点的本地自然月切月重置封顶。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：邀请人在 <code>/rewards</code> 复制邀请码，受邀人注册后手动绑定。仅注册或仅充值不会产生返佣。按站点当月净充值和付费抽包金额两者中的较小值计算，扣除已计提基数后按活动比例计算赠金，邀请人需主动领取。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Group 6: CMS -->
+      <div class="menu-group" id="grp-cms" data-roles="growth,launch">
+        <div class="mg-head" onclick="toggleGroup(this)">
+          <div class="mg-title"><span>📢 4.6 内容管理 CMS</span><span class="badge b-cyan">3 个前端展示与触达模块</span></div>
+          <span class="mg-toggle">收起 ▴</span>
+        </div>
+        <div class="mg-body">
+          <div class="mod-box c-cyan" data-roles="growth,launch">
+            <div class="mod-top"><span class="mod-name">首页轮播图配置</span><span class="badge b-cyan">S3.4</span></div>
+            <div class="mod-meta">权限：<code>cms:banner:read / write</code></div>
+            <ul>
+              <li><strong>上限</strong>：单站点同时在线最多 <strong>5 张</strong>，支持拖动/数字排序与定时上下线排期。</li>
+              <li><strong>安全跳转</strong>：跳转链接只允许 C 端白名单站内路径（如 <code>/packs</code>、<code>/rewards</code>、<code>/packs/123</code>），自动拦截外部钓鱼网址。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：实时展示在 C 端 <code>/packs</code> 首页最顶部主视觉轮播位。</div>
+          </div>
+
+          <div class="mod-box c-cyan" data-roles="growth,launch">
+            <div class="mod-top"><span class="mod-name">四语帮助中心 FAQ</span><span class="badge b-cyan">S7.2</span></div>
+            <div class="mod-meta">权限：<code>cms:faq:read / write</code></div>
+            <ul>
+              <li><strong>四语强制校验</strong>：发布前必须填齐 <code>th / en / zh-Hans / zh-Hant</code> 四语内容，缺任意语种都会被系统拦截拒绝发布。</li>
+              <li><strong>动态占位符</strong>：支持插入站点费率/截止天数变量，系统自动按当前站点策略渲染真实数字，改策略不用逐条改文案。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：同步驱动 <code>/faq</code> 帮助中心页面、首页玩法说明与藏品库内嵌规则说明。</div>
+          </div>
+
+          <div class="mod-box c-cyan" data-roles="growth">
+            <div class="mod-top"><span class="mod-name">C 端公告与玩家消息</span><span class="badge b-cyan">S8.5 · 弹窗+站内信</span></div>
+            <div class="mod-meta">权限：<code>cms:popup:read / write</code></div>
+            <ul>
+              <li><strong>Tab 1 · 公告弹窗</strong>：配四语标题正文、封面图、按钮跳转白名单、频控模式（<code>ONCE</code> 仅弹一次 / <code>DAILY_ONCE</code> 按曼谷自然日每日首访弹一次 / <code>ALWAYS</code>）、受众（游客/登录玩家/全员）。</li>
+              <li><strong>Tab 2 · 主动发送站内信</strong>：支持给<strong>单个玩家 UID</strong>、<strong>批量 UID 列表</strong>、或<strong>全站玩家</strong>主动发消息（系统后台分片异步送达，不卡页面）。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：玩家进站弹出开屏公告；定向/广播消息进入 C 端右上角<strong>小铃铛抽屉</strong>（支持红点提醒、一键已读、清空、点消息直达目标页）。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Group 7: Analytics & Ops -->
+      <div class="menu-group" id="grp-analytics" data-roles="risk,merch,launch">
+        <div class="mg-head" onclick="toggleGroup(this)">
+          <div class="mg-title"><span>📊 4.7 事件与经营宽表</span><span class="badge b-blue">5 个运维与复盘模块</span></div>
+          <span class="mg-toggle">收起 ▴</span>
+        </div>
+        <div class="mg-body">
+          <div class="mod-box c-red" data-roles="risk,merch">
+            <div class="mod-top"><span class="mod-name">通知与告警中心</span><span class="badge b-red">S8.4 · 顶部铃铛联动</span></div>
+            <div class="mod-meta">权限：<code>ops:notif:read / write</code></div>
+            <ul>
+              <li><strong>站内告警收件箱</strong>：价格熔断、库存跌破 &le;5 停池、大额折现待审、死信事件、反作弊红旗都会汇总于此；点「直达处理」自动跳转到对应业务页面并高亮横幅。</li>
+              <li><strong>团队协作</strong>：「标记已读」仅针对个人；「认领 / 标记已处置」全团队同步可见，避免多人重复处理。</li>
+              <li><strong>告警模板与外部通道</strong>：可配置哪些角色接收哪类告警，以及开关外部通道（如 WhatsApp / Telegram / 企业飞书 Webhook，启用前系统自动探活检查环境变量，缺配置绝不报错拖垮主业务）。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>特点</strong>：仅面向内部管理员，与 C 端玩家通知完全物理隔离，绝不混发。</div>
+          </div>
+
+          <div class="mod-box" data-roles="risk,launch">
+            <div class="mod-top"><span class="mod-name">异步事件中心</span><span class="badge b-blue">S6.2 · Outbox 总线</span></div>
+            <div class="mod-meta">权限：<code>event:delivery:read / retry</code></div>
+            <ul>
+              <li><strong>用途</strong>：查看系统所有异步事件（如抽卡入宽表、发通知、同步报表）的执行状态（<code>PENDING / SUCCEEDED / DEAD_LETTER</code>）。</li>
+              <li><strong>死信重放</strong>：如因临时网络抖动进入死信（重试 3 次仍失败），排查恢复后可勾选 <code>1~50</code> 条点击<strong>「批量重试」</strong>补算，无需找研发手动改库。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>保障</strong>：即使某个异步消费者短暂异常，也绝不影响 C 端玩家充值与抽卡主交易。</div>
+          </div>
+
+          <div class="mod-box c-green" data-roles="risk,merch,growth">
+            <div class="mod-top"><span class="mod-name">经营损益宽表</span><span class="badge b-green">S6.3 · P&amp;L 复盘</span></div>
+            <div class="mod-meta">权限：<code>report:financial:read</code></div>
+            <ul>
+              <li><strong>用途</strong>：老板与运营每日必看大盘——按站点本地时区切日汇总：净充值、总抽卡流水、卖回额、折现额、运费净收支、营销成本、缺货赔付、<strong>实际毛利率</strong>与<strong>各卡包 Realised RTP（真实返奖率）</strong>。</li>
+              <li><strong>口径保证</strong>：纯整数无浮点汇总，缺货现金赔付不会重复计损，幂等防重算。</li>
+            </ul>
+          </div>
+
+          <div class="mod-box c-amber" data-roles="merch,risk">
+            <div class="mod-top"><span class="mod-name">外部行情与比价</span><span class="badge b-amber">S8.1 + S8.2</span></div>
+            <div class="mod-meta">权限：<code>oracle:config:read / write</code></div>
+            <ul>
+              <li><strong>五源比价</strong>：将站内 SKU 映射到外部 5 大行情源，自动抓取市场价并算出偏离度；点任意 SKU 可看 90 天历史价格走势图。</li>
+              <li><strong>三档切价安全阀</strong>（默认最保守的 <code>ALERT_ONLY</code> 仅告警不改价）：
+                <br>• <code>ALERT_ONLY</code>：暴涨暴跌只发告警，人工审核决定。
+                <br>• <code>AUTO_HALT</code>：暴跌超阈值自动熔断停售受影响卡包。
+                <br>• <code>AUTO_APPLY</code>：安全波动范围内自动切价（注意：<strong>系统绝不会自动复活已硬停的卡包</strong>，必须人工复核重上）。</li>
+            </ul>
+            <div class="mod-link-c">🔗 <strong>C 端联动</strong>：触发价格熔断停池后，C 端对应卡包立即可见为暂停状态，防止羊毛党抄底套利。</div>
+          </div>
+
+          <div class="mod-box" data-roles="launch,risk">
+            <div class="mod-top"><span class="mod-name">后台任务调度</span><span class="badge b-gray">S8.3 / S10.2 · 统一到期扫描器</span></div>
+            <div class="mod-meta">权限：<code>ops:jobs:read / write</code></div>
+            <ul>
+              <li><strong>先看健康状态。</strong>进入「事件与经营宽表 → 后台任务调度」，在核心守护进程区找到「统一到期扫描器」。刷新查看最近心跳、待执行、到期、重试、死信和最长延迟。待执行含未来任务，数量大不一定代表积压。</li>
+              <li><strong>调整扫描间隔。</strong>具备写权限的超级管理员点「调整扫描间隔」，选 1～5 秒，点「保存修改」并确认。默认 1 秒，全站生效，运行实例约每 5 秒刷新配置。只改变空闲轮询间隔，不改变任何支付或发货期限。这是同一操作者的二次确认，无需异员双签。</li>
+              <li><strong>核心进程禁止手动触发或暂停。</strong>支付回调、事件总线等保持只读。行情抓取等独立业务任务按各行的最短间隔与可用按钮操作。</li>
+              <li><strong>出现 DEGRADED 时</strong>，检查心跳是否已超过 30 秒、最早逾期是否已达 30 秒、死信是否非零。到「通知与告警中心」查 DEADLINE_FAILED，记录站点和任务编号交技术值班，不得手工改库、补款或放库存。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="menu-group" id="grp-system" data-roles="launch,risk">
+        <div class="mg-head" onclick="toggleGroup(this)">
+          <div class="mg-title"><span>🔐 4.8 系统与权限管理</span><span class="badge b-blue">1 页 · 3 个页签</span></div>
+          <span class="mg-toggle">收起 ▴</span>
+        </div>
+        <div class="mg-body"><div class="mod-box" data-roles="launch,risk">
+          <div class="mod-top"><span class="mod-name">管理员与权限管理</span><span class="badge b-blue">S10.1</span></div>
+          <div class="mod-meta">查看入口需要 <code>sys:operator:read</code>。账号、角色、菜单分别受写权限控制。</div>
+          <ul>
+            <li><strong>角色与权限分配。</strong>先按岗位勾选菜单及操作权限点。查看、发起、审批分开授权。停用角色会影响全部关联账号，操作前核对使用人员。</li>
+            <li><strong>管理员与授权站点。</strong>新建账号，按页面强度提示设置初始密码，绑定角色并选择允许访问的站点。用新账号登录，分别验证授权站点和未授权站点。</li>
+            <li><strong>菜单与权限点字典。</strong>维护菜单与操作权限点。停用节点可能影响多个角色，仅需调整一个人的岗位时应先修改账号授权。</li>
+            <li><strong>离职或重置密码。</strong>停用账号会立即吊销其会话。重置密码仅限有重置权限的超级管理员，重置后要求重新登录。保留可用的超级管理员。</li>
+          </ul>
+          <div class="mod-link-c"><strong>双签排查</strong>　先确认该业务需要复核，再检查复核账号启用状态、有效角色、对应审批权限、站点和单据状态。发起人不能复核自己的单据。改调度间隔的确认弹窗不属于双签。</div>
+        </div></div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: 8 End-to-End flows -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-bridge">
+      <div class="sec-head">
+        <h2><span class="sec-num">5</span> 8 大核心业务：Admin 后台 &harr; C 端串联对照说明书</h2>
+        <span class="badge b-green">知其然更知其所以然</span>
+      </div>
+      <p class="sec-sub">当你接到客服反馈或要策划一场上线动作时，直接对照下面 8 条端到端链路，秒懂每一环的因果关系。</p>
+
+      <div class="bridge-card" data-roles="launch,risk,merch">
+        <div class="bridge-head"><h3>到期问题速查</h3><span class="badge b-blue">S10.2 · 对照闭环 2、5、6</span></div>
+        <div class="bridge-cols">
+          <div class="b-col admin"><h4>充值单已过期</h4>按单据的支付截止时间判断。页面到点隐藏支付链接，后台异步关单并释放预占券。迟付进入退款查证，金额或币种异常需单独核查。</div>
+          <div class="bridge-arrow">·</div>
+          <div class="b-col sys"><h4>运费已过期，等待支付查证</h4>先核对原支付单。渠道没有明确结果时，请勿重复发货、补退运费或手工回库。确认未付后再查包裹状态和藏品。</div>
+          <div class="bridge-arrow">·</div>
+          <div class="b-col web"><h4>藏品退回后无法发货</h4>折现撤销、驳回或运费未付退回时沿用原发货期限，不重新起算。已过期的藏品仍可在库中查看。</div>
+        </div>
+      </div>
+      <div class="bridge-card" data-roles="risk,launch">
+        <div class="bridge-head">
+          <h3>闭环 1：新用户注册登录 &rarr; 防羊毛拦截 &rarr; 手机验真</h3>
+          <span class="badge b-red">涉及：业务策略 ANTI_ABUSE + 防羊毛中心 + C 端登录/验证弹窗</span>
+        </div>
+        <div class="bridge-cols">
+          <div class="b-col admin">
+            <h4>Admin 后台配置</h4>
+            在 <code>业务策略版本 &rarr; ANTI_ABUSE</code> 开启风控开关（可随时开关写前手机验证、一次性邮箱拦截、同设备账号数限制）；在 <code>防羊毛与反作弊中心</code> 审核标红账号或设置白名单。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col sys">
+            <h4>系统自动判定</h4>
+            ① 注册发码时拦截 100+ 一次性临时邮箱（返回 <code>403</code>）；<br>
+            ② 登录成功进入浏览态（零摩擦看卡包）；<br>
+            ③ 首次点击充值/抽卡/领券/折现/发货前检查是否已绑唯一手机号，未绑拦截并拉起验证。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col web">
+            <h4>C 端玩家体验</h4>
+            在 <code>/packs</code> 点登录（邮箱 OTP 验证码）进站浏览；首次充值或抽卡时自动弹出<strong>手机验证弹窗</strong>（WhatsApp / SMS），验证通过即永久记住，也可在 <code>/profile</code> 随时查看换绑状态。
+          </div>
+        </div>
+      </div>
+
+      <div class="bridge-card" data-roles="launch,risk,growth">
+        <div class="bridge-head">
+          <h3>闭环 2：在线充值 &rarr; 首充解锁 &rarr; 账本与储备联动</h3>
+          <span class="badge b-blue">涉及：TOPUP/FIRST_DEPOSIT 策略 + 资金储备 + C 端 /cashier</span>
+        </div>
+        <div class="bridge-cols">
+          <div class="b-col admin">
+            <h4>Admin 后台配置</h4>
+            发布 <code>TOPUP</code> 通道策略（限额/冷却期）和 <code>FIRST_DEPOSIT</code> 首充门槛（如 ฿100），确保 <code>双边汇率</code> 已发布。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col sys">
+            <h4>系统自动判定</h4>
+            在支付期限内通过订单状态、支付时间、数据库时间及金额币种校验（重复回调只记 1 笔）&rarr; 记入 <code>PAID</code> 桶 &rarr; 若单笔成功充值达到首充门槛（多笔不累计），自动把玩家历史 <code>FREE_LOCKED</code> 体验金迁移至 <code>FREE</code>，并解锁体验金抽出的卡。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col web">
+            <h4>C 端玩家体验</h4>
+            进入 <code>/cashier</code> 选择渠道、金额及可用券，支付后刷新余额与充值记录。到期后支付入口隐藏，列表显示「已过期」。实际扣款但未到账时保留支付单号，交「异常单与退款查证」处理。
+          </div>
+        </div>
+      </div>
+
+      <div class="bridge-card" data-roles="merch,launch">
+        <div class="bridge-head">
+          <h3>闭环 3：组包上架 &rarr; 3D 开包抽卡 &rarr; 公平验真 &amp; 低库存熔断</h3>
+          <span class="badge b-violet">涉及：商品库 + WMS + Pack Studio + C 端 /packs &amp; /packs/:id</span>
+        </div>
+        <div class="bridge-cols">
+          <div class="b-col admin">
+            <h4>Admin 后台配置</h4>
+            批核 SKU 价格 &rarr; 仓管划拨现货并选 <code>IN_VAULT</code> &rarr; Pack Studio 选模板/配权重/查 &ge;5.5% 毛利并点「发布上架」。热卖时仓管可随时在 WMS 继续补货入库。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col sys">
+            <h4>系统自动判定</h4>
+            单事务内锁钱包+锁库存+按 <code>1e8</code> 区间算奖+写不可变账本；若任一现货 SKU 剩余跌到 <strong>&le;5</strong>，自动停售包含该卡的全部卡包并发 Admin 红点告警。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col web">
+            <h4>C 端玩家体验</h4>
+            在 <code>/packs</code> 看到 3D 卡包、24h 神卡榜与实时出货动态；点进详情页 1x~5x 抽卡观看揭晓动效，点「公平验真」可离线复算种子与票号，100% 自证公平。
+          </div>
+        </div>
+      </div>
+
+      <div class="bridge-card" data-roles="merch,risk">
+        <div class="bridge-head">
+          <h3>闭环 4：藏品卖回积分（SellBack）&rarr; 库存秒回池循环</h3>
+          <span class="badge b-green">涉及：PACK_MARGIN（卖回率）+ WMS 库存 + C 端 /vault</span>
+        </div>
+        <div class="bridge-cols">
+          <div class="b-col admin">
+            <h4>Admin 后台配置</h4>
+            在 <code>PACK_MARGIN</code> 设定卖回率（如 <code>930‰ = 93%</code>）；运营无需人工审核，系统全自动闭环。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col sys">
+            <h4>系统自动判定</h4>
+            按抽中时冻结的 FMV &times; 93% 入账；<strong>严格按原资金血统退桶且绝不增加 <code>fresh_paid</code></strong>（防买卡卖回洗成新本金）；现货 <code>granted &rarr; pool_allocated_available</code> 秒级回到奖池！
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col web">
+            <h4>C 端玩家体验</h4>
+            在 <code>/vault</code> 藏品库可单选或批量勾选（最高 200 张）点「一键卖回」，确认预览总积分后瞬间到账继续抽包。
+          </div>
+        </div>
+      </div>
+
+      <div class="bridge-card" data-roles="risk">
+        <div class="bridge-head">
+          <h3>闭环 5：藏品折现（Cashout）&rarr; 原路退本 &rarr; 审批打款 &rarr; 失败改付</h3>
+          <span class="badge b-red">涉及：CASHOUT 策略 + 折现审批抽屉 + C 端 /vault &amp; /orders</span>
+        </div>
+        <div class="bridge-cols">
+          <div class="b-col admin">
+            <h4>Admin 后台操作</h4>
+            进入 <code>折现审批与风控抽屉</code>：查看待一审/待二审单据，打开风控抽屉核验风险档案与拆腿明细，点击通过（2/2 需另一位审批员二审）或驳回。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col sys">
+            <h4>系统自动判定</h4>
+            先核验 Cover &ge; 110% 与 30 分钟内绑卡二次手机验证 &rarr; 自动拆分为「主轨原路退本腿 + 溢出腿」&rarr; 审过自动调用代付网关 &rarr; <strong>全腿打款成功才释放一次实物库存</strong>。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col web">
+            <h4>C 端玩家体验</h4>
+            在 <code>/vault</code> 绑定本人银行卡或 USDT 地址（单轨最多 5 个，全局防跨号碰撞）&rarr; 选卡获取报价并确认下单 &rarr; 在 <code>/orders</code> 跟踪进度；若退票可重新确认新收款账号走复核重发。
+          </div>
+        </div>
+      </div>
+
+      <div class="bridge-card" data-roles="fulfill">
+        <div class="bridge-head">
+          <h3>闭环 6：申请实体发货 &rarr; 15 格算运费 &rarr; 采购/盲发出库（含缺货赔付）</h3>
+          <span class="badge b-amber">涉及：邮编运区 + 待买清单 + 发货工作台 + C 端 /vault &amp; /orders</span>
+        </div>
+        <div class="bridge-cols">
+          <div class="b-col admin">
+            <h4>Admin 后台操作</h4>
+            ① 配好 <code>邮编运区与运费</code>；<br>
+            ② 含先挂卡则先在 <code>待买清单与签收</code> 完成两步验码签收（或标记缺货）；<br>
+            ③ 在 <code>发货工作台</code> 盲发核销打印面单并回填物流单号出库。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col sys">
+            <h4>系统自动判定</h4>
+            按 15 格/箱 + 原封盒按件 + 保价算运费（仅走外部实付现金，不解锁首充）；运费支付窗口为 30 分钟。到期后先查渠道，明确未付或失败才关闭并退回藏品。查询不明时保留锁定并重试。藏品按原发货期限处理，到期仍在库才释放现货或预购配额，卖回及折现仍按原资格判断。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col web">
+            <h4>C 端玩家体验</h4>
+            在 <code>/vault</code> 显示的发货期限内选卡 &rarr; 地址簿选/填收件地址 &rarr; 看清分箱与保价明细（可套运费券，0 元直通）&rarr; 支付运费 &rarr; 在 <code>/orders</code> 查运单；若遇缺货直接弹窗选「等值积分」或「现金赔付」。
+          </div>
+        </div>
+      </div>
+
+      <div class="bridge-card" data-roles="growth">
+        <div class="bridge-head">
+          <h3>闭环 7：营销福利（周签 / 兑换码 / 卡券 / 好友裂变）</h3>
+          <span class="badge b-green">涉及：营销中心 5 页 + C 端 /rewards &amp; /cashier</span>
+        </div>
+        <div class="bridge-cols">
+          <div class="b-col admin">
+            <h4>Admin 后台操作</h4>
+            先在 <code>概览与托管预算池</code> 双签注资 &rarr; 再在周签排期 / 卡券直发 / 口令兑换码 / 好友邀请页创建活动并启用。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col sys">
+            <h4>系统自动判定</h4>
+            发奖前扣减对应 Escrow 池；未首充玩家奖励落 <code>FREE_LOCKED</code>，已首充落 <code>FREE</code>；在对应结算页核对可用券、适用门槛与最终优惠金额。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col web">
+            <h4>C 端玩家体验</h4>
+            进入 <code>/rewards</code> 每日打卡签到、输入直播口令码领奖、查看可用卡券、复制专属邀请码。自测时用独立浏览器会话注册新账号，按提示验证手机，在 5 分钟内、达标首充前到奖励页手动绑定。好友用充值余额抽包后，邀请人回奖励页查看并领取返佣。当前版本没有邀请链接自动绑定或注册即赠余额。
+          </div>
+        </div>
+      </div>
+
+      <div class="bridge-card" data-roles="growth,risk">
+        <div class="bridge-head">
+          <h3>闭环 8：站内公告触达 &amp; 紧急异常双向联动</h3>
+          <span class="badge b-cyan">涉及：C 端公告与玩家消息 + 通知与告警中心 + C 端弹窗/铃铛</span>
+        </div>
+        <div class="bridge-cols">
+          <div class="b-col admin">
+            <h4>Admin 后台操作</h4>
+            运营在 <code>C 端公告与玩家消息</code> 发开屏弹窗或定向/全站站内信；系统发生熔断/死信/大额折现时在 Admin 顶栏小铃铛提醒内部团队。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col sys">
+            <h4>系统自动判定</h4>
+            全站广播异步分片写入玩家收件箱；<code>DAILY_ONCE</code> 按曼谷时间次日重置；所有玩家删除消息走逻辑软删保留审计。
+          </div>
+          <div class="bridge-arrow">&rarr;</div>
+          <div class="b-col web">
+            <h4>C 端玩家体验</h4>
+            进站看到精美活动弹窗（支持不再提示/明日再弹），右上角小铃铛实时显示未读红点，打开抽屉可一键全部已读、删除清空，点击消息直达对应业务页。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECTION 6: Daily & Weekly SOP -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-sop">
+      <div class="sec-head">
+        <h2><span class="sec-num">6</span> 新手运营日常工作节律（每日 / 每周 SOP）</h2>
+        <span class="badge b-blue">照表巡检不遗漏</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" data-roles="risk,merch,fulfill,growth">
+          <h3>🌅 每日开班 15 分钟必做 6 件事</h3>
+          <ol>
+            <li><strong>先看顶栏小铃铛（通知与告警中心）</strong>：优先处理红色 <code>CRITICAL</code> 告警（低库存熔断停池、价格暴跌预警、Cover 逼近红线）。</li>
+            <li><strong>检查到期任务</strong>　刷新「后台任务调度」，核对心跳及到期积压。若重试持续增加或出现死信，按站点和单号核对支付渠道、原订单及资源占用。</li>
+            <li><strong>清积压折现单（折现审批与风控抽屉）</strong>：处理 <code>PENDING_APPROVAL</code> 与 <code>PENDING_2ND_SIGN</code> 单据，协调同事完成异员双签。</li>
+            <li><strong>扫履约待办（待买清单 &rarr; 发货工作台）</strong>：跟进先挂采购到货签收，督促仓库当日包裹盲发出库回填单号。</li>
+            <li><strong>核查反作弊待审（防羊毛与反作弊中心）</strong>：核查昨日新冒头的高分多号团伙，及时放行误杀或冻结羊毛号。</li>
+            <li><strong>盯核心大盘（经营损益宽表 + 资金储备）</strong>：确认全站/分轨 Cover &gt; 120%、各热卖卡包 Realised RTP 处于合理波动区间、营销托管池余额充足。</li>
+          </ol>
+        </div>
+
+        <div class="card" data-roles="merch,growth,risk">
+          <h3>📅 每周例行维护 5 件事</h3>
+          <ol>
+            <li><strong>巡检 SKU 价格有效期（商品库 + 外部行情）</strong>：提前续批快到期的站点 FMV 价格，防止到期后卡包无法编辑重上。</li>
+            <li><strong>热卖池提前补库存（主仓 WMS）</strong>：筛查 <code>pool_allocated_available &lt;= 15</code> 的热门 SKU，提前现货入库划拨，避免高峰期撞到 &le;5 自动停池。</li>
+            <li><strong>刷新营销内容（CMS + 营销中心）</strong>：检查周签下周排期、失效兑换码归档、轮播图与开屏公告排期更新。</li>
+            <li><strong>清理异步死信（异步事件中心）</strong>：确认 <code>DEAD_LETTER = 0</code>，如有临时抖动产生的死信及时批量重试清零。</li>
+            <li><strong>复盘单包毛利（Pack Studio + 经营宽表）</strong>：对长期偏离目标毛利或市场价大幅波动的卡包，下架调权升级新版本重新上架。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECTION 7: Troubleshooting -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-troubleshoot">
+      <div class="sec-head">
+        <h2><span class="sec-num">7</span> 高频报错与异常「一眼定位」排障速查表</h2>
+        <span class="badge b-amber">遇到报错先查这里，95% 自己就能解决</span>
+      </div>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:22%;">看到的现象 / 报错提示</th>
+              <th style="width:28%;">背后真实原因</th>
+              <th style="width:50%;">运营怎么立刻解决</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>看不到「调整扫描间隔」</strong></td>
+              <td>缺少超级管理员权限或调度写权限，或后端仍为旧版本。</td>
+              <td>先找「统一到期扫描器」。若仍显示旧运费清扫任务，请技术人员核对迁移 0024、服务版本及心跳。若保存时提示版本冲突，先刷新并核对他人修改，再决定是否保存。</td>
+            </tr>
+            <tr>
+              <td><strong>已过期却收到扣款通知</strong></td>
+              <td>付款回执迟到、金额币种不符或支付渠道仍在查证。</td>
+              <td>记录站点、支付单号、扣款时间和金额。进入「异常单与退款查证」核对原单。不要承诺已退款，不要重复补款或释放藏品。</td>
+            </tr>
+            <tr>
+              <td><strong>Mock 查不到验证码或收银台</strong></td>
+              <td>未发码、验证码失效、渠道不匹配，或 Mock 服务重启后内存会话已丢失。</td>
+              <td>核对邮箱或完整国际号码，按实际渠道选 WhatsApp 或 SMS。收银台使用支付尝试单号，不填包裹号。旧支付状态不明时先查原单，不要重复付款。</td>
+            </tr>
+            <tr>
+              <td><strong>Pack Studio 点击「发布上架」被拦</strong></td>
+              <td>常见 5 种门禁之一：净毛利 &lt; 5.5%、某张卡缺主图、站点 FMV 未批核/已过期、SKU 未选供货源或可抽库存不足、权重总和不等于 100%。</td>
+              <td>直接看发布报错弹窗列出的具体 SKU：缺价去 <code>商品库</code> 批核 FMV；缺货去 <code>主仓 WMS</code> 入库划拨并选 <code>IN_VAULT</code>；毛利低则提高单抽售价或降低神卡权重。</td>
+            </tr>
+            <tr>
+              <td><strong>热卖卡包突然自己停售下架了</strong></td>
+              <td>两种保护自动触发：① 池内某现货 SKU 可抽数跌到 <strong>&le; 5 张</strong>（低库存硬熔断）；② 外部行情监测到某高价值卡暴跌触发价格熔断。</td>
+              <td>先点右上角<strong>告警铃铛</strong>看原因：若是缺货，去 <code>主仓 WMS</code> 补货划拨后回 <code>Pack Studio</code> 复核重新上架；若是价格暴跌，先更新 FMV 调权后再发新版本（系统绝不会自动复活）。</td>
+            </tr>
+            <tr>
+              <td><strong>C 端玩家充值/折现提示「通道未开启或已关闭」</strong></td>
+              <td>该站点未发布对应策略（<code>TOPUP</code> / <code>CASHOUT</code>），或策略里通道 <code>enabled</code> 为关闭。</td>
+              <td>进入 <code>站点与公共配置 &rarr; 业务策略版本</code>，确认左上角选对站点，发布并开启对应通道即可秒生效。</td>
+            </tr>
+            <tr>
+              <td><strong>C 端抽卡或折现报 <code>503 SOLVENCY_GUARD_HOLD</code></strong></td>
+              <td>站点或某资金轨道（<code>FIAT</code> / <code>CRYPTO_USDT</code>）的现金储备覆盖率（Cover）跌破 <strong>110% 红线</strong>。</td>
+              <td>财务确认实打实准备金到位后，进入 <code>资金储备注资</code> 补充对应轨道储备金，Cover 回到 &ge;110% 后自动恢复。</td>
+            </tr>
+            <tr>
+              <td><strong>C 端点击充值/抽卡/领券弹出「请先验证手机号」</strong></td>
+              <td><code>ANTI_ABUSE</code> 策略开启了「写前强制验证唯一手机号」，这是正常的防羊毛拦截。</td>
+              <td>引导玩家在弹窗完成 WhatsApp/短信 OTP 验证即可（每个手机号仅可绑定 1 个账号）；若需临时关闭此门禁，超管可在 <code>业务策略版本 &rarr; ANTI_ABUSE</code> 调整开关。</td>
+            </tr>
+            <tr>
+              <td><strong>玩家注册收不到码 / 提示邮箱被拒绝</strong></td>
+              <td>使用了被风控黑名单拦截的一次性临时邮箱域名（如 10 分钟邮箱、guerrillamail 等）。</td>
+              <td>请玩家换用正规个人邮箱（Gmail / Outlook / iCloud / QQ 等）重新注册。</td>
+            </tr>
+            <tr>
+              <td><strong>玩家问：为什么体验金抽到的卡不能折现/发货？</strong></td>
+              <td>该卡来源血统为 <code>FREE_LOCKED</code>，属于未首充体验金资产。</td>
+              <td>引导玩家在 <code>/cashier</code> 完成一笔达到 <code>FIRST_DEPOSIT</code> 门槛（如 ฿100）的真实充值，系统将瞬间自动解锁该卡的折现与发货资格。</td>
+            </tr>
+            <tr>
+              <td><strong>折现单审核时提示「需要第二位审批员」或「不可取消」</strong></td>
+              <td>① 超过 <code>DUAL_2_OF_2</code> 阈值或命中反作弊红旗，需异员双签；② 订单已进入派发（<code>first_dispatched_at</code> 非空），永久禁止取消/驳回以防双付。</td>
+              <td>① 请另一位有 <code>cashout:approve</code> 权限的同事登录其账号点二审；② 已派发单据只能等待网关回调终态，若回调失败再走「失败改付」流程。</td>
+            </tr>
+            <tr>
+              <td><strong>玩家申请发货提示「当前邮编暂不支持配送」</strong></td>
+              <td>玩家填写的邮编未落在 <code>邮编运区与运费</code> 配置的任何区间内。</td>
+              <td>进入 <code>履约与采购 &rarr; 邮编运区与运费</code>，点「进入编辑」，核查是否有邮编漏段或前导零缺失，补齐保存即可。</td>
+            </tr>
+            <tr>
+              <td><strong>为什么「切换供货源」或「停用库位」点不动？</strong></td>
+              <td>① SKU 仍在热卖卡包中，禁止在售期间切换现货/先挂模式；② 库位里还有未清零实物库存，禁止停用。</td>
+              <td>① 先在 <code>Pack Studio</code> 停售关联卡包再切源；② 先把该库位库存移库/清零后再停用库位。</td>
+            </tr>
+            <tr>
+              <td><strong>修改双边汇率后没立即生效</strong></td>
+              <td>新汇率相对当前生效汇率波动幅度超过了 <strong>5%</strong>，自动进入 <code>2/2</code> 异员双签保护队列。</td>
+              <td>让另一位财务/风控管理员进入 <code>双边汇率与双签</code> 点「复核通过」后立即生效。</td>
+            </tr>
+            <tr>
+              <td><strong>营销活动领不到奖 / 宽表数据延迟</strong></td>
+              <td>① 绑定的营销托管预算池余额不足；② <code>异步事件中心</code> 有事件重试中或进入死信。</td>
+              <td>① 去 <code>概览与托管预算池</code> 发起双签注资；② 去 <code>异步事件中心</code> 筛选 <code>DEAD_LETTER</code> 勾选批量重试。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- SECTION 8: 8 Red Lines -->
+    <!-- ========================================================= -->
+    <section class="block" id="sec-redlines">
+      <div class="sec-head">
+        <h2><span class="sec-num">8</span> 运营绝对禁止触碰的 8 条安全红线</h2>
+        <span class="badge b-red">合规与资金零容忍</span>
+      </div>
+
+      <div class="callout danger">
+        <strong>🚨 请全体运营同学牢记以下 8 条铁律（系统大多已做技术强拦，但人工流程同样严禁绕过）：</strong>
+        <ol style="margin-top:8px;padding-left:18px;">
+          <li><strong>严禁公私账号混用或代点双签</strong>：异员双签（2/2）是防内部舞弊与误操作的最后防线，严禁把密码交给他人代审。</li>
+          <li><strong>严禁把外部通道 API Key 或玩家真实手机号/地址粘贴到工单群或备注框</strong>：所有后台备注均进审计日志，一律只用 <code>LPxxxxxxxx</code> 玩家号沟通。</li>
+          <li><strong>严禁上传带清晰 PSA/BGS 条码证号且绕过脱敏的卡图</strong>：防止外部爬虫倒查货源与假卡克隆。</li>
+          <li><strong>严禁对已熔断停池的卡包不查原因直接强行重新上架</strong>：必须先核实是库存不足还是市场暴跌，避免被套利党瞬间掏空。</li>
+          <li><strong>严禁在未收到真实银行退票确认（<code>FAILED_CONFIRMED</code>）前人工重复打款</strong>：防资金双付不可追回。</li>
+          <li><strong>严禁在营销托管预算池未实到账前虚增预算</strong>：营销成本必须可核算、可封顶。</li>
+          <li><strong>严禁在轮播图或公告弹窗填入第三方外链</strong>：系统仅放行站内白名单路由，防钓鱼劫持。</li>
+          <li><strong>严禁在未确认左上角目标站点的情况下批量发布策略/汇率/全站广播</strong>：切站先看左上角！</li>
+        </ol>
+      </div>
+    </section>
+
+    <footer>
+      <div>Luckplay 运营实战操作说明书 · 按 <code>S10.2</code> 修订 · Admin 8 组 27 页 · C 端 8 个业务路由</div>
+      <div>维护位置 <code>luckplay/luckplay-ops/docs/luckplay-operations-manual.html</code></div>
+    </footer>
+  </main>
+</div>
+
+<script>
+  // 1. Collapsible menu groups
+  function toggleGroup(headEl) {
+    const body = headEl.nextElementSibling;
+    const toggle = headEl.querySelector('.mg-toggle');
+    const collapsed = body.classList.toggle('collapsed');
+    toggle.textContent = collapsed ? '展开 ▾' : '收起 ▴';
+  }
+
+  // 2. Day 0 interactive checklist with localStorage persistence
+  const STORAGE_KEY = 'luckplay_ops_day0_checklist_v1';
+  const checks = Array.from(document.querySelectorAll('.step-check'));
+  const day0Text = document.getElementById('day0Text');
+  const day0Fill = document.getElementById('day0Fill');
+
+  function loadChecklist() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) {}
+    checks.forEach(cb => {
+      const id = cb.dataset.check;
+      cb.checked = !!saved[id];
+      cb.closest('.step-card').classList.toggle('done', cb.checked);
+    });
+    updateProgress();
+  }
+
+  function updateProgress() {
+    const done = checks.filter(c => c.checked).length;
+    const total = checks.length;
+    day0Text.textContent = `${done} / ${total} 步` + (done === total ? ' 🎉 已通关！' : '');
+    day0Fill.style.width = `${Math.round((done / total) * 100)}%`;
+  }
+
+  checks.forEach(cb => {
+    cb.addEventListener('change', () => {
+      cb.closest('.step-card').classList.toggle('done', cb.checked);
+      const saved = {};
+      checks.forEach(c => { saved[c.dataset.check] = c.checked; });
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch (e) {}
+      updateProgress();
+    });
+  });
+
+  document.getElementById('resetDay0').addEventListener('click', () => {
+    checks.forEach(c => {
+      c.checked = false;
+      c.closest('.step-card').classList.remove('done');
+    });
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    updateProgress();
+  });
+  loadChecklist();
+
+  // 3. Role Quick-Filter Highlight
+  const roleBtns = Array.from(document.querySelectorAll('.role-btn[data-role]'));
+  const roleTargets = Array.from(document.querySelectorAll('[data-roles]'));
+
+  roleBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      roleBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const role = btn.dataset.role;
+
+      // Expand all menu groups when filtering so matching cards are visible
+      if (role !== 'all') {
+        document.querySelectorAll('.mg-body.collapsed').forEach(b => {
+          b.classList.remove('collapsed');
+          b.previousElementSibling.querySelector('.mg-toggle').textContent = '收起 ▴';
+        });
+      }
+
+      roleTargets.forEach(el => {
+        if (role === 'all') {
+          el.classList.remove('dimmed', 'highlight');
+          return;
+        }
+        const roles = (el.dataset.roles || '').split(',').map(s => s.trim());
+        if (roles.includes(role)) {
+          el.classList.remove('dimmed');
+          el.classList.add('highlight');
+        } else {
+          el.classList.remove('highlight');
+          el.classList.add('dimmed');
+        }
+      });
+    });
+  });
+
+  // 4. Instant Keyword Search across all cards, steps, modules, bridges, and table rows
+  const searchInput = document.getElementById('globalSearch');
+  const searchCount = document.getElementById('searchCount');
+  const clearBtn = document.getElementById('clearSearch');
+  const searchableItems = Array.from(document.querySelectorAll('.card, .step-card, .mod-box, .bridge-card, tbody tr'));
+
+  function runSearch() {
+    const q = searchInput.value.trim().toLowerCase();
+    clearBtn.style.display = q ? 'inline-block' : 'none';
+    if (!q) {
+      searchCount.textContent = '';
+      searchableItems.forEach(el => {
+        el.style.display = '';
+        el.classList.remove('highlight');
+      });
+      return;
+    }
+
+    // Expand all groups before filtering
+    document.querySelectorAll('.mg-body.collapsed').forEach(b => {
+      b.classList.remove('collapsed');
+      b.previousElementSibling.querySelector('.mg-toggle').textContent = '收起 ▴';
+    });
+
+    let hits = 0;
+    let firstHit = null;
+    searchableItems.forEach(el => {
+      const txt = el.textContent.toLowerCase();
+      if (txt.includes(q)) {
+        el.style.display = '';
+        el.classList.add('highlight');
+        hits++;
+        if (!firstHit) firstHit = el;
+      } else {
+        el.style.display = 'none';
+        el.classList.remove('highlight');
+      }
+    });
+    searchCount.textContent = hits > 0 ? `命中 ${hits} 项` : '无匹配';
+    if (firstHit) {
+      firstHit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  let searchTimer = null;
+  searchInput.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 180);
+  });
+  clearBtn.addEventListener('click', () => {
+    searchInput.value = '';
+    runSearch();
+    searchInput.focus();
+  });
+
+  // 5. Sidebar active TOC highlight on scroll
+  const tocLinks = Array.from(document.querySelectorAll('.sidebar .toc-link'));
+  const sections = tocLinks
+    .map(a => document.querySelector(a.getAttribute('href')))
+    .filter(Boolean);
+
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY + 110;
+    let currentId = sections[0]?.id;
+    for (const sec of sections) {
+      if (sec.offsetTop <= y) currentId = sec.id;
+    }
+    tocLinks.forEach(a => {
+      a.classList.toggle('active', a.getAttribute('href') === '#' + currentId);
+    });
+  }, { passive: true });
+</script>
+</body>
+</html>

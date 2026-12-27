@@ -691,6 +691,7 @@
       '</div>';
     }
     if (kind === 'cashier') {
+      if (!state.exampleDeadline) state.exampleDeadline = Date.now() + 15000;
       return '<div class="lp-card" style="padding:22px;max-width:720px;margin:0 auto">' +
         '<div class="lp-sec-head" style="margin-bottom:14px"><div><h1 style="margin:0">充值中心</h1><p class="lp-muted" style="margin:4px 0 0">双轨充值（PromptPay 泰铢法币 / USDT TRC20），资金原子入账。</p></div><div style="text-align:right"><div class="lp-muted" style="font-size:12px">当前可用余额</div><strong class="num" style="font-size:20px">' + fmtMoney(state.balance) + '</strong></div></div>' +
         '<div class="lp-qty-pill-bar" style="display:grid;grid-template-columns:1fr 1fr;margin-bottom:16px">' +
@@ -698,13 +699,14 @@
           '<button type="button" class="lp-qty-chip' + (state.cashierRail === 'USDT' ? ' is-active' : '') + '" data-cashier-rail="USDT">USDT · TRC20 / BEP20</button>' +
         '</div>' +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">' +
+          '<div style="grid-column:1/-1">最近充值记录 · TH_PROMPTPAY <strong id="demo-expiry">已过期</strong></div>' +
           [100, 300, 500, 1000, 3000].map(function (amt) {
             return '<button type="button" class="lp-btn lp-btn-secondary" data-topup="' + amt + '" style="height:52px;font-weight:800">+ ' + fmtMoney(amt) + (state.cashierRail === 'USDT' ? ' (≈$' + (amt / 34).toFixed(1) + ')' : '') + '</button>';
           }).join('') +
         '</div>' +
       '</div>';
     }
-    return '<div class="lp-card" style="padding:20px"><h1>' + esc(tr('orders')) + '</h1><p class="lp-muted" style="margin:4px 0 14px">展示全部开包单号、公平验真票号、卖回/折现与物流合箱记录。</p>' +
+    return '<div class="lp-card" style="padding:20px"><div>运费支付 · 已过期，等待查证</div><h1>' + esc(tr('orders')) + '</h1><p class="lp-muted" style="margin:4px 0 14px">展示全部开包单号、公平验真票号、卖回/折现与物流合箱记录。</p>' +
       '<div style="display:grid;gap:8px">' + state.vault.slice(0, 8).map(function (v) {
         return '<div class="lp-demo-vault-row" style="grid-template-columns:52px minmax(0,1fr) auto;margin-bottom:0">' +
           '<img src="' + esc(v.sku.img) + '" alt="" style="width:46px;height:62px;object-fit:contain;border-radius:6px">' +
@@ -1013,6 +1015,16 @@
       }
       render();
     };
+    clearInterval(state.expiryTimer);
+    var expiry = document.getElementById('demo-expiry');
+    if (expiry) {
+      var tickExpiry = function () {
+        var left = Math.ceil((state.exampleDeadline - Date.now()) / 1000);
+        expiry.textContent = left > 0 ? '待支付 · ' + left + 's' : '已过期';
+        if (left <= 0) clearInterval(state.expiryTimer);
+      };
+      state.expiryTimer = setInterval(tickExpiry, 1000); tickExpiry();
+    }
     document.querySelectorAll('[data-cashier-rail]').forEach(function (b) {
       b.onclick = function () { state.cashierRail = b.getAttribute('data-cashier-rail'); render(); };
     });

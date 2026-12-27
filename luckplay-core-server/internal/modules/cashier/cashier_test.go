@@ -19,6 +19,7 @@ import (
 
 	"luckplay-core-server/internal/kernel/ledger"
 	platformdb "luckplay-core-server/internal/platform/db"
+	"luckplay-core-server/internal/platform/deadline"
 	"luckplay-core-server/internal/platform/idgen"
 )
 
@@ -391,6 +392,32 @@ VALUES (?, ?, ?, 'THB', 'NORMAL', 0, 0, '', '', 0, 'sys:test', 'sys:test', ?, ?)
 	repo := NewMySQLRepository(dbConn)
 	svc := NewService(repo, cfg, &stubPayinHub{}, gen, clock)
 
+	// A real generated task must close its payment and reject duplicate delivery.
+	exp, err := svc.CreateTopup(ctx, CreateTopupInput{UserID: userID, UserPublicUID: pubUID, SiteCode: siteCode, ChannelCode: "TH_PROMPTPAY", CreditAmountMinor: 35000, IdempotencyKey: "deadline-" + pubUID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond)
+	if _, err = dbConn.Exec("UPDATE br_payment_attempts SET pay_expires_at=? WHERE id=?", due, exp.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = dbConn.Exec("UPDATE sys_scheduled_tasks SET execute_at=?,status='PROCESSING',lease_token=42,locked_until=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE WHERE business_id=? AND task_type='TOPUP_EXPIRE' AND status='PENDING'", due, exp.ID); err != nil {
+		t.Fatal(err)
+	}
+	task := deadline.Task{Kind: deadline.Topup, Site: siteCode, BusinessID: exp.ID, At: due, Token: 42}
+	if err = dbConn.QueryRow("SELECT id,version FROM sys_scheduled_tasks WHERE business_id=? AND task_type='TOPUP_EXPIRE'", exp.ID).Scan(&task.ID, &task.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.ExpireTopup(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.ExpireTopup(ctx, task); !errors.Is(err, deadline.ErrStale) {
+		t.Fatal("duplicate delivery", err)
+	}
+	var closed string
+	if err = dbConn.QueryRow("SELECT status FROM br_payment_attempts WHERE id=?", exp.ID).Scan(&closed); err != nil || closed != StatusExpired {
+		t.Fatal(closed, err)
+	}
 	// Create 6 attempts (3 FIAT + 3 USDT), then settle all 6 + 5x duplicates concurrently (zero deadlocks!)
 	var attempts []PaymentAttempt
 	for i := 0; i < 6; i++ {

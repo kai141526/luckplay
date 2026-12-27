@@ -69,6 +69,7 @@
   "status.SETTLED": "สำเร็จ",
   "status.FAILED": "ล้มเหลว",
   "status.EXPIRED": "หมดอายุ",
+  "status.PAYMENT_EXPIRED": "หมดอายุ กำลังตรวจสอบการชำระเงิน",
   "status.LATE_PAID_REFUND_PENDING": "โอนช้า (รอคืนเงิน)",
   "status.AMOUNT_MISMATCH_HOLD": "ยอดไม่ตรง (ระงับตรวจสอบ)",
   "shell.siteClosedTitle": "ไซต์ยังไม่พร้อมให้บริการ",

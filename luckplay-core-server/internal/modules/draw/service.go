@@ -36,6 +36,9 @@ func NewService(repo Repository, idGen *idgen.Generator, seedEncKey []byte, reso
 	if clock == nil {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
+	if mysql, ok := repo.(*MySQLRepository); ok {
+		mysql.deadlineGen = idGen
+	}
 	return &Service{
 		repo:     repo,
 		idGen:    idGen,

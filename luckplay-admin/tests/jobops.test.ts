@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canEditDeadlinePoll,
   CUTOVER_MODE_META,
   formatDeltaBps,
   formatMicroUSDPrice,
@@ -9,6 +10,14 @@ import {
   validateJobScheduleDraft,
 } from '../src/modules/ops/jobOpsApi.ts';
 import { findNavItem } from '../src/app/menuConfig.ts';
+
+test('S10.2 only grants the global poll editor to authorized super admins', () => {
+  const job = 'core_shipping_timeout_sweeper';
+  assert.equal(canEditDeadlinePoll(job, true, true), true);
+  assert.equal(canEditDeadlinePoll(job, false, true), false);
+  assert.equal(canEditDeadlinePoll(job, true, false), false);
+  assert.equal(canEditDeadlinePoll('core_event_bus_worker', true, true), false);
+});
 
 test('S8.3 enforces read-only protection on CORE_READONLY and safe schedule bounds on BUSINESS_MANAGED', () => {
   assert.equal(isCoreJobReadOnly('CORE_READONLY'), true);

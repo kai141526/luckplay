@@ -64,6 +64,31 @@ func TestMySQLJobOpsReadOnlyGuardScheduleAndAntiReentrancy(t *testing.T) {
 	adminSvc := adminauth.NewService(authRepo, gen, adminauth.ServiceConfig{Clock: clock})
 	svc := jobops.NewService(db, gen, adminSvc, false, clock)
 
+	const code = "core_shipping_timeout_sweeper"
+	var version uint64
+	var original int
+	if err := db.QueryRow("SELECT version,poll_interval_seconds FROM sys_job_schedules WHERE job_code=?", code).Scan(&version, &original); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []int{-1, 6} {
+		if _, err := svc.UpdateSchedule(ctx, "adm:test", code, jobops.UpdateScheduleInput{PollIntervalSeconds: v, ExpectedVersion: version}); !errors.Is(err, jobops.ErrInvalidSchedule) {
+			t.Fatal(err)
+		}
+	}
+	input := jobops.UpdateScheduleInput{PollIntervalSeconds: 5, ExpectedVersion: version}
+	changed, e := svc.UpdateSchedule(ctx, "adm:test", code, input)
+	if e != nil || changed.PollIntervalSeconds != 5 {
+		t.Fatalf("poll edit %v %+v", e, changed)
+	}
+	if _, e = svc.UpdateSchedule(ctx, "adm:test", code, input); !errors.Is(e, jobops.ErrScheduleConflict) {
+		t.Fatal("stale version accepted", e)
+	}
+	if _, e = svc.UpdateSchedule(ctx, "adm:test", code, jobops.UpdateScheduleInput{PollIntervalSeconds: original, ExpectedVersion: version + 1}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = svc.TriggerJob(ctx, code, "MANUAL", "adm:test", nil); !errors.Is(e, jobops.ErrReadOnlyProtected) {
+		t.Fatal(e)
+	}
 	// 1. CORE_READONLY must reject both schedule edits and manual triggers with ErrReadOnlyProtected (403)
 	if _, err := svc.UpdateSchedule(ctx, "adm:test", "core_event_bus_worker", jobops.UpdateScheduleInput{
 		IsEnabled:    false,

@@ -190,8 +190,28 @@ func (s *Service) EmitAlert(ctx context.Context, in EmitAlertInput) (idgen.ID, e
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Serialize competing scanners on the specific dead letter. A completed
+	// notification and its outbox entry are committed before another instance checks.
+	if refType == "SCHEDULED_TASK" && cat == "DEADLINE_FAILED" {
+		var locked string
+		err = tx.QueryRowContext(ctx, "SELECT id FROM sys_scheduled_tasks WHERE id=? AND site_code=? AND status='DEAD_LETTER' AND CONCAT('deadline:',id,':',version)=? FOR UPDATE", refID, site, dedupKey).Scan(&locked)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		var existing idgen.ID
+		err = tx.QueryRowContext(ctx, "SELECT id FROM sys_risk_alerts WHERE site_code=? AND dedup_key=? LIMIT 1", site, dedupKey).Scan(&existing)
+		if err == nil {
+			return existing, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO sys_risk_alerts (
+  INSERT INTO sys_risk_alerts (
 			id, site_code, category, template_code, severity, ref_type, ref_id,
 			title_snapshot, body_snapshot, target_view, target_params_json, dedup_key,
 			detail_json, status, is_delete, create_by, update_by, created_at, updated_at
@@ -371,26 +391,26 @@ func (s *Service) loadVisibleAlerts(ctx context.Context, ac adminauth.AuthContex
 
 	for rows.Next() {
 		var (
-			id           uint64
-			siteCode     string
-			category     string
-			tplCode      string
-			severity     string
-			refType      string
-			refID        string
-			titleSnap    string
-			bodySnap     string
-			targetView   string
-			paramsRaw    []byte
-			detailRaw    []byte
-			status       string
-			ackedBy      sql.NullInt64
-			ackedAt      sql.NullTime
-			resolvedBy   sql.NullInt64
-			resolvedAt   sql.NullTime
-			resolveNote  string
-			createdAt    time.Time
-			readByMeInt  int
+			id          uint64
+			siteCode    string
+			category    string
+			tplCode     string
+			severity    string
+			refType     string
+			refID       string
+			titleSnap   string
+			bodySnap    string
+			targetView  string
+			paramsRaw   []byte
+			detailRaw   []byte
+			status      string
+			ackedBy     sql.NullInt64
+			ackedAt     sql.NullTime
+			resolvedBy  sql.NullInt64
+			resolvedAt  sql.NullTime
+			resolveNote string
+			createdAt   time.Time
+			readByMeInt int
 		)
 		if err := rows.Scan(
 			&id, &siteCode, &category, &tplCode, &severity, &refType, &refID,
@@ -805,11 +825,11 @@ func (s *Service) ListAudienceOptions(ctx context.Context) (AudienceOptionsDTO, 
 	}
 	for oRows.Next() {
 		var (
-			id        uint64
-			username  string
-			dispName  string
-			isSuper   int
-			sitesRaw  []byte
+			id       uint64
+			username string
+			dispName string
+			isSuper  int
+			sitesRaw []byte
 		)
 		if err := oRows.Scan(&id, &username, &dispName, &isSuper, &sitesRaw); err != nil {
 			_ = oRows.Close()
@@ -1491,17 +1511,17 @@ type rowScanner interface {
 
 func scanTemplate(r rowScanner) (TemplateDTO, error) {
 	var (
-		id            uint64
-		tpl           TemplateDTO
-		allowedRaw    []byte
-		titleRaw      []byte
-		bodyRaw       []byte
-		rolesRaw      []byte
-		extraOpsRaw   []byte
-		channelsRaw   []byte
-		lockedInt     int
-		enabledInt    int
-		updatedAt     time.Time
+		id          uint64
+		tpl         TemplateDTO
+		allowedRaw  []byte
+		titleRaw    []byte
+		bodyRaw     []byte
+		rolesRaw    []byte
+		extraOpsRaw []byte
+		channelsRaw []byte
+		lockedInt   int
+		enabledInt  int
+		updatedAt   time.Time
 	)
 	if err := r.Scan(
 		&id, &tpl.TemplateCode, &tpl.DisplayName, &tpl.Severity, &tpl.TargetView,
@@ -1525,13 +1545,13 @@ func scanTemplate(r rowScanner) (TemplateDTO, error) {
 
 func scanChannel(r rowScanner) (ChannelDTO, error) {
 	var (
-		id          uint64
-		ch          ChannelDTO
-		cfgRaw      []byte
-		enabledInt  int
-		checkedAt   sql.NullTime
-		testAt      sql.NullTime
-		updatedAt   time.Time
+		id         uint64
+		ch         ChannelDTO
+		cfgRaw     []byte
+		enabledInt int
+		checkedAt  sql.NullTime
+		testAt     sql.NullTime
+		updatedAt  time.Time
 	)
 	if err := r.Scan(
 		&id, &ch.ChannelCode, &ch.DisplayName, &ch.ProviderNote, &ch.AdapterMode, &ch.MinSeverity,

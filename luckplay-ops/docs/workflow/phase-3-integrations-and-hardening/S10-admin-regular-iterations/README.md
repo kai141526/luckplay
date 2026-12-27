@@ -7,3 +7,5 @@
 
 ## 子切片顺序
 1. [S10.1 管理员、角色、菜单与授权站点管理页](S10.1-admin-rbac-operators-roles-menus.md)（`HIGH`）
+
+2. [S10.2 统一到期任务、订单过期与调度中心](S10.2-scheduled-tasks-and-expiry.md)（HIGH，迁移 0024，含 Web、Admin 与双端原型）

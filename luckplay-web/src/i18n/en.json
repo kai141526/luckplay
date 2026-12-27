@@ -69,6 +69,7 @@
   "status.SETTLED": "Settled",
   "status.FAILED": "Failed",
   "status.EXPIRED": "Expired",
+  "status.PAYMENT_EXPIRED": "Expired, verifying payment",
   "status.LATE_PAID_REFUND_PENDING": "Late Paid (Refund Pending)",
   "status.AMOUNT_MISMATCH_HOLD": "Amount Mismatch Hold",
   "shell.siteClosedTitle": "Site not configured or temporarily closed",

@@ -26,16 +26,16 @@ type memUserState struct {
 
 // MemoryRepository is a concurrency-safe in-memory Repository for pure unit tests and no-DB local runs.
 type MemoryRepository struct {
-	mu           sync.RWMutex
-	users        map[idgen.ID]*memUserState
-	wallets      map[idgen.ID]*ledger.Account
-	lotEntries   []WalletLotEntry
-	railNets     map[string]*ledger.RailWatermarkState
-	railEvents   []RailDepositEvent
-	attemptsByID map[idgen.ID]*PaymentAttempt
-	attemptByNo  map[string]idgen.ID
-	attemptIdem  map[string]idgen.ID
-	providerTxs  map[string]idgen.ID
+	mu                 sync.RWMutex
+	users              map[idgen.ID]*memUserState
+	wallets            map[idgen.ID]*ledger.Account
+	lotEntries         []WalletLotEntry
+	railNets           map[string]*ledger.RailWatermarkState
+	railEvents         []RailDepositEvent
+	attemptsByID       map[idgen.ID]*PaymentAttempt
+	attemptByNo        map[string]idgen.ID
+	attemptIdem        map[string]idgen.ID
+	providerTxs        map[string]idgen.ID
 	solvencyMap        map[string]*solvency.SiteState
 	railCovers         map[string]*solvency.RailCoverBucket
 	outboxEvents       []OutboxEventRow
@@ -298,7 +298,7 @@ func (m *MemoryRepository) SettlePayinCallbackTx(_ context.Context, p SettleAtte
 	}
 
 	// Late-paid check (provider timestamp OR Zone 2 server clock past expiry OR already EXPIRED)
-	if att.Status == StatusExpired || p.PaidAtUTC.UTC().After(att.PayExpiresAt.UTC()) || p.NowUTC.UTC().After(att.PayExpiresAt.UTC()) {
+	if att.Status == StatusExpired || !p.PaidAtUTC.UTC().Before(att.PayExpiresAt.UTC()) || !p.NowUTC.UTC().Before(att.PayExpiresAt.UTC()) {
 		att.Status = StatusLatePaidRefundPending
 		att.ProviderCode = effectiveProvCode
 		att.ProviderTxID = provTxID

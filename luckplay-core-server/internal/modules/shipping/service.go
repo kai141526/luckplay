@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"luckplay-core-server/internal/platform/deadline"
 	"math/big"
 	"sort"
 	"strconv"
@@ -634,7 +635,7 @@ func (s *Service) CreateParcel(ctx context.Context, siteCode string, userID idge
 		if err != nil {
 			return CreateParcelResponse{}, err
 		}
-		exp := now.Add(ShippingPayTTLMinutes * time.Minute)
+		exp := now.Add(ShippingPayTTLMinutes * time.Minute).Truncate(time.Microsecond)
 		payExpiresAt = &exp
 		payAttemptID = &attID
 		payAttemptNo = attNo
@@ -793,6 +794,17 @@ func (s *Service) CreateParcel(ctx context.Context, siteCode string, userID idge
 		}
 	}
 
+	// If a pending parcel is cancelled, re-arm the original item deadline on return.
+	for _, it := range lockedItems {
+		if err := deadline.Cancel(ctx, tx, deadline.Vault, siteCode, it.ID, actor); err != nil {
+			return CreateParcelResponse{}, err
+		}
+	}
+	if payExpiresAt != nil {
+		if err := deadline.Schedule(ctx, tx, s.idGen, deadline.Shipping, siteCode, parcelID, *payExpiresAt, actor); err != nil {
+			return CreateParcelResponse{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return CreateParcelResponse{}, err
 	}
@@ -893,12 +905,18 @@ func (s *Service) abortFailedPayinInit(ctx context.Context, parcelID, attemptID,
 			if _, _, err := s.vaultDisp.TransitionAndReleaseOnce(ctx, tx, it, vaultdisp.StatusKept, "", "sys:shipping_abort", now); err != nil {
 				return err
 			}
+			if err := deadline.Schedule(ctx, tx, s.idGen, deadline.Vault, it.SiteCode, it.ID, it.ShipDeadlineAt, deadline.Actor); err != nil {
+				return err
+			}
 		}
 	}
 	if s.benefitPort != nil {
 		if err := s.benefitPort.ReleaseLockedShippingVoucherTx(ctx, tx, parcelID, "sys:shipping_abort", now); err != nil {
 			return err
 		}
+	}
+	if err := deadline.Cancel(ctx, tx, deadline.Shipping, siteCode, parcelID, deadline.Actor); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -909,6 +927,10 @@ func (s *Service) abortFailedPayinInit(ctx context.Context, parcelID, attemptID,
 // - Late payment after pay_expires_at or CANCELLED_UNPAID marks LATE_PAID_REFUND_PENDING + Outbox and NEVER ships.
 // - On-time SUCCEEDED transitions vault items SHIP_PAYMENT_PENDING -> SHIP_LOCKED and parcel -> UNREDEEMED or AWAITING_PROCUREMENT (+ procurement tasks).
 func (s *Service) ProcessShippingPaymentCallback(ctx context.Context, attempt cashier.PaymentAttempt, cb cashier.PayinCallbackMessage, paidAtUTC time.Time) (cashier.SettlementOutcome, error) {
+	return s.processShippingPayment(ctx, attempt, cb, paidAtUTC, nil)
+}
+
+func (s *Service) processShippingPayment(ctx context.Context, attempt cashier.PaymentAttempt, cb cashier.PayinCallbackMessage, paidAtUTC time.Time, task *deadline.Task) (cashier.SettlementOutcome, error) {
 	now := s.clock().UTC()
 	actor := "sys:shipping_payin_worker"
 
@@ -974,6 +996,28 @@ func (s *Service) ProcessShippingPaymentCallback(ctx context.Context, attempt ca
 		return cashier.SettlementOutcome{}, err
 	}
 	pStatus := ParcelStatus(pStatusStr)
+	// Read the database clock after acquiring both locks, including time spent waiting.
+	var dbNow time.Time
+	if err := tx.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6)").Scan(&dbNow); err != nil {
+		return cashier.SettlementOutcome{}, err
+	}
+	if dbNow.After(now) {
+		now = dbNow
+	}
+	if task != nil && (task.BusinessID != parcelID || task.Site != attempt.SiteCode || !attPayExp.Equal(task.At)) {
+		return cashier.SettlementOutcome{}, deadline.ErrStale
+	}
+	commitPayment := func() error {
+		if task != nil {
+			if err := task.Finish(ctx, tx); err != nil {
+				return err
+			}
+			task.Token = 0
+		} else if err := deadline.Cancel(ctx, tx, deadline.Shipping, attempt.SiteCode, parcelID, actor); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 
 	type pItemRow struct {
 		ID           idgen.ID
@@ -1032,7 +1076,7 @@ func (s *Service) ProcessShippingPaymentCallback(ctx context.Context, attempt ca
 				return cashier.SettlementOutcome{}, err
 			}
 		}
-		if err := tx.Commit(); err != nil {
+		if err := commitPayment(); err != nil {
 			return cashier.SettlementOutcome{}, err
 		}
 		return cashier.SettlementOutcome{AttemptID: attempt.ID, AttemptNo: attempt.AttemptNo, FinalStatus: cashier.StatusFailed}, nil
@@ -1048,14 +1092,14 @@ func (s *Service) ProcessShippingPaymentCallback(ctx context.Context, attempt ca
 			WHERE id = ?`, cb.ProviderCode, cb.ProviderTxID, paidAtUTC, actor, now, attempt.ID); err != nil {
 			return cashier.SettlementOutcome{}, err
 		}
-		if err := tx.Commit(); err != nil {
+		if err := commitPayment(); err != nil {
 			return cashier.SettlementOutcome{}, err
 		}
 		return cashier.SettlementOutcome{AttemptID: attempt.ID, AttemptNo: attempt.AttemptNo, FinalStatus: cashier.StatusAmountMismatchHold}, nil
 	}
 
 	// Late payment protection (S5.3): paid after 30m deadline OR parcel already closed -> NEVER ship, register original-method refund
-	if paidAtUTC.After(attPayExp.UTC()) || pStatus != ParcelPendingPayment || attStatus == cashier.StatusExpired || attStatus == cashier.StatusFailed {
+	if !paidAtUTC.Before(attPayExp.UTC()) || !now.Before(attPayExp.UTC()) || pStatus != ParcelPendingPayment || attStatus == cashier.StatusExpired || attStatus == cashier.StatusFailed {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE br_payment_attempts
 			SET status = 'LATE_PAID_REFUND_PENDING', provider_code = ?, provider_tx_id = ?,
@@ -1080,7 +1124,7 @@ func (s *Service) ProcessShippingPaymentCallback(ctx context.Context, attempt ca
 		}, actor, now); err != nil {
 			return cashier.SettlementOutcome{}, err
 		}
-		if err := tx.Commit(); err != nil {
+		if err := commitPayment(); err != nil {
 			return cashier.SettlementOutcome{}, err
 		}
 		return cashier.SettlementOutcome{AttemptID: attempt.ID, AttemptNo: attempt.AttemptNo, FinalStatus: cashier.StatusLatePaidRefundPending}, nil
@@ -1151,7 +1195,7 @@ func (s *Service) ProcessShippingPaymentCallback(ctx context.Context, attempt ca
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
+	if err := commitPayment(); err != nil {
 		return cashier.SettlementOutcome{}, err
 	}
 	return cashier.SettlementOutcome{AttemptID: attempt.ID, AttemptNo: attempt.AttemptNo, FinalStatus: cashier.StatusSettled}, nil
@@ -1176,6 +1220,9 @@ func (s *Service) releaseUnpaidParcelInTx(ctx context.Context, tx *sql.Tx, parce
 			if _, _, err := s.vaultDisp.TransitionAndReleaseOnce(ctx, tx, it, vaultdisp.StatusKept, "", actor, now); err != nil {
 				return err
 			}
+			if err := deadline.Schedule(ctx, tx, s.idGen, deadline.Vault, it.SiteCode, it.ID, it.ShipDeadlineAt, deadline.Actor); err != nil {
+				return err
+			}
 		}
 	}
 	if s.benefitPort != nil {
@@ -1186,10 +1233,29 @@ func (s *Service) releaseUnpaidParcelInTx(ctx context.Context, tx *sql.Tx, parce
 	return nil
 }
 
+// The provider query runs without locks. An inconclusive response must retry,
+// never release a parcel solely because the payment timer reached zero.
+func (s *Service) ExpirePayment(ctx context.Context, t deadline.Task) error {
+	p, err := s.reconcileDeadline(ctx, t.BusinessID, deadline.Actor, &t)
+	if err != nil {
+		return err
+	}
+	if t.Token == 0 {
+		return nil
+	}
+	if p.Status == ParcelPendingPayment {
+		return ErrProviderUnavailable
+	}
+	return t.Complete(ctx, s.db)
+}
+
 // ReconcileExpiredParcel (S5.3 30-minute timeout guard):
 // Queries external-hub lock-free FIRST; ONLY releases vault items back to KEPT (without extending ship_deadline_at)
 // when provider explicitly confirms CLOSED_UNPAID or FAILED.
 func (s *Service) ReconcileExpiredParcel(ctx context.Context, parcelID idgen.ID, actor string) (ParcelSummary, error) {
+	return s.reconcileDeadline(ctx, parcelID, actor, nil)
+}
+func (s *Service) reconcileDeadline(ctx context.Context, parcelID idgen.ID, actor string, task *deadline.Task) (ParcelSummary, error) {
 	var userID idgen.ID
 	var siteCode, statusStr string
 	var attID sql.NullInt64
@@ -1201,6 +1267,9 @@ func (s *Service) ReconcileExpiredParcel(ctx context.Context, parcelID idgen.ID,
 			return ParcelSummary{}, ErrParcelNotFound
 		}
 		return ParcelSummary{}, err
+	}
+	if task != nil && (siteCode != task.Site || !payExp.Valid || !payExp.Time.Equal(task.At)) {
+		return ParcelSummary{}, deadline.ErrStale
 	}
 	if ParcelStatus(statusStr) != ParcelPendingPayment || !attID.Valid {
 		return s.GetParcelSummaryByID(ctx, userID, parcelID)
@@ -1237,13 +1306,16 @@ func (s *Service) ReconcileExpiredParcel(ctx context.Context, parcelID idgen.ID,
 		return ParcelSummary{}, fmt.Errorf("%w: %v", ErrProviderUnavailable, err)
 	}
 
+	if qResp.AttemptNo != attempt.AttemptNo {
+		return ParcelSummary{}, ErrProviderUnavailable
+	}
 	switch strings.ToUpper(strings.TrimSpace(qResp.Status)) {
 	case "PAID":
 		paidAt := now
 		if t, parseErr := time.Parse(time.RFC3339, qResp.PaidAtUTC); parseErr == nil {
 			paidAt = t.UTC()
 		}
-		_, err := s.ProcessShippingPaymentCallback(ctx, attempt, cashier.PayinCallbackMessage{
+		_, err := s.processShippingPayment(ctx, attempt, cashier.PayinCallbackMessage{
 			ProviderCode:    qResp.ProviderCode,
 			ProviderTxID:    qResp.ProviderTxID,
 			AttemptNo:       attempt.AttemptNo,
@@ -1254,7 +1326,7 @@ func (s *Service) ReconcileExpiredParcel(ctx context.Context, parcelID idgen.ID,
 			WireAmountMinor: qResp.WireAmountMinor,
 			Status:          "SUCCEEDED",
 			PaidAtUTC:       paidAt.Format(time.RFC3339),
-		}, paidAt)
+		}, paidAt, task)
 		if err != nil {
 			return ParcelSummary{}, err
 		}
@@ -1292,7 +1364,7 @@ func (s *Service) ReconcileExpiredParcel(ctx context.Context, parcelID idgen.ID,
 			return ParcelSummary{}, err
 		}
 		var curPStatus string
-		if err := tx.QueryRowContext(ctx, `SELECT status FROM br_shipment_parcels WHERE id = ? FOR UPDATE`, parcelID).Scan(&curPStatus); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT status FROM br_shipment_parcels WHERE id = ? AND site_code=? AND payment_attempt_id=? AND pay_expires_at=? AND pay_expires_at<=? FOR UPDATE`, parcelID, siteCode, attempt.ID, payExp.Time, now).Scan(&curPStatus); err != nil {
 			return ParcelSummary{}, err
 		}
 		// P1-1 fix: Strictly lock Layer 2 br_shipment_parcel_items(id ASC) BEFORE Layer 3 br_vault_items!
@@ -1309,7 +1381,10 @@ func (s *Service) ReconcileExpiredParcel(ctx context.Context, parcelID idgen.ID,
 		if err != nil {
 			return ParcelSummary{}, err
 		}
-		if curAttStatus == cashier.StatusPendingPay || curAttStatus == cashier.StatusInitiated {
+		if ParcelStatus(curPStatus) != ParcelPendingPayment || (curAttStatus != cashier.StatusPendingPay && curAttStatus != cashier.StatusInitiated) {
+			return ParcelSummary{}, ErrProviderUnavailable
+		}
+		{
 			newAtt := cashier.StatusExpired
 			if strings.EqualFold(qResp.Status, "FAILED") {
 				newAtt = cashier.StatusFailed
@@ -1325,6 +1400,12 @@ func (s *Service) ReconcileExpiredParcel(ctx context.Context, parcelID idgen.ID,
 			if err := s.releaseUnpaidParcelInTx(ctx, tx, parcelID, lockedVault, actor, now); err != nil {
 				return ParcelSummary{}, err
 			}
+		}
+		if task != nil {
+			if err := task.Finish(ctx, tx); err != nil {
+				return ParcelSummary{}, err
+			}
+			task.Token = 0
 		}
 		if err := tx.Commit(); err != nil {
 			return ParcelSummary{}, err
@@ -1457,7 +1538,7 @@ const parcelSummarySelect = `
 	p.box_fee_minor, p.piece_fee_minor, p.insurance_rate_bps, p.insurance_min_minor, p.insurance_fee_minor,
 	p.voucher_discount_minor, p.gateway_fee_minor, p.payable_fee_minor,
 	p.refunded_freight_minor, p.refunded_insurance_minor, p.payment_kind, p.shipping_channel_code,
-	p.payment_attempt_id, COALESCE(pa.attempt_no, ''), COALESCE(pa.cashier_url, ''), p.pay_expires_at,
+	p.payment_attempt_id, COALESCE(pa.attempt_no, ''), IF(p.status='PENDING_PAYMENT' AND p.pay_expires_at>UTC_TIMESTAMP(6),COALESCE(pa.cashier_url, ''),''), p.pay_expires_at,
 	p.claim_token_hint, p.claim_status, p.preview_items_json,
 	p.tracking_no, p.carrier_code, p.actual_carrier_cost_minor, p.carrier_cost_currency,
 	p.shipped_at, p.status,

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"luckplay-core-server/internal/platform/deadline"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ const (
 )
 
 var (
+	ErrScheduleConflict  = errors.New("jobops: schedule version changed; refresh and retry")
 	ErrJobNotFound       = errors.New("jobops: job not found")
 	ErrReadOnlyProtected = errors.New("jobops: core infrastructure worker is read-only and cannot be modified or stopped")
 	ErrInvalidSchedule   = errors.New("jobops: invalid schedule configuration or below minimum safe interval")
@@ -36,26 +38,27 @@ var (
 type JobHandler func(ctx context.Context, triggerSource string, actor string) (map[string]any, error)
 
 type JobScheduleDTO struct {
-	ID                 string            `json:"id"`
-	JobCode            string            `json:"job_code"`
-	JobTier            string            `json:"job_tier"`
-	DomainCode         string            `json:"domain_code"`
-	TitleI18n          map[string]string `json:"title_i18n"`
-	DescI18n           map[string]string `json:"desc_i18n"`
-	IsEnabled          bool              `json:"is_enabled"`
-	ScheduleMode       string            `json:"schedule_mode"`
-	DailyHHMM          string            `json:"daily_hhmm"`
-	IntervalMinutes    int               `json:"interval_minutes"`
-	MinIntervalMinutes int               `json:"min_interval_minutes"`
-	IANATimezone       string            `json:"iana_timezone"`
-	LastRunAt          string            `json:"last_run_at,omitempty"`
-	LastStatus         string            `json:"last_status"`
-	LastDurationMs     int64             `json:"last_duration_ms"`
-	LastError          string            `json:"last_error,omitempty"`
-	LastStats          map[string]any    `json:"last_stats"`
-	NextRunAt          string            `json:"next_run_at,omitempty"`
-	HandlerReady       bool              `json:"handler_ready"`
-	Version            int64             `json:"version"`
+	PollIntervalSeconds int               `json:"poll_interval_seconds,omitempty"`
+	ID                  string            `json:"id"`
+	JobCode             string            `json:"job_code"`
+	JobTier             string            `json:"job_tier"`
+	DomainCode          string            `json:"domain_code"`
+	TitleI18n           map[string]string `json:"title_i18n"`
+	DescI18n            map[string]string `json:"desc_i18n"`
+	IsEnabled           bool              `json:"is_enabled"`
+	ScheduleMode        string            `json:"schedule_mode"`
+	DailyHHMM           string            `json:"daily_hhmm"`
+	IntervalMinutes     int               `json:"interval_minutes"`
+	MinIntervalMinutes  int               `json:"min_interval_minutes"`
+	IANATimezone        string            `json:"iana_timezone"`
+	LastRunAt           string            `json:"last_run_at,omitempty"`
+	LastStatus          string            `json:"last_status"`
+	LastDurationMs      int64             `json:"last_duration_ms"`
+	LastError           string            `json:"last_error,omitempty"`
+	LastStats           map[string]any    `json:"last_stats"`
+	NextRunAt           string            `json:"next_run_at,omitempty"`
+	HandlerReady        bool              `json:"handler_ready"`
+	Version             int64             `json:"version"`
 }
 
 type JobRunDTO struct {
@@ -73,11 +76,13 @@ type JobRunDTO struct {
 }
 
 type UpdateScheduleInput struct {
-	IsEnabled       bool   `json:"is_enabled"`
-	ScheduleMode    string `json:"schedule_mode"` // DAILY_TIME | INTERVAL_MINUTES
-	DailyHHMM       string `json:"daily_hhmm"`
-	IntervalMinutes int    `json:"interval_minutes"`
-	IANATimezone    string `json:"iana_timezone"`
+	PollIntervalSeconds int    `json:"poll_interval_seconds,omitempty"`
+	ExpectedVersion     uint64 `json:"expected_version,omitempty"`
+	IsEnabled           bool   `json:"is_enabled"`
+	ScheduleMode        string `json:"schedule_mode"` // DAILY_TIME | INTERVAL_MINUTES
+	DailyHHMM           string `json:"daily_hhmm"`
+	IntervalMinutes     int    `json:"interval_minutes"`
+	IANATimezone        string `json:"iana_timezone"`
 }
 
 type Service struct {
@@ -175,7 +180,7 @@ func (s *Service) ListJobs(ctx context.Context) (coreWorkers []JobScheduleDTO, b
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, job_code, job_tier, domain_code, title_i18n, desc_i18n,
 		       is_enabled, schedule_mode, daily_hhmm, interval_minutes, min_interval_minutes, iana_timezone,
-		       last_run_at, last_status, last_duration_ms, last_error, last_stats_json, next_run_at, version
+		       last_run_at, last_status, last_duration_ms, last_error, last_stats_json, next_run_at, version,COALESCE(poll_interval_seconds,0)
 		FROM sys_job_schedules
 		WHERE is_delete = 0
 		ORDER BY id ASC`)
@@ -195,7 +200,7 @@ func (s *Service) ListJobs(ctx context.Context) (coreWorkers []JobScheduleDTO, b
 		var lastRun, nextRun sql.NullTime
 		if err := rows.Scan(&id, &j.JobCode, &j.JobTier, &j.DomainCode, &titleRaw, &descRaw,
 			&enInt, &j.ScheduleMode, &j.DailyHHMM, &j.IntervalMinutes, &j.MinIntervalMinutes, &j.IANATimezone,
-			&lastRun, &j.LastStatus, &j.LastDurationMs, &j.LastError, &statsRaw, &nextRun, &j.Version); err != nil {
+			&lastRun, &j.LastStatus, &j.LastDurationMs, &j.LastError, &statsRaw, &nextRun, &j.Version, &j.PollIntervalSeconds); err != nil {
 			return nil, nil, err
 		}
 		j.ID = strconv.FormatUint(id, 10)
@@ -227,6 +232,34 @@ func (s *Service) ListJobs(ctx context.Context) (coreWorkers []JobScheduleDTO, b
 // enrichCoreWorkerHealth queries lightweight live health counters for read-only core infrastructure workers.
 func (s *Service) enrichCoreWorkerHealth(ctx context.Context, j *JobScheduleDTO) {
 	now := s.clock().UTC()
+	if j.JobCode == deadline.JobCode {
+		// Never synthesize a current heartbeat for a stopped worker.
+		heartbeat, err := time.Parse(time.RFC3339, j.LastRunAt)
+		j.LastStatus = "DEGRADED"
+		var pending, due, retries, dead, lag int64
+		scope := ""
+		var args []any
+		if ac, ok := adminauth.FromContext(ctx); ok && !ac.Operator.IsSuperAdmin {
+			scope = " AND 1=0"
+			if len(ac.Operator.AllowedSites) > 0 {
+				scope = " AND site_code IN (" + strings.TrimSuffix(strings.Repeat("?,", len(ac.Operator.AllowedSites)), ",") + ")"
+				for _, site := range ac.Operator.AllowedSites {
+					args = append(args, site)
+				}
+			}
+		}
+		errStats := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(status='PENDING'),0),COALESCE(SUM(status IN ('PENDING','RETRY_WAIT') AND next_run_at<=UTC_TIMESTAMP(6)),0),
+ COALESCE(SUM(status='RETRY_WAIT'),0),COALESCE(SUM(status='DEAD_LETTER'),0),
+ COALESCE(TIMESTAMPDIFF(SECOND,MIN(IF(status IN ('PENDING','RETRY_WAIT','PROCESSING') AND execute_at<=UTC_TIMESTAMP(6),execute_at,NULL)),UTC_TIMESTAMP(6)),0)
+ FROM sys_scheduled_tasks WHERE status IN ('PENDING','PROCESSING','RETRY_WAIT','DEAD_LETTER')`+scope, args...).Scan(&pending, &due, &retries, &dead, &lag)
+		if errStats == nil {
+			j.LastStats = map[string]any{"pending": pending, "overdue": due, "retry_wait": retries, "dead_letter": dead, "oldest_seconds": lag}
+		}
+		if errStats == nil && err == nil && now.Sub(heartbeat) < 30*time.Second && dead == 0 && lag < 30 {
+			j.LastStatus = "HEALTHY"
+		}
+		return
+	}
 	j.LastRunAt = now.Format(time.RFC3339)
 	switch j.JobCode {
 	case "core_event_bus_worker":
@@ -247,15 +280,6 @@ func (s *Service) enrichCoreWorkerHealth(ctx context.Context, j *JobScheduleDTO)
 		} else {
 			j.LastStatus = "HEALTHY"
 		}
-	case "core_shipping_timeout_sweeper":
-		var pendingShip int
-		_ = s.db.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM br_shipment_parcels
-			WHERE status = 'PENDING_PAYMENT' AND is_delete = 0`).Scan(&pendingShip)
-		j.LastStats = map[string]any{
-			"pending_payment_parcels": pendingShip,
-		}
-		j.LastStatus = "HEALTHY"
 	case "core_nats_payment_consumers":
 		var settled24h int
 		_ = s.db.QueryRowContext(ctx, `
@@ -290,6 +314,32 @@ func (s *Service) UpdateSchedule(ctx context.Context, actor, jobCode string, in 
 	}
 	if err != nil {
 		return JobScheduleDTO{}, err
+	}
+	if code == deadline.JobCode && in.PollIntervalSeconds != 0 {
+		if in.PollIntervalSeconds < 1 || in.PollIntervalSeconds > 5 || in.ExpectedVersion == 0 || in.ScheduleMode != "" || in.IntervalMinutes != 0 || in.DailyHHMM != "" || in.IANATimezone != "" || in.IsEnabled {
+			return JobScheduleDTO{}, ErrInvalidSchedule
+		}
+		res, e := s.db.ExecContext(ctx, "UPDATE sys_job_schedules SET poll_interval_seconds=?,version=version+1,update_by=?,updated_at=UTC_TIMESTAMP(6) WHERE job_code=? AND version=? AND is_delete=0", in.PollIntervalSeconds, actor, code, in.ExpectedVersion)
+		if e != nil {
+			return JobScheduleDTO{}, e
+		}
+		n, e := res.RowsAffected()
+		if e != nil {
+			return JobScheduleDTO{}, e
+		}
+		if n != 1 {
+			return JobScheduleDTO{}, ErrScheduleConflict
+		}
+		jobs, _, e := s.ListJobs(ctx)
+		if e != nil {
+			return JobScheduleDTO{}, e
+		}
+		for _, j := range jobs {
+			if j.JobCode == code {
+				return j, nil
+			}
+		}
+		return JobScheduleDTO{}, ErrJobNotFound
 	}
 	if tier == TierCoreReadOnly {
 		return JobScheduleDTO{}, ErrReadOnlyProtected

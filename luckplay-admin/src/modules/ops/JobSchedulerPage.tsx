@@ -1,3 +1,4 @@
+import { canEditDeadlinePoll } from './jobOpsApi';
 import { useCallback, useEffect, useState } from 'react';
 import { hasPerm, type Operator } from '../../app/api';
 import { ConfirmActionModal, type PendingConfirmAction } from '../marketing/MarketingModals';
@@ -47,6 +48,8 @@ function formatScheduleText(j: JobScheduleDTO): string {
 }
 
 export function JobSchedulerPage({ operator, perms }: Props) {
+  const [pollJob, setPollJob] = useState<JobScheduleDTO | null>(null);
+  const [seconds, setSeconds] = useState(1);
   const canWriteJobs = hasPerm(operator, perms, 'ops:jobs:write');
   const canReadOracle = hasPerm(operator, perms, 'oracle:config:read');
 
@@ -320,12 +323,12 @@ export function JobSchedulerPage({ operator, perms }: Props) {
       <div className="luka-card" style={{ padding: 18 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 15 }}>核心基础设施守护进程（只读观测 · 禁止启停与改频）</h2>
+            <h2 style={{ margin: 0, fontSize: 15 }}>核心基础设施守护进程（禁止启停与手动触发）</h2>
             <p className="luka-field-hint" style={{ margin: '4px 0 0' }}>
-              负责支付回调消费、异步事件分发与行情队列入库等底层核心链路，由系统内核常驻托管，后台仅提供健康状态监控。
+              负责支付回调消费、异步事件分发与行情队列入库等底层核心链路，由系统内核常驻托管，仅超级管理员可修改统一到期扫描间隔。
             </p>
           </div>
-          <span className="l-badge gray">只读保护 · 共 {coreWorkers.length} 项</span>
+          <span className="l-badge gray">内核托管 · 共 {coreWorkers.length} 项</span>
         </div>
 
         <div className="luka-table-wrap">
@@ -355,13 +358,23 @@ export function JobSchedulerPage({ operator, perms }: Props) {
                         {w.desc_i18n['zh-Hans'] || w.job_code}
                       </div>
                     </td>
-                    <td style={{ fontSize: 12 }}>{formatScheduleText(w)}</td>
+                    <td style={{ fontSize: 12 }}>{w.poll_interval_seconds ? '每 ' + w.poll_interval_seconds + ' 秒' : formatScheduleText(w)}</td>
                     <td>
                       <span className={statusBadgeClass(w.last_status)}>{w.last_status}</span>
+                      {w.poll_interval_seconds && <div className="luka-field-hint">
+                        待执行 {String(w.last_stats?.pending ?? '—')} · 到期 {String(w.last_stats?.overdue ?? '—')} ·
+                        重试 {String(w.last_stats?.retry_wait ?? '—')} · 死信 {String(w.last_stats?.dead_letter ?? '—')} ·
+                        最长延迟 {String(w.last_stats?.oldest_seconds ?? '—')} 秒
+                      </div>}
                     </td>
                     <td style={{ fontSize: 12 }}>{fmtTime(w.last_run_at)}</td>
                     <td>
-                      <span className="l-badge gray">内核托管 · 仅只读</span>
+                      {w.poll_interval_seconds && canEditDeadlinePoll(w.job_code, operator.is_super_admin, canWriteJobs) ?
+                        <button type="button" className="l-btn" onClick={() => {
+                          setSeconds(w.poll_interval_seconds ?? 1);
+                          setPollJob(w);
+                        }}>调整扫描间隔</button> :
+                        <span className="l-badge gray">内核托管 · 仅只读</span>}
                     </td>
                   </tr>
                 ))
@@ -371,6 +384,35 @@ export function JobSchedulerPage({ operator, perms }: Props) {
         </div>
       </div>
 
+      {pollJob && (
+        <div className="luka-modal-backdrop" onClick={() => setPollJob(null)}>
+          <div className="luka-modal" style={{ maxWidth: 450 }} onClick={e => e.stopPropagation()}>
+            <div className="luka-modal-head"><h3>调整统一到期扫描间隔</h3>
+              <button className="l-btn" onClick={() => setPollJob(null)}>关闭</button>
+            </div>
+            <div className="luka-modal-body">
+              <label>空闲扫描间隔 <select value={seconds} onChange={e => setSeconds(Number(e.target.value))}>
+                {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} 秒</option>)}
+              </select></label>
+              <p>全站生效。间隔越长，到期处理可能越晚。订单支付和发货期限保持不变。</p>
+              <button className="l-btn" disabled={seconds === pollJob.poll_interval_seconds} onClick={() => {
+                setPendingConfirm({
+                  title: '确认修改扫描间隔',
+                  description: '所有实例将在下次刷新配置时使用新间隔。操作将写入审计日志。',
+                  summary: [{ label: '统一到期扫描器', value: pollJob.poll_interval_seconds + ' 秒 → ' + seconds + ' 秒' }],
+                  confirmLabel: '确认保存',
+                  onConfirm: async () => {
+                    await jobOpsApi.updateSchedule(pollJob.job_code, {poll_interval_seconds: seconds, expected_version: pollJob.version});
+                    setPollJob(null);
+                    await loadJobs();
+                    setNotice({kind:'ok', text:'到期扫描间隔已更新为 ' + seconds + ' 秒'});
+                  }
+                });
+              }}>保存修改</button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Schedule Edit Modal */}
       {editJob && (
         <div className="luka-modal-backdrop" onClick={() => setEditJob(null)}>

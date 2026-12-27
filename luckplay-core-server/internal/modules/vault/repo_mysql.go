@@ -1230,7 +1230,7 @@ func (r *MySQLRepository) ListTopupOrders(ctx context.Context, siteCode string, 
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, attempt_no, site_code, rail, channel_code,
 		       wire_currency, wire_amount_minor, credit_currency, credit_amount_minor,
-		       fee_minor, status, pay_expires_at, settled_at, created_at
+		       fee_minor, CASE WHEN status IN ('INITIATED','PENDING_PAY') AND pay_expires_at<=UTC_TIMESTAMP(6) THEN 'EXPIRED' ELSE status END, pay_expires_at, settled_at, created_at
 		FROM br_payment_attempts
 		WHERE `+where+`
 		ORDER BY id DESC

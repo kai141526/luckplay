@@ -1,3 +1,4 @@
+import { effectiveStatus } from './effectiveStatus';
 import React, { useEffect, useState } from 'react';
 import {
   ApiError,
@@ -91,10 +92,9 @@ export function CashierPage() {
 
   // Server-anchored 15m countdown ticker for Step 2
   useEffect(() => {
-    if (!activeCashierAttempt) return;
     const timer = window.setInterval(() => setNowMs(serverNowMs()), 1000);
     return () => window.clearInterval(timer);
-  }, [activeCashierAttempt]);
+  }, []);
 
   const selectedChannel = channels.find((c) => c.channel_code === selectedCode) ?? null;
   const decimals = bootstrap?.display_decimals ?? 2;
@@ -374,21 +374,21 @@ export function CashierPage() {
               <div>
                 <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>{t(locale, 'cashier.colStatus')}</div>
                 <div>
-                  <span className={statusBadgeClass(activeCashierAttempt.status)}>
-                    {t(locale, `status.${activeCashierAttempt.status}`) || activeCashierAttempt.status}
+                  <span className={statusBadgeClass(effectiveStatus(activeCashierAttempt, nowMs))}>
+                    {t(locale, `status.${effectiveStatus(activeCashierAttempt, nowMs)}`) || effectiveStatus(activeCashierAttempt, nowMs)}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className={activeRemainingMs > 0 ? 'lp-banner-ok' : 'lp-banner-warn'} style={{ marginBottom: 14 }}>
+            {['INITIATED', 'PENDING_PAY', 'EXPIRED'].includes(activeCashierAttempt.status) && <div className={activeRemainingMs > 0 ? 'lp-banner-ok' : 'lp-banner-warn'} style={{ marginBottom: 14 }}>
               {activeRemainingMs > 0
                 ? t(locale, 'cashier.expiresIn', { time: formatCountdown(activeRemainingMs) })
                 : t(locale, 'cashier.expired')}
-            </div>
+            </div>}
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-              {activeCashierAttempt.cashier_url && (
+              {activeRemainingMs > 0 && activeCashierAttempt.status === 'PENDING_PAY' && activeCashierAttempt.cashier_url && (
                 <a
                   href={activeCashierAttempt.cashier_url}
                   target="_blank"
@@ -457,8 +457,8 @@ export function CashierPage() {
                       )}
                     </td>
                     <td>
-                      <span className={statusBadgeClass(item.status)}>
-                        {t(locale, `status.${item.status}`) || item.status}
+                      <span className={statusBadgeClass(effectiveStatus(item, nowMs))}>
+                        {t(locale, `status.${effectiveStatus(item, nowMs)}`) || effectiveStatus(item, nowMs)}
                       </span>
                     </td>
                     <td className="mono">{item.created_at.replace('T', ' ').slice(0, 19)}</td>

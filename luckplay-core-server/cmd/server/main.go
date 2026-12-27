@@ -18,10 +18,12 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/redis/go-redis/v9"
 
+	"luckplay-core-server/internal/modules/adminnotif"
 	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/cashout"
 	"luckplay-core-server/internal/modules/oraclehub"
 	platformdb "luckplay-core-server/internal/platform/db"
+	"luckplay-core-server/internal/platform/deadline"
 )
 
 func envOrDefault(key, fallback string) string {
@@ -128,27 +130,27 @@ func main() {
 		return ""
 	}
 	cfg := ServerConfig{
-		PublicAddr:          envOrDefault("CORE_PUBLIC_ADDR", ":9999"),
-		AdminAddr:           envOrDefault("CORE_ADMIN_ADDR", ":9443"),
-		Env:                 appEnv,
-		Role:                strings.ToLower(strings.TrimSpace(*roleFlag)),
-		AllowDevDualCoSign:  envBool("ALLOW_DEV_DUAL_COSIGN", appEnv == "local"),
-		SecureCookie:        envBool("ADMIN_SECURE_COOKIE", appEnv != "local"),
-		DefaultSite:         envOrDefault("DEFAULT_SITE_COUNTRY", "TH"),
-		HubInternalBaseURL:  envOrDefault("CORE_HUB_INTERNAL_BASE_URL", "http://127.0.0.1:18712"),
-		HubLogisticsBaseURL: envOrDefault("CORE_HUB_LOGISTICS_BASE_URL", "http://127.0.0.1:8444"),
-		BlindX25519PubHex:   strings.TrimSpace(os.Getenv("WAREHOUSE_BLIND_X25519_PUB_HEX")),
-		S2SKeyID:            devOrEmpty("S2S_KEY_ID", "hub-local-v1"),
-		S2SSecret:           devOrEmpty("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
-		PIIHMACKey:          devOrEmpty("PII_HMAC_KEY", "local-dev-pii-hmac-secret-32bytes-minimum"),
-		SessionKeyEncKey:    devOrEmpty("SESSION_KEY_ENCRYPTION_KEY", "local-dev-session-aes256-key-32b"),
-		CaptchaRequired:     envBool("CAPTCHA_REQUIRED", appEnv != "local"),
-		AllowedOrigins:      envList("PLAYER_ALLOWED_ORIGINS"),
-		RiskIPFallbackKey:   devOrEmpty("RISK_IP_SECRET_CURR", "local-dev-risk-ip-secret-curr-change-me"),
-		NATSURL:             strings.TrimSpace(os.Getenv("NATS_URL")),
-		MediaStorageDir:      envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
-		PublicMediaBaseURL:   strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
-		AdminBaseURL:         envOrDefault("ADMIN_BASE_URL", "https://admin.luckplay.internal"),
+		PublicAddr:                 envOrDefault("CORE_PUBLIC_ADDR", ":9999"),
+		AdminAddr:                  envOrDefault("CORE_ADMIN_ADDR", ":9443"),
+		Env:                        appEnv,
+		Role:                       strings.ToLower(strings.TrimSpace(*roleFlag)),
+		AllowDevDualCoSign:         envBool("ALLOW_DEV_DUAL_COSIGN", appEnv == "local"),
+		SecureCookie:               envBool("ADMIN_SECURE_COOKIE", appEnv != "local"),
+		DefaultSite:                envOrDefault("DEFAULT_SITE_COUNTRY", "TH"),
+		HubInternalBaseURL:         envOrDefault("CORE_HUB_INTERNAL_BASE_URL", "http://127.0.0.1:18712"),
+		HubLogisticsBaseURL:        envOrDefault("CORE_HUB_LOGISTICS_BASE_URL", "http://127.0.0.1:8444"),
+		BlindX25519PubHex:          strings.TrimSpace(os.Getenv("WAREHOUSE_BLIND_X25519_PUB_HEX")),
+		S2SKeyID:                   devOrEmpty("S2S_KEY_ID", "hub-local-v1"),
+		S2SSecret:                  devOrEmpty("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
+		PIIHMACKey:                 devOrEmpty("PII_HMAC_KEY", "local-dev-pii-hmac-secret-32bytes-minimum"),
+		SessionKeyEncKey:           devOrEmpty("SESSION_KEY_ENCRYPTION_KEY", "local-dev-session-aes256-key-32b"),
+		CaptchaRequired:            envBool("CAPTCHA_REQUIRED", appEnv != "local"),
+		AllowedOrigins:             envList("PLAYER_ALLOWED_ORIGINS"),
+		RiskIPFallbackKey:          devOrEmpty("RISK_IP_SECRET_CURR", "local-dev-risk-ip-secret-curr-change-me"),
+		NATSURL:                    strings.TrimSpace(os.Getenv("NATS_URL")),
+		MediaStorageDir:            envOrDefault("MEDIA_STORAGE_DIR", "./data/media"),
+		PublicMediaBaseURL:         strings.TrimSpace(os.Getenv("PUBLIC_MEDIA_BASE_URL")),
+		AdminBaseURL:               envOrDefault("ADMIN_BASE_URL", "https://admin.luckplay.internal"),
 		EventBusWorkers:            envIntRange("EVENTBUS_WORKERS", 2, 1, 8),
 		EventBusPollInterval:       envDurationRange("EVENTBUS_POLL_INTERVAL", 2*time.Second, 1*time.Second, 5*time.Second),
 		RequirePackUnpublishCoSign: envBool("REQUIRE_PACK_UNPUBLISH_COSIGN", true),
@@ -288,27 +290,15 @@ func main() {
 			}
 		}()
 	}
-	// Periodic S5.3 shipping payment 30m timeout reconciliation worker (GET_LOCK protected)
-	if (cfg.Role == "all" || cfg.Role == "worker") && deps.Shipping != nil {
-		go func() {
-			ticker := time.NewTicker(30 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-workerCtx.Done():
-					return
-				case <-ticker.C:
-					swCtx, swCancel := context.WithTimeout(workerCtx, 20*time.Second)
-					n, swErr := deps.Shipping.SweepExpiredParcels(swCtx, 50)
-					swCancel()
-					if swErr != nil {
-						log.Printf("[luckplay-core-server] shipping expiry sweep error: %v", swErr)
-					} else if n > 0 {
-						log.Printf("[luckplay-core-server] shipping expiry sweep reconciled %d parcel(s)", n)
-					}
-				}
-			}
-		}()
+	// One durable scheduler replaces the legacy 30s shipping-only loop.
+	if (cfg.Role == "all" || cfg.Role == "worker") && dbConn != nil && deps.Shipping != nil {
+		worker := deadline.Worker{DB: dbConn, Gen: deps.IDGen, Handlers: map[deadline.Kind]deadline.Handler{
+			deadline.Topup: deps.Cashier.ExpireTopup, deadline.Shipping: deps.Shipping.ExpirePayment, deadline.Vault: deps.VaultDisp.ExpiryHandler(dbConn),
+		}}
+		go worker.Run(workerCtx)
+		if deps.AdminNotif != nil {
+			go monitorDeadlines(workerCtx, dbConn, deps.AdminNotif)
+		}
 	}
 	// S6.1 + S6.3 Event Bus fan-out & fixed-concurrency SKIP LOCKED delivery workers
 	if (cfg.Role == "all" || cfg.Role == "worker") && deps.EventBus != nil {
@@ -397,4 +387,42 @@ func main() {
 	defer cancel()
 	_ = publicSrv.Shutdown(ctx)
 	_ = adminSrv.Shutdown(ctx)
+}
+
+// Monitor separately so a notification outage cannot delay claims. The alert writer
+// locks the task before checking the generation-specific deduplication key.
+func monitorDeadlines(ctx context.Context, db *sql.DB, alerts *adminnotif.Service) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		rows, err := db.QueryContext(ctx, `SELECT t.site_code,t.id,t.task_type,CONCAT('deadline:',t.id,':',t.version)
+ FROM sys_scheduled_tasks t WHERE t.status='DEAD_LETTER' AND NOT EXISTS
+ (SELECT 1 FROM sys_risk_alerts a WHERE a.dedup_key=CONCAT('deadline:',t.id,':',t.version) AND a.site_code=t.site_code)
+ LIMIT 50`)
+		if err == nil {
+			var batch []adminnotif.EmitAlertInput
+			for rows.Next() {
+				var site, id, kind, key string
+				if err = rows.Scan(&site, &id, &kind, &key); err != nil {
+					break
+				}
+				batch = append(batch, adminnotif.EmitAlertInput{SiteCode: site, Category: "DEADLINE_FAILED", Severity: adminnotif.SeverityCritical, RefType: "SCHEDULED_TASK", RefID: id, DedupKey: key, Actor: deadline.Actor, Detail: map[string]any{"task_type": kind}})
+			}
+			rows.Close()
+			if err == nil {
+				err = rows.Err()
+			}
+			for _, alert := range batch {
+				alerts.EmitAlertBestEffort(ctx, alert)
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			log.Printf("[deadline] alert scan failed: %T", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

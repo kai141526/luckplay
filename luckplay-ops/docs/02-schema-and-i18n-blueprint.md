@@ -144,3 +144,9 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 | `0018` | `S8.2` | `br_oracle_observations` 历史行情倒序复合索引（`idx_br_oracle_obs_sku_obs_id`） |
 | `0019` | `S8.4` | 扩展 `sys_risk_alerts` + `sys_notification_templates`, `sys_notification_reads`, `sys_notification_channels`, `sys_notification_dispatches` |
 | `0020` | `S8.5` | `br_user_notifications`, `mkt_cms_popups`, `mkt_cms_popup_targets`, `mkt_cms_popup_dismissals`, `mkt_player_message_batches` |
+
+## 统一到期任务表与唯一例外（0024）
+
+[完整 DDL 与接入规则](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md)。sys_job_schedules 描述扫描器，poll_interval_seconds 只控制空闲扫描频率。sys_scheduled_tasks 存放每个业务动作的当前排程，业务唯一键为 (site_code, domain_code, task_type, business_id)。主键由 Go 雪花生成器分配，接口用字符串表示。保留 create_by、update_by、created_at、updated_at。仅这张表免 is_delete，取消必须显式写 CANCELLED；成功、死信和取消均保留记录。其他表沿用 §1.4～§1.6。
+
+execute_at 与业务截止时间精确到 UTC 微秒。next_run_at 为可领取时间，重试不会改变业务期限。改期在业务事务中递增 version 并作废旧令牌，同一时刻重复登记不重置完成状态。禁止在该表存储渠道凭据、PII 或原始错误报文。新增到期动作必须接入统一表，复用状态、到期、租约和站点索引。

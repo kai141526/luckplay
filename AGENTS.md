@@ -27,3 +27,7 @@
 ## 三、数据库环境隔离铁律（local / dev / prod）
 - **当前阶段仅允许操作 `local` 本地数据库**（如本地 MySQL 或 Docker Compose MySQL）；
 - 严禁未经负责人显式授权连接或写入 `dev`；**严禁 Agent 直接对 `prod` 生产库执行任何写/删/DDL 操作**。
+
+## S10.2 全局到期任务规范
+
+需在指定时间持久化变更状态或释放资源的业务，统一复用 sys_scheduled_tasks 与 internal/platform/deadline。仅此表用状态机替代 is_delete，保留雪花主键和四个审计字段。新增业务遵循 01 架构、02 表规范及 S10.2 切片中的事务、改期、补偿与幂等约定。

@@ -1567,6 +1567,7 @@
     if (state.activeView === 'pack-studio') return renderPackStudio();
     if (state.activeView === 'tcg-catalog') return renderCatalog();
     if (state.activeView === 'tcg-stock') return renderWarehouse();
+    if (state.activeView === 'ops-jobs') return '<section class="luka-card" style="padding:22px"><h2>后台任务调度</h2><h3>统一到期扫描器 · 运行中</h3><p>充值关单 · 运费查证 · 藏品发货期限</p><p>待执行 12　已逾期 0　重试 0　死信 0</p><p>每 ' + (state.expirySeconds || 1) + ' 秒扫描 · 仅调整扫描频率，不改变订单有效期</p><button class="luka-btn" id="expiry-edit">调整频率</button><dialog id="expiry-dialog"><form method="dialog"><h3>调整扫描频率</h3><label>扫描间隔（秒） <input type="number" min="1" max="5" required id="expiry-seconds" value="' + (state.expirySeconds || 1) + '"></label><p>允许 1～5 秒，对所有站点生效</p><button formnovalidate value="cancel">取消</button><button value="save">确认保存</button></form></dialog></section>';
     if (state.activeView === 'sys-rbac') return renderSysRbac();
     return renderGenericAlignedPage(state.activeView);
   }
@@ -2021,6 +2022,12 @@
   }
 
   function bindEvents() {
+    if ($('expiry-edit')) {
+      $('expiry-edit').onclick = function () { $('expiry-dialog').showModal(); };
+      $('expiry-dialog').onclose = function () {
+        if (this.returnValue === 'save') { state.expirySeconds = Number($('expiry-seconds').value); render(); }
+      };
+    }
     var $ = function (id) { return document.getElementById(id); };
     if ($('sb-collapse')) $('sb-collapse').onclick = function () { state.sidebarOpen = false; render(); };
     if ($('sb-expand')) $('sb-expand').onclick = function () { state.sidebarOpen = true; render(); };

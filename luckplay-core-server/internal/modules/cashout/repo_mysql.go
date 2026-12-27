@@ -18,6 +18,7 @@ import (
 	"luckplay-core-server/internal/kernel/solvency"
 	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/vaultdisp"
+	"luckplay-core-server/internal/platform/deadline"
 	"luckplay-core-server/internal/platform/idgen"
 )
 
@@ -1039,6 +1040,9 @@ func (r *MySQLRepository) CreateOrderTx(ctx context.Context, p CreateOrderParams
 		if delta.ReleasedPhysicalStock || delta.ReleasedPreorderQuota {
 			return CreateOrderResult{}, fmt.Errorf("T0-4 invariant violation: stock released on CASHOUT_LOCKED")
 		}
+		if err := deadline.Cancel(ctx, tx, deadline.Vault, it.SiteCode, it.ID, actor); err != nil {
+			return CreateOrderResult{}, err
+		}
 		var snapObj vaultdisp.ItemSnapshot
 		_ = json.Unmarshal(it.ItemSnapshotJSON, &snapObj)
 
@@ -1424,6 +1428,11 @@ func (r *MySQLRepository) cancelOrRejectOrderTx(ctx context.Context, orderID idg
 		for _, it := range items {
 			if _, _, err := r.disp.TransitionAndReleaseOnce(ctx, tx, it, vaultdisp.StatusKept, "", actor, nowUTC); err != nil {
 				return BuybackOrder{}, err
+			}
+			if !it.ShipExpired {
+				if err := deadline.ScheduleWithID(ctx, tx, newID, deadline.Vault, it.SiteCode, it.ID, it.ShipDeadlineAt, actor); err != nil {
+					return BuybackOrder{}, err
+				}
 			}
 		}
 	}

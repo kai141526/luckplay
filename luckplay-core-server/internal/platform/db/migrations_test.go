@@ -79,6 +79,9 @@ func TestMigration0001Standards(t *testing.T) {
 			}
 			cnt++
 			for _, reqCol := range []string{"is_delete", "create_by", "update_by", "created_at", "updated_at", "COMMENT='"} {
+				if reqCol == "is_delete" && strings.HasPrefix(upStmt, "CREATE TABLE SYS_SCHEDULED_TASKS (") {
+					continue
+				}
 				if !strings.Contains(stmt, reqCol) {
 					t.Fatalf("%s CREATE TABLE missing required §1.5/§1.6 element %q:\n%s", p.Version, reqCol, stmt)
 				}

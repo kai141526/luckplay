@@ -2,6 +2,7 @@
 
 > **每次新开会话或修改某个小功能，先看本页 + [PROGRESS.md（当前断点日志）](PROGRESS.md)，3 秒定位进度与唯一小切片。**
 > 必读常驻文档：[Top-0 红线](00-top0-invariants.md) · [5-Zone 架构与审查规范](01-architecture-and-repos.md) · [DB 与多语言蓝图](02-schema-and-i18n-blueprint.md) · [生产环境变量与第三方配置总目录](03-prod-env-and-third-party-config.md) · [全切片核心测试用例与验收总览](04-test-cases-and-qa-catalog.md)
+> [运营实战操作说明书](luckplay-operations-manual.html) · [前后台业务闭环与到期问题速查](luckplay-operations-manual.html#sec-bridge)
 > 仓库内 UI 原型（Web/Admin 独立 HTML，先改原型再动代码）：[demo-ui/web/index.html](../../demo-ui/web/index.html) · [demo-ui/admin/index.html](../../demo-ui/admin/index.html) · **[生产环境变量与第三方对接配置总目录](03-prod-env-and-third-party-config.md)**
 
 ---
@@ -9,9 +10,9 @@
 ## 当前进度断点（一秒捡起）
 
 - **当前进行中**：`无` → **下一片待启动**：[S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)（`Risk: HIGH` · S9 第 1 批）
-- **最近已完成**：`S10.1（Admin 管理员/角色/菜单与授权站点管理页：强密码策略、超管重置密码踢会话、离职停用防锁死、角色旁路与 sys:* 高危权限点双护栏，迁移 0023，独立 Reviewer 两轮审计 PASS）`，已推送 `4e371bf`（详见 [PROGRESS.md](PROGRESS.md)）
+- **最近已完成**：[S10.2 统一到期任务、订单过期与调度中心](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md)（0024，隔离库验证通过，已部署至本机开发环境）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 7/9`（总计 `39/41`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 8/10`（总计 `40/42`）
 
 ---
 
@@ -84,8 +85,9 @@
 | **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
 | [S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core / web | 无 | 替换 Mock OTP / Captcha（Turnstile）与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
 | [S9.2 真 YubiKey 双签与 5-Zone 生产硬化部署](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) | `HIGH` | 全部 5 仓 | 无 | 关闭 Dev 开关、拆出 Zone 4 物流节点、气隙防火墙与压测 | `⬜ 待开工` |
-| **[S10 总览](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/README.md)** | — | core / admin | `0023` | Admin 常规迭代（后台 RBAC 治理与体验增强） | `⬜ 待开工` |
+| **[S10 总览](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/README.md)** | — | core / admin / web | `0023～0024` | Admin 常规迭代（后台 RBAC 治理与体验增强） | `✅ 已完成` |
 | [S10.1 管理员、角色、菜单与授权站点管理页](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.1-admin-rbac-operators-roles-menus.md) | `HIGH` | core / admin | `0023`: `sys_menus` 种子 | 菜单/角色/管理员三页签、新建账号分配角色与站点、强密码校验、超管重置密码与离职停用踢会话 | `✅ 已完成` |
+| [S10.2 统一到期任务与调度中心](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md) | HIGH | core / admin / web | 0024 | 充值、运费、藏品发货期限、改期、补偿、秒级调频 | ✅ 已完成 |
 
 ---
 

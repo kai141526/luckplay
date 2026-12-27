@@ -3,6 +3,7 @@ package jobops
 import (
 	"encoding/json"
 	"errors"
+	"luckplay-core-server/internal/platform/deadline"
 	"net/http"
 	"strconv"
 	"strings"
@@ -30,6 +31,8 @@ func writeJobError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ErrReadOnlyProtected):
 		httpx.WriteError(w, r, http.StatusForbidden, "JOB_READONLY_PROTECTED", err.Error())
+	case errors.Is(err, ErrScheduleConflict):
+		httpx.WriteError(w, r, http.StatusConflict, "SCHEDULE_VERSION_CONFLICT", err.Error())
 	case errors.Is(err, ErrInvalidSchedule):
 		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_SCHEDULE", err.Error())
 	case errors.Is(err, ErrJobNotFound):
@@ -80,7 +83,11 @@ func (h *Handler) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", err.Error())
 		return
 	}
-	actor := "adm:" + ac.Operator.Username
+	if code == deadline.JobCode && !ac.Operator.IsSuperAdmin {
+		writeJobError(w, r, ErrReadOnlyProtected)
+		return
+	}
+	actor := ac.Operator.ActorTag()
 	updated, err := h.svc.UpdateSchedule(r.Context(), actor, code, body)
 	if err != nil {
 		writeJobError(w, r, err)
@@ -88,12 +95,13 @@ func (h *Handler) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.svc.adminAuth != nil {
 		_ = h.svc.adminAuth.RecordAudit(r.Context(), ac.Operator, "GLOBAL", "JOB_SCHEDULE_UPDATE", "sys_job_schedules", code, "", nil, map[string]any{
-			"job_code":         code,
-			"is_enabled":       updated.IsEnabled,
-			"schedule_mode":    updated.ScheduleMode,
-			"daily_hhmm":       updated.DailyHHMM,
-			"interval_minutes": updated.IntervalMinutes,
-			"iana_timezone":    updated.IANATimezone,
+			"poll_interval_seconds": updated.PollIntervalSeconds,
+			"job_code":              code,
+			"is_enabled":            updated.IsEnabled,
+			"schedule_mode":         updated.ScheduleMode,
+			"daily_hhmm":            updated.DailyHHMM,
+			"interval_minutes":      updated.IntervalMinutes,
+			"iana_timezone":         updated.IANATimezone,
 		})
 	}
 	httpx.WriteOK(w, r, updated)

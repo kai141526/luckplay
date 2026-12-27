@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"luckplay-core-server/internal/platform/deadline"
 	"math"
 	"math/big"
 	"sort"
@@ -28,7 +29,8 @@ import (
 )
 
 type MySQLRepository struct {
-	db *sql.DB
+	deadlineGen *idgen.Generator
+	db          *sql.DB
 }
 
 func NewMySQLRepository(db *sql.DB) *MySQLRepository {
@@ -1458,12 +1460,12 @@ func (r *MySQLRepository) ExecuteDrawTx(ctx context.Context, p ExecuteDrawTxPara
 		}
 		if len(activeVerIDs)+len(supersededVerIDs) > 0 {
 			alertPayload, _ := json.Marshal(map[string]any{
-				"trigger":                "LOW_STOCK_HARD_STOP",
-				"threshold":              supply.LowStockHardStopThreshold,
-				"halted_active_pools":    len(activeVerIDs),
-				"revoked_graced_pools":   len(supersededVerIDs),
-				"source_draw_order":      p.OrderNo,
-				"low_stock_sku_keys":     lowStockKeys,
+				"trigger":              "LOW_STOCK_HARD_STOP",
+				"threshold":            supply.LowStockHardStopThreshold,
+				"halted_active_pools":  len(activeVerIDs),
+				"revoked_graced_pools": len(supersededVerIDs),
+				"source_draw_order":    p.OrderNo,
+				"low_stock_sku_keys":   lowStockKeys,
 			})
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO sys_risk_alerts (
@@ -1712,7 +1714,7 @@ func (r *MySQLRepository) ExecuteDrawTx(ctx context.Context, p ExecuteDrawTxPara
 	if shipDays < siteconfig.MinShipDeadlineDays || shipDays > siteconfig.MaxShipDeadlineDays {
 		shipDays = siteconfig.DefaultShipDeadlineDays
 	}
-	shipDeadline := nowUTC.Add(time.Duration(shipDays) * 24 * time.Hour)
+	shipDeadline := nowUTC.Add(time.Duration(shipDays) * 24 * time.Hour).Truncate(time.Microsecond)
 	releaseUnlocked := !isUnUnlockedFreeLocked
 	releaseUnlockedInt := 0
 	if releaseUnlocked {
@@ -1762,6 +1764,9 @@ func (r *MySQLRepository) ExecuteDrawTx(ctx context.Context, p ExecuteDrawTxPara
 			h.Item.CompiledMaxCashMicroUSD, h.Item.OutOfStockCompMicroUSD,
 			string(snapJSON), actor, actor, nowUTC, nowUTC,
 		); err != nil {
+			return StoredDrawBundle{}, nil, err
+		}
+		if err := deadline.Schedule(ctx, tx, r.deadlineGen, deadline.Vault, siteCode, vID, shipDeadline, actor); err != nil {
 			return StoredDrawBundle{}, nil, err
 		}
 		// S3.4: Append zero-PII public pull feed row (never stores user_id, email, IP, internal_condition, or cert_number)
