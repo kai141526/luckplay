@@ -44,8 +44,13 @@ func (r *MySQLRepository) CreateOperator(ctx context.Context, op Operator, roleC
 	}
 
 	for _, code := range roleCodes {
+		trimmed := strings.TrimSpace(code)
+		// 角色旁路兜底：内置 SUPER_ADMIN 角色仅允许绑定到超管账号本身
+		if trimmed == "SUPER_ADMIN" && !op.IsSuperAdmin {
+			return ErrSuperAdminRequired
+		}
 		var roleID idgen.ID
-		err := tx.QueryRowContext(ctx, `SELECT id FROM sys_roles WHERE role_code = ? AND is_delete = 0 AND is_enabled = 1`, strings.TrimSpace(code)).Scan(&roleID)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM sys_roles WHERE role_code = ? AND is_delete = 0 AND is_enabled = 1`, trimmed).Scan(&roleID)
 		if err != nil {
 			return fmt.Errorf("adminauth: role %q not found: %w", code, err)
 		}
@@ -484,4 +489,513 @@ func mapMySQLErr(err error) error {
 		return ErrConflict
 	}
 	return err
+}
+
+func (r *MySQLRepository) ListOperators(ctx context.Context, search, status string) ([]OperatorSummary, error) {
+	where := []string{"is_delete = 0"}
+	args := make([]any, 0, 4)
+	if st := strings.ToUpper(strings.TrimSpace(status)); st != "" && st != "ALL" {
+		where = append(where, "status = ?")
+		args = append(args, st)
+	}
+	query := `
+		SELECT id, username, display_name, status, is_super_admin, allowed_sites_json, preferred_locale, last_login_at
+		FROM sys_operators
+		WHERE ` + strings.Join(where, " AND ") + `
+		ORDER BY id ASC`
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ops := make([]OperatorSummary, 0)
+	byID := make(map[idgen.ID]int)
+	for rows.Next() {
+		var op Operator
+		var stStr string
+		var isSuper int
+		var sitesRaw []byte
+		var lastLogin sql.NullTime
+		if err := rows.Scan(&op.ID, &op.Username, &op.DisplayName, &stStr, &isSuper, &sitesRaw, &op.PreferredLocale, &lastLogin); err != nil {
+			return nil, err
+		}
+		op.Status = OperatorStatus(stStr)
+		op.IsSuperAdmin = isSuper == 1
+		_ = json.Unmarshal(sitesRaw, &op.AllowedSites)
+		if op.AllowedSites == nil {
+			op.AllowedSites = []string{}
+		}
+		if lastLogin.Valid {
+			t := lastLogin.Time.UTC()
+			op.LastLoginAt = &t
+		}
+		byID[op.ID] = len(ops)
+		ops = append(ops, OperatorSummary{Operator: op, RoleCodes: []string{}})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	rRows, err := r.db.QueryContext(ctx, `
+		SELECT oor.operator_id, r.role_code
+		FROM sys_operator_roles oor
+		JOIN sys_roles r ON r.id = oor.role_id AND r.is_delete = 0
+		WHERE oor.is_delete = 0
+		ORDER BY r.id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rRows.Close()
+	for rRows.Next() {
+		var opID idgen.ID
+		var rc string
+		if err := rRows.Scan(&opID, &rc); err != nil {
+			return nil, err
+		}
+		if idx, ok := byID[opID]; ok {
+			ops[idx].RoleCodes = append(ops[idx].RoleCodes, rc)
+		}
+	}
+	if err := rRows.Err(); err != nil {
+		return nil, err
+	}
+
+	q := strings.ToLower(strings.TrimSpace(search))
+	if q == "" {
+		return ops, nil
+	}
+	filtered := make([]OperatorSummary, 0, len(ops))
+	for _, item := range ops {
+		if strings.Contains(strings.ToLower(item.Username), q) ||
+			strings.Contains(strings.ToLower(item.DisplayName), q) ||
+			strings.Contains(strings.ToLower(strings.Join(item.RoleCodes, ",")), q) {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered, nil
+}
+
+func (r *MySQLRepository) GetOperatorRoleCodes(ctx context.Context, id idgen.ID) ([]string, error) {
+	var exists int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM sys_operators WHERE id = ? AND is_delete = 0`, id).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if exists == 0 {
+		return nil, ErrNotFound
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT r.role_code
+		FROM sys_operator_roles or2
+		JOIN sys_roles r ON r.id = or2.role_id
+		WHERE or2.operator_id = ? AND or2.is_delete = 0 AND r.is_delete = 0
+		ORDER BY r.id ASC`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]string, 0, 4)
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		out = append(out, code)
+	}
+	return out, rows.Err()
+}
+
+func (r *MySQLRepository) UpdateOperator(ctx context.Context, op Operator, roleCodes []string, actor string) error {
+	sitesJSON, err := json.Marshal(op.AllowedSites)
+	if err != nil {
+		return err
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var curIsSuper int
+	var curStatus string
+	err = tx.QueryRowContext(ctx, `
+		SELECT is_super_admin, status FROM sys_operators
+		WHERE id = ? AND is_delete = 0 FOR UPDATE`, op.ID).Scan(&curIsSuper, &curStatus)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if curIsSuper == 1 && OperatorStatus(curStatus) == OperatorActive && !op.IsSuperAdmin {
+		if err := ensureMoreThanOneActiveSuperTx(ctx, tx); err != nil {
+			return err
+		}
+	}
+	// 角色旁路兜底：内置 SUPER_ADMIN 角色仅允许绑定到超管账号本身
+	for _, code := range roleCodes {
+		if strings.TrimSpace(code) == "SUPER_ADMIN" && !op.IsSuperAdmin {
+			return ErrSuperAdminRequired
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE sys_operators
+		SET display_name = ?, is_super_admin = ?, allowed_sites_json = ?, preferred_locale = ?, update_by = ?
+		WHERE id = ? AND is_delete = 0`,
+		op.DisplayName, boolToTinyInt(op.IsSuperAdmin), string(sitesJSON), op.PreferredLocale, actor, op.ID,
+	); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE sys_operator_roles SET is_delete = 1, update_by = ?
+		WHERE operator_id = ? AND is_delete = 0`, actor, op.ID,
+	); err != nil {
+		return err
+	}
+	for _, code := range roleCodes {
+		rc := strings.TrimSpace(code)
+		if rc == "" {
+			continue
+		}
+		var roleID idgen.ID
+		err := tx.QueryRowContext(ctx, `SELECT id FROM sys_roles WHERE role_code = ? AND is_delete = 0`, rc).Scan(&roleID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: role %q not found", ErrInvalidInput, rc)
+			}
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO sys_operator_roles (operator_id, role_id, is_delete, create_by, update_by)
+			VALUES (?, ?, 0, ?, ?)
+			ON DUPLICATE KEY UPDATE is_delete = 0, update_by = VALUES(update_by)`,
+			op.ID, roleID, actor, actor,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *MySQLRepository) UpdateOperatorPassword(ctx context.Context, id idgen.ID, passwordHash, revokeReason string, revokedAt time.Time, actor string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `
+		UPDATE sys_operators SET password_hash = ?, update_by = ?
+		WHERE id = ? AND is_delete = 0`, passwordHash, actor, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		var exists int
+		if qErr := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM sys_operators WHERE id = ? AND is_delete = 0`, id).Scan(&exists); qErr != nil {
+			return qErr
+		}
+		if exists == 0 {
+			return ErrNotFound
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE sys_operator_sessions
+		SET revoked_at = ?, revoke_reason = ?, update_by = ?
+		WHERE operator_id = ? AND is_delete = 0 AND revoked_at IS NULL`,
+		revokedAt.UTC(), revokeReason, actor, id,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *MySQLRepository) UpdateOperatorStatusWithRevoke(ctx context.Context, id idgen.ID, status OperatorStatus, revokeReason string, revokedAt time.Time, actor string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var curIsSuper int
+	var curStatus string
+	err = tx.QueryRowContext(ctx, `
+		SELECT is_super_admin, status FROM sys_operators
+		WHERE id = ? AND is_delete = 0 FOR UPDATE`, id).Scan(&curIsSuper, &curStatus)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if curIsSuper == 1 && OperatorStatus(curStatus) == OperatorActive && status != OperatorActive {
+		if err := ensureMoreThanOneActiveSuperTx(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE sys_operators SET status = ?, update_by = ?
+		WHERE id = ? AND is_delete = 0`, string(status), actor, id,
+	); err != nil {
+		return err
+	}
+	if status != OperatorActive {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE sys_operator_sessions
+			SET revoked_at = ?, revoke_reason = ?, update_by = ?
+			WHERE operator_id = ? AND is_delete = 0 AND revoked_at IS NULL`,
+			revokedAt.UTC(), revokeReason, actor, id,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func ensureMoreThanOneActiveSuperTx(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM sys_operators
+		WHERE is_super_admin = 1 AND status = 'ACTIVE' AND is_delete = 0
+		ORDER BY id ASC
+		FOR UPDATE`)
+	if err != nil {
+		return err
+	}
+	count := 0
+	for rows.Next() {
+		count++
+	}
+	closeErr := rows.Err()
+	_ = rows.Close()
+	if closeErr != nil {
+		return closeErr
+	}
+	if count <= 1 {
+		return ErrLastSuperAdmin
+	}
+	return nil
+}
+
+func (r *MySQLRepository) ListRoles(ctx context.Context) ([]RoleSummary, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, role_code, role_name, description, is_enabled
+		FROM sys_roles
+		WHERE is_delete = 0
+		ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	roles := make([]RoleSummary, 0)
+	byID := make(map[idgen.ID]int)
+	for rows.Next() {
+		var rs RoleSummary
+		var en int
+		if err := rows.Scan(&rs.ID, &rs.RoleCode, &rs.RoleName, &rs.Description, &en); err != nil {
+			return nil, err
+		}
+		rs.IsEnabled = en == 1
+		rs.Builtin = rs.RoleCode == "SUPER_ADMIN"
+		rs.MenuIDs = []idgen.ID{}
+		byID[rs.ID] = len(roles)
+		roles = append(roles, rs)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	cntRows, err := r.db.QueryContext(ctx, `
+		SELECT oor.role_id, COUNT(DISTINCT oor.operator_id)
+		FROM sys_operator_roles oor
+		JOIN sys_operators o ON o.id = oor.operator_id AND o.is_delete = 0
+		WHERE oor.is_delete = 0
+		GROUP BY oor.role_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer cntRows.Close()
+	for cntRows.Next() {
+		var rid idgen.ID
+		var cnt int
+		if err := cntRows.Scan(&rid, &cnt); err != nil {
+			return nil, err
+		}
+		if idx, ok := byID[rid]; ok {
+			roles[idx].OperatorCount = cnt
+		}
+	}
+	if err := cntRows.Err(); err != nil {
+		return nil, err
+	}
+
+	rmRows, err := r.db.QueryContext(ctx, `
+		SELECT rm.role_id, rm.menu_id
+		FROM sys_role_menus rm
+		JOIN sys_menus m ON m.id = rm.menu_id AND m.is_delete = 0
+		WHERE rm.is_delete = 0
+		ORDER BY rm.menu_id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rmRows.Close()
+	for rmRows.Next() {
+		var rid, mid idgen.ID
+		if err := rmRows.Scan(&rid, &mid); err != nil {
+			return nil, err
+		}
+		if idx, ok := byID[rid]; ok {
+			roles[idx].MenuIDs = append(roles[idx].MenuIDs, mid)
+		}
+	}
+	return roles, rmRows.Err()
+}
+
+func (r *MySQLRepository) CreateRole(ctx context.Context, role RoleSummary, actor string) (RoleSummary, error) {
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO sys_roles (id, role_code, role_name, description, is_enabled, is_delete, create_by, update_by)
+		VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+		role.ID, role.RoleCode, role.RoleName, role.Description, boolToTinyInt(role.IsEnabled), actor, actor,
+	)
+	if err != nil {
+		return RoleSummary{}, mapMySQLErr(err)
+	}
+	role.Builtin = role.RoleCode == "SUPER_ADMIN"
+	role.MenuIDs = []idgen.ID{}
+	return role, nil
+}
+
+func (r *MySQLRepository) UpdateRole(ctx context.Context, role RoleSummary, actor string) (RoleSummary, error) {
+	var code string
+	err := r.db.QueryRowContext(ctx, `SELECT role_code FROM sys_roles WHERE id = ? AND is_delete = 0`, role.ID).Scan(&code)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return RoleSummary{}, ErrNotFound
+		}
+		return RoleSummary{}, err
+	}
+	if code == "SUPER_ADMIN" {
+		return RoleSummary{}, ErrProtectedResource
+	}
+	if _, err := r.db.ExecContext(ctx, `
+		UPDATE sys_roles SET role_name = ?, description = ?, is_enabled = ?, update_by = ?
+		WHERE id = ? AND is_delete = 0`,
+		role.RoleName, role.Description, boolToTinyInt(role.IsEnabled), actor, role.ID,
+	); err != nil {
+		return RoleSummary{}, err
+	}
+	role.RoleCode = code
+	role.Builtin = false
+	return role, nil
+}
+
+func (r *MySQLRepository) ReplaceRoleMenus(ctx context.Context, roleID idgen.ID, menuIDs []idgen.ID, actor string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var code string
+	err = tx.QueryRowContext(ctx, `SELECT role_code FROM sys_roles WHERE id = ? AND is_delete = 0 FOR UPDATE`, roleID).Scan(&code)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if code == "SUPER_ADMIN" {
+		return ErrProtectedResource
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sys_role_menus SET is_delete = 1, update_by = ? WHERE role_id = ? AND is_delete = 0`, actor, roleID); err != nil {
+		return err
+	}
+	seen := make(map[idgen.ID]bool, len(menuIDs))
+	for _, mid := range menuIDs {
+		if seen[mid] {
+			continue
+		}
+		seen[mid] = true
+		var exists int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM sys_menus WHERE id = ? AND is_delete = 0`, mid).Scan(&exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO sys_role_menus (role_id, menu_id, is_delete, create_by, update_by)
+			VALUES (?, ?, 0, ?, ?)
+			ON DUPLICATE KEY UPDATE is_delete = 0, update_by = VALUES(update_by)`,
+			roleID, mid, actor, actor,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *MySQLRepository) ListAllMenus(ctx context.Context) ([]MenuAdminItem, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, parent_id, menu_code, perm_code, menu_type, title_i18n, route_path, sort_order, is_enabled
+		FROM sys_menus
+		WHERE is_delete = 0
+		ORDER BY sort_order ASC, id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]MenuAdminItem, 0)
+	for rows.Next() {
+		var item MenuAdminItem
+		var titleRaw []byte
+		var en int
+		if err := rows.Scan(&item.ID, &item.ParentID, &item.MenuCode, &item.PermCode, &item.MenuType, &titleRaw, &item.RoutePath, &item.SortOrder, &en); err != nil {
+			return nil, err
+		}
+		item.TitleI18n = json.RawMessage(append([]byte(nil), titleRaw...))
+		item.IsEnabled = en == 1
+		item.Protected = isProtectedMenuCode(item.MenuCode)
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (r *MySQLRepository) UpdateMenu(ctx context.Context, id idgen.ID, titleI18n json.RawMessage, sortOrder int, isEnabled bool, actor string) (MenuAdminItem, error) {
+	var item MenuAdminItem
+	var titleRaw []byte
+	var curEn int
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id, parent_id, menu_code, perm_code, menu_type, title_i18n, route_path, sort_order, is_enabled
+		FROM sys_menus WHERE id = ? AND is_delete = 0`, id).
+		Scan(&item.ID, &item.ParentID, &item.MenuCode, &item.PermCode, &item.MenuType, &titleRaw, &item.RoutePath, &item.SortOrder, &curEn)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return MenuAdminItem{}, ErrNotFound
+		}
+		return MenuAdminItem{}, err
+	}
+	item.Protected = isProtectedMenuCode(item.MenuCode)
+	if item.Protected && !isEnabled {
+		return MenuAdminItem{}, ErrProtectedResource
+	}
+	nextTitle := json.RawMessage(append([]byte(nil), titleRaw...))
+	if len(titleI18n) > 0 {
+		nextTitle = titleI18n
+	}
+	if _, err := r.db.ExecContext(ctx, `
+		UPDATE sys_menus SET title_i18n = ?, sort_order = ?, is_enabled = ?, update_by = ?
+		WHERE id = ? AND is_delete = 0`,
+		string(nextTitle), sortOrder, boolToTinyInt(isEnabled), actor, id,
+	); err != nil {
+		return MenuAdminItem{}, err
+	}
+	item.TitleI18n = nextTitle
+	item.SortOrder = sortOrder
+	item.IsEnabled = isEnabled
+	return item, nil
 }

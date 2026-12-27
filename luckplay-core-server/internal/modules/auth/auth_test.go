@@ -357,24 +357,24 @@ func TestCaptchaFailClosedAnd4DimRateLimits(t *testing.T) {
 		t.Fatalf("expected 200 #2, got %d %s", rec.Code, rec.Body.String())
 	}
 	th.now = th.now.Add(61 * time.Second)
-	if rec := postOTP("u1@example.com", "mock-pass", "ip-1"); rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "TARGET_DAILY") {
-		t.Fatalf("expected 429 TARGET_DAILY, got %d %s", rec.Code, rec.Body.String())
+	if rec := postOTP("u1@example.com", "mock-pass", "ip-1"); rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "OTP_RATE_LIMITED") || rec.Header().Get("Retry-After") != "3600" {
+		t.Fatalf("expected 429 OTP_RATE_LIMITED TARGET_DAILY(Retry-After=3600), got %d %s retry=%q", rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
 	}
 
-	// 6. Same IP different email #3 passes (IP hits = 3), #4 hits RISK_IP (max=3)
+	// 6. Same IP different email #3 passes (IP hits = 3), #4 hits RISK_IP (max=3, Retry-After=600s)
 	if rec := postOTP("u2@example.com", "mock-pass", "ip-1"); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 u2, got %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := postOTP("u3@example.com", "mock-pass", "ip-1"); rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "RISK_IP") {
-		t.Fatalf("expected 429 RISK_IP, got %d %s", rec.Code, rec.Body.String())
+	if rec := postOTP("u3@example.com", "mock-pass", "ip-1"); rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "OTP_RATE_LIMITED") || rec.Header().Get("Retry-After") != "600" {
+		t.Fatalf("expected 429 OTP_RATE_LIMITED RISK_IP(Retry-After=600), got %d %s retry=%q", rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
 	}
 
-	// 7. New IP passes #4 (site hits = 4), #5 hits SITE_HOURLY circuit breaker (max=4)
+	// 7. New IP passes #4 (site hits = 4), #5 hits SITE_HOURLY circuit breaker (max=4, Retry-After=300s)
 	if rec := postOTP("u4@example.com", "mock-pass", "ip-2"); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 u4, got %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := postOTP("u5@example.com", "mock-pass", "ip-3"); rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "SITE_HOURLY") {
-		t.Fatalf("expected 429 SITE_HOURLY, got %d %s", rec.Code, rec.Body.String())
+	if rec := postOTP("u5@example.com", "mock-pass", "ip-3"); rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "OTP_RATE_LIMITED") || rec.Header().Get("Retry-After") != "300" {
+		t.Fatalf("expected 429 OTP_RATE_LIMITED SITE_HOURLY(Retry-After=300), got %d %s retry=%q", rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
 	}
 }
 

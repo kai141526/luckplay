@@ -30,6 +30,7 @@ import { ExternalOraclePage } from '../modules/ops/ExternalOraclePage';
 import { JobSchedulerPage } from '../modules/ops/JobSchedulerPage';
 import { NotificationsPage } from '../modules/notifications/NotificationsPage';
 import { parseNotificationDeepLink, type DeepLinkJumpBanner } from '../modules/notifications/notificationsApi';
+import { SysRbacPage } from '../modules/sys-rbac/SysRbacPage';
 
 function pickInitialView(operator: Operator, perms: string[]): AdminViewId {
   for (const g of ADMIN_NAV_GROUPS) {
@@ -218,6 +219,8 @@ export function App() {
         return <ExternalOraclePage operator={operator} perms={perms} />;
       case 'ops-jobs':
         return <JobSchedulerPage operator={operator} perms={perms} />;
+      case 'sys-rbac':
+        return <SysRbacPage operator={operator} perms={perms} sites={sites} locale={locale} />;
       default:
         return (
           <div>

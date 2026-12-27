@@ -71,6 +71,7 @@ func (h *HTTPHandler) RegisterRoutes(ar *httpx.AdminRouter) {
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/sites/{site}/approvals", "approval:cosign:read", h.handleListApprovals)
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/approvals", "approval:cosign:write", h.handleCreateApproval)
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/approvals/{id}/confirm", "approval:cosign:write", h.handleConfirmApproval)
+	h.registerRBACRoutes(ar)
 }
 
 func (h *HTTPHandler) handleLogin(w http.ResponseWriter, r *http.Request) {

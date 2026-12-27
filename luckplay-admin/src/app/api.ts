@@ -119,6 +119,7 @@ export interface Operator {
   is_super_admin: boolean;
   allowed_sites: string[];
   preferred_locale: string;
+  last_login_at?: string; // ISO8601 UTC，未登录为 undefined（S10.1 管理员列表展示）
 }
 
 export interface MenuItem {

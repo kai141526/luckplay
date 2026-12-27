@@ -17,6 +17,8 @@ type MemoryRepository struct {
 	operatorsByID map[idgen.ID]Operator
 	opRoles       map[idgen.ID][]string
 	rolePerms     map[string][]MenuItem
+	rolesByID     map[idgen.ID]RoleSummary
+	menusByID     map[idgen.ID]MenuAdminItem
 	sessionsByID  map[idgen.ID]Session
 	sessionsByH   map[string]idgen.ID
 	approvalsByID map[idgen.ID]Approval
@@ -33,6 +35,14 @@ func NewMemoryRepository() *MemoryRepository {
 		{ID: 2007, ParentID: 2006, MenuCode: "fx_rate_edit", PermCode: "fx:rate:write", MenuType: "ACTION", TitleI18n: json.RawMessage(`{"zh-Hans":"发布汇率版本","en":"Publish FX Rate"}`), SortOrder: 31},
 		{ID: 2008, ParentID: 2001, MenuCode: "approval_page", PermCode: "approval:cosign:read", MenuType: "MENU", TitleI18n: json.RawMessage(`{"zh-Hans":"双签审批台","en":"Co-Sign Approvals"}`), RoutePath: "/sites/approvals", SortOrder: 40},
 		{ID: 2009, ParentID: 2008, MenuCode: "approval_confirm", PermCode: "approval:cosign:write", MenuType: "ACTION", TitleI18n: json.RawMessage(`{"zh-Hans":"发起/复核双签","en":"Confirm Co-Sign"}`), SortOrder: 41},
+		{ID: 2111, ParentID: 0, MenuCode: "sys_rbac_dir", PermCode: "sys:operator:read", MenuType: "DIR", TitleI18n: json.RawMessage(`{"zh-Hans":"系统与权限管理","en":"System & RBAC"}`), RoutePath: "/sys", SortOrder: 90},
+		{ID: 2112, ParentID: 2111, MenuCode: "sys_rbac_page", PermCode: "sys:operator:read", MenuType: "MENU", TitleI18n: json.RawMessage(`{"zh-Hans":"管理员与权限管理","en":"Operators, Roles & Menus"}`), RoutePath: "/sys/rbac", SortOrder: 91},
+	}
+	menuIDsAll := make([]idgen.ID, 0, len(defaultMenus))
+	menusByID := make(map[idgen.ID]MenuAdminItem, len(defaultMenus))
+	for _, dm := range defaultMenus {
+		menuIDsAll = append(menuIDsAll, dm.ID)
+		menusByID[dm.ID] = MenuAdminItem{MenuItem: dm, IsEnabled: true, Protected: isProtectedMenuCode(dm.MenuCode)}
 	}
 	return &MemoryRepository{
 		operatorsByID: make(map[idgen.ID]Operator),
@@ -43,6 +53,13 @@ func NewMemoryRepository() *MemoryRepository {
 			"RISK_APPROVER":  {defaultMenus[4], defaultMenus[6], defaultMenus[7]},
 			"FINANCE_VIEWER": {defaultMenus[0], defaultMenus[2], defaultMenus[4]},
 		},
+		rolesByID: map[idgen.ID]RoleSummary{
+			1001: {ID: 1001, RoleCode: "SUPER_ADMIN", RoleName: "超级管理员", Description: "全站与系统级配置最高权限角色", IsEnabled: true, Builtin: true, MenuIDs: menuIDsAll},
+			1002: {ID: 1002, RoleCode: "SITE_OPS", RoleName: "站点运营", Description: "授权站点配置、策略与汇率维护角色", IsEnabled: true, MenuIDs: menuIDsAll},
+			1003: {ID: 1003, RoleCode: "RISK_APPROVER", RoleName: "风控复核员", Description: "异员双签复核与风控审批角色", IsEnabled: true, MenuIDs: []idgen.ID{2006, 2008, 2009}},
+			1005: {ID: 1005, RoleCode: "FINANCE_VIEWER", RoleName: "财务只读", Description: "站点报表与汇率只读查询角色", IsEnabled: true, MenuIDs: []idgen.ID{2002, 2004, 2006}},
+		},
+		menusByID:     menusByID,
 		sessionsByID:  make(map[idgen.ID]Session),
 		sessionsByH:   make(map[string]idgen.ID),
 		approvalsByID: make(map[idgen.ID]Approval),
@@ -55,6 +72,12 @@ func (m *MemoryRepository) CreateOperator(_ context.Context, op Operator, roleCo
 	for _, existing := range m.operatorsByID {
 		if strings.EqualFold(existing.Username, op.Username) {
 			return ErrConflict
+		}
+	}
+	// 角色旁路兜底：内置 SUPER_ADMIN 角色仅允许绑定到超管账号本身
+	for _, rc := range roleCodes {
+		if rc == "SUPER_ADMIN" && !op.IsSuperAdmin {
+			return ErrSuperAdminRequired
 		}
 	}
 	m.operatorsByID[op.ID] = op
@@ -113,13 +136,27 @@ func (m *MemoryRepository) ListOperatorMenusAndPerms(_ context.Context, operator
 	defer m.mu.RUnlock()
 	seen := make(map[idgen.ID]MenuItem)
 	if isSuperAdmin {
-		for _, item := range m.rolePerms["SUPER_ADMIN"] {
-			seen[item.ID] = item
+		for _, item := range m.menusByID {
+			if item.IsEnabled {
+				seen[item.ID] = item.MenuItem
+			}
 		}
 	} else {
-		for _, role := range m.opRoles[operatorID] {
-			for _, item := range m.rolePerms[role] {
-				seen[item.ID] = item
+		for _, roleCode := range m.opRoles[operatorID] {
+			var found *RoleSummary
+			for _, r := range m.rolesByID {
+				if r.RoleCode == roleCode && r.IsEnabled {
+					rc := r
+					found = &rc
+					break
+				}
+			}
+			if found != nil {
+				for _, mid := range found.MenuIDs {
+					if mi, ok := m.menusByID[mid]; ok && mi.IsEnabled {
+						seen[mi.ID] = mi.MenuItem
+					}
+				}
 			}
 		}
 	}
@@ -298,4 +335,240 @@ func (m *MemoryRepository) AuditLogs() []AuditLogEntry {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return append([]AuditLogEntry(nil), m.auditLogs...)
+}
+
+func (m *MemoryRepository) countActiveSuperLocked() int {
+	n := 0
+	for _, o := range m.operatorsByID {
+		if o.IsSuperAdmin && o.Status == OperatorActive {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *MemoryRepository) ListOperators(_ context.Context, search, status string) ([]OperatorSummary, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	q := strings.ToLower(strings.TrimSpace(search))
+	st := strings.ToUpper(strings.TrimSpace(status))
+	out := make([]OperatorSummary, 0, len(m.operatorsByID))
+	for _, op := range m.operatorsByID {
+		if st != "" && st != "ALL" && string(op.Status) != st {
+			continue
+		}
+		roles := append([]string(nil), m.opRoles[op.ID]...)
+		if q != "" {
+			match := strings.Contains(strings.ToLower(op.Username), q) ||
+				strings.Contains(strings.ToLower(op.DisplayName), q) ||
+				strings.Contains(strings.ToLower(strings.Join(roles, ",")), q)
+			if !match {
+				continue
+			}
+		}
+		op.PasswordHash = ""
+		out = append(out, OperatorSummary{Operator: op, RoleCodes: roles})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (m *MemoryRepository) GetOperatorRoleCodes(_ context.Context, id idgen.ID) ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if _, ok := m.operatorsByID[id]; !ok {
+		return nil, ErrNotFound
+	}
+	return append([]string(nil), m.opRoles[id]...), nil
+}
+
+func (m *MemoryRepository) UpdateOperator(_ context.Context, op Operator, roleCodes []string, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.operatorsByID[op.ID]
+	if !ok {
+		return ErrNotFound
+	}
+	if cur.IsSuperAdmin && cur.Status == OperatorActive && !op.IsSuperAdmin && m.countActiveSuperLocked() <= 1 {
+		return ErrLastSuperAdmin
+	}
+	// 角色旁路兜底：内置 SUPER_ADMIN 角色仅允许绑定到超管账号本身
+	for _, rc := range roleCodes {
+		if rc == "SUPER_ADMIN" && !op.IsSuperAdmin {
+			return ErrSuperAdminRequired
+		}
+	}
+	for _, rc := range roleCodes {
+		found := false
+		for _, r := range m.rolesByID {
+			if r.RoleCode == rc {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return ErrInvalidInput
+		}
+	}
+	cur.DisplayName = op.DisplayName
+	cur.IsSuperAdmin = op.IsSuperAdmin
+	cur.AllowedSites = append([]string(nil), op.AllowedSites...)
+	cur.PreferredLocale = op.PreferredLocale
+	m.operatorsByID[op.ID] = cur
+	m.opRoles[op.ID] = append([]string(nil), roleCodes...)
+	return nil
+}
+
+func (m *MemoryRepository) UpdateOperatorPassword(_ context.Context, id idgen.ID, passwordHash, revokeReason string, revokedAt time.Time, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	op, ok := m.operatorsByID[id]
+	if !ok {
+		return ErrNotFound
+	}
+	op.PasswordHash = passwordHash
+	m.operatorsByID[id] = op
+	t := revokedAt.UTC()
+	for sid, s := range m.sessionsByID {
+		if s.OperatorID == id && s.RevokedAt == nil {
+			s.RevokedAt = &t
+			s.RevokeReason = revokeReason
+			m.sessionsByID[sid] = s
+		}
+	}
+	return nil
+}
+
+func (m *MemoryRepository) UpdateOperatorStatusWithRevoke(_ context.Context, id idgen.ID, status OperatorStatus, revokeReason string, revokedAt time.Time, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	op, ok := m.operatorsByID[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if op.IsSuperAdmin && op.Status == OperatorActive && status != OperatorActive && m.countActiveSuperLocked() <= 1 {
+		return ErrLastSuperAdmin
+	}
+	op.Status = status
+	m.operatorsByID[id] = op
+	if status != OperatorActive {
+		t := revokedAt.UTC()
+		for sid, s := range m.sessionsByID {
+			if s.OperatorID == id && s.RevokedAt == nil {
+				s.RevokedAt = &t
+				s.RevokeReason = revokeReason
+				m.sessionsByID[sid] = s
+			}
+		}
+	}
+	return nil
+}
+
+func (m *MemoryRepository) ListRoles(_ context.Context) ([]RoleSummary, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	counts := make(map[string]int)
+	for _, rcs := range m.opRoles {
+		for _, rc := range rcs {
+			counts[rc]++
+		}
+	}
+	out := make([]RoleSummary, 0, len(m.rolesByID))
+	for _, r := range m.rolesByID {
+		rc := r
+		rc.OperatorCount = counts[r.RoleCode]
+		rc.MenuIDs = append([]idgen.ID(nil), r.MenuIDs...)
+		out = append(out, rc)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (m *MemoryRepository) CreateRole(_ context.Context, role RoleSummary, _ string) (RoleSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.rolesByID {
+		if strings.EqualFold(existing.RoleCode, role.RoleCode) {
+			return RoleSummary{}, ErrConflict
+		}
+	}
+	role.Builtin = role.RoleCode == "SUPER_ADMIN"
+	role.MenuIDs = []idgen.ID{}
+	m.rolesByID[role.ID] = role
+	return role, nil
+}
+
+func (m *MemoryRepository) UpdateRole(_ context.Context, role RoleSummary, _ string) (RoleSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.rolesByID[role.ID]
+	if !ok {
+		return RoleSummary{}, ErrNotFound
+	}
+	if cur.Builtin {
+		return RoleSummary{}, ErrProtectedResource
+	}
+	cur.RoleName = role.RoleName
+	cur.Description = role.Description
+	cur.IsEnabled = role.IsEnabled
+	m.rolesByID[role.ID] = cur
+	return cur, nil
+}
+
+func (m *MemoryRepository) ReplaceRoleMenus(_ context.Context, roleID idgen.ID, menuIDs []idgen.ID, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.rolesByID[roleID]
+	if !ok {
+		return ErrNotFound
+	}
+	if cur.Builtin {
+		return ErrProtectedResource
+	}
+	valid := make([]idgen.ID, 0, len(menuIDs))
+	seen := make(map[idgen.ID]bool, len(menuIDs))
+	for _, mid := range menuIDs {
+		if _, exists := m.menusByID[mid]; exists && !seen[mid] {
+			seen[mid] = true
+			valid = append(valid, mid)
+		}
+	}
+	cur.MenuIDs = valid
+	m.rolesByID[roleID] = cur
+	return nil
+}
+
+func (m *MemoryRepository) ListAllMenus(_ context.Context) ([]MenuAdminItem, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]MenuAdminItem, 0, len(m.menusByID))
+	for _, item := range m.menusByID {
+		out = append(out, item)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SortOrder != out[j].SortOrder {
+			return out[i].SortOrder < out[j].SortOrder
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (m *MemoryRepository) UpdateMenu(_ context.Context, id idgen.ID, titleI18n json.RawMessage, sortOrder int, isEnabled bool, _ string) (MenuAdminItem, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.menusByID[id]
+	if !ok {
+		return MenuAdminItem{}, ErrNotFound
+	}
+	if cur.Protected && !isEnabled {
+		return MenuAdminItem{}, ErrProtectedResource
+	}
+	if len(titleI18n) > 0 {
+		cur.TitleI18n = append(json.RawMessage(nil), titleI18n...)
+	}
+	cur.SortOrder = sortOrder
+	cur.IsEnabled = isEnabled
+	m.menusByID[id] = cur
+	return cur, nil
 }

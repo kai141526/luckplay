@@ -32,6 +32,12 @@ var (
 	ErrDevCoSignDisabled    = errors.New("adminauth: dev dual-operator co-sign mode is disabled")
 	ErrSameOperatorCoSign   = errors.New("adminauth: checker operator MUST be different from maker operator")
 	ErrApprovalInvalid      = errors.New("adminauth: approval not found, expired, already consumed, or target_digest mismatch")
+	ErrWeakPassword         = errors.New("adminauth: password does not meet strength policy")
+	ErrSuperAdminRequired   = errors.New("adminauth: super admin privilege is required")
+	ErrCannotDisableSelf    = errors.New("adminauth: cannot disable or demote currently logged-in operator")
+	ErrLastSuperAdmin       = errors.New("adminauth: cannot disable or demote the last active super admin")
+	ErrProtectedResource    = errors.New("adminauth: built-in or protected resource cannot be modified")
+	ErrInvalidInput         = errors.New("adminauth: invalid input")
 )
 
 type OperatorStatus string
@@ -168,14 +174,54 @@ type AuditLogEntry struct {
 	CreatedAt    time.Time
 }
 
+type OperatorSummary struct {
+	Operator
+	RoleCodes []string `json:"role_codes"`
+}
+
+type RoleSummary struct {
+	ID            idgen.ID   `json:"id"`
+	RoleCode      string     `json:"role_code"`
+	RoleName      string     `json:"role_name"`
+	Description   string     `json:"description"`
+	IsEnabled     bool       `json:"is_enabled"`
+	Builtin       bool       `json:"builtin"`
+	OperatorCount int        `json:"operator_count"`
+	MenuIDs       []idgen.ID `json:"menu_ids"`
+}
+
+type MenuAdminItem struct {
+	MenuItem
+	IsEnabled bool `json:"is_enabled"`
+	Protected bool `json:"protected"`
+}
+
+func isProtectedMenuCode(menuCode string) bool {
+	code := strings.ToLower(strings.TrimSpace(menuCode))
+	return code == "site_config_page" || code == "sys_sites_dir" || strings.HasPrefix(code, "sys_rbac") || strings.HasPrefix(code, "sys_op_") || strings.HasPrefix(code, "sys_role_") || strings.HasPrefix(code, "sys_menu_")
+}
+
 // Repository abstracts persistence for adminauth (implemented by MySQL database/sql and in-memory test store).
 type Repository interface {
 	CreateOperator(ctx context.Context, op Operator, roleCodes []string, actor string) error
 	GetOperatorByUsername(ctx context.Context, username string) (Operator, error)
 	GetOperatorByID(ctx context.Context, id idgen.ID) (Operator, error)
+	ListOperators(ctx context.Context, search, status string) ([]OperatorSummary, error)
+	GetOperatorRoleCodes(ctx context.Context, id idgen.ID) ([]string, error)
+	UpdateOperator(ctx context.Context, op Operator, roleCodes []string, actor string) error
+	UpdateOperatorPassword(ctx context.Context, id idgen.ID, passwordHash, revokeReason string, revokedAt time.Time, actor string) error
 	UpdateOperatorStatus(ctx context.Context, id idgen.ID, status OperatorStatus, actor string) error
+	UpdateOperatorStatusWithRevoke(ctx context.Context, id idgen.ID, status OperatorStatus, revokeReason string, revokedAt time.Time, actor string) error
 	UpdateOperatorLastLogin(ctx context.Context, id idgen.ID, at time.Time) error
 	ListOperatorMenusAndPerms(ctx context.Context, operatorID idgen.ID, isSuperAdmin bool) ([]MenuItem, map[string]bool, error)
+
+	ListRoles(ctx context.Context) ([]RoleSummary, error)
+	CreateRole(ctx context.Context, role RoleSummary, actor string) (RoleSummary, error)
+	UpdateRole(ctx context.Context, role RoleSummary, actor string) (RoleSummary, error)
+	ReplaceRoleMenus(ctx context.Context, roleID idgen.ID, menuIDs []idgen.ID, actor string) error
+
+	ListAllMenus(ctx context.Context) ([]MenuAdminItem, error)
+	UpdateMenu(ctx context.Context, id idgen.ID, titleI18n json.RawMessage, sortOrder int, isEnabled bool, actor string) (MenuAdminItem, error)
 
 	CreateSession(ctx context.Context, sess Session, actor string) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (Session, error)

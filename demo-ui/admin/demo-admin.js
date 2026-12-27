@@ -118,6 +118,13 @@
         { id: 'ops-jobs', sliceTag: 'S8.3', label: { 'zh-Hans': '后台任务调度', 'zh-Hant': '後台任務排程', en: 'Background Job Scheduler' } },
       ],
     },
+    {
+      id: 'system', defaultOpen: true,
+      label: { 'zh-Hans': '系统与权限管理', 'zh-Hant': '系統與權限管理', en: 'System & RBAC' },
+      items: [
+        { id: 'sys-rbac', sliceTag: 'S10.1', label: { 'zh-Hans': '管理员与权限管理', 'zh-Hant': '管理員與權限管理', en: 'Operators, Roles & Menus' } },
+      ],
+    },
   ];
 
   // Realistic Mock Data aligned with luckplay_local TH site
@@ -382,6 +389,42 @@
       { id: 'zn-bkk', name: '曼谷都会区 (BKK Metro)', zipRanges: '10100-10900, 11000-11150, 12000-12150', boxFee: 65, sealedFee: 120, insRate: 1.5, insMin: 15, eta: '1-2 工作日' },
       { id: 'zn-prov', name: '泰国其他府 (Upcountry)', zipRanges: '13000-96220', boxFee: 95, sealedFee: 160, insRate: 1.5, insMin: 20, eta: '2-4 工作日' },
     ],
+    // S10.1 RBAC Management Mock Data (reuses sys_operators / sys_roles / sys_menus)
+    sysMenus: [
+      { id: '2001', parent_id: '0', menu_code: 'sys_sites_dir', perm_code: 'site:config:read', menu_type: 'DIR', title_zh: '站点与公共配置', title_en: 'Sites & Config', route_path: '/sites', sort_order: 10, enabled: true, protected: false },
+      { id: '2002', parent_id: '2001', menu_code: 'site_config_page', perm_code: 'site:config:read', menu_type: 'MENU', title_zh: '多国站点配置', title_en: 'Multi-Site Config', route_path: '/sites/config', sort_order: 11, enabled: true, protected: false },
+      { id: '2003', parent_id: '2002', menu_code: 'site_config_edit', perm_code: 'site:config:write', menu_type: 'ACTION', title_zh: '编辑站点配置', title_en: 'Edit Site Config', route_path: '', sort_order: 12, enabled: true, protected: false },
+      { id: '2006', parent_id: '2001', menu_code: 'fx_rate_page', perm_code: 'fx:rate:read', menu_type: 'MENU', title_zh: '双边汇率管理', title_en: 'FX Rates', route_path: '/sites/fx-rates', sort_order: 30, enabled: true, protected: false },
+      { id: '2007', parent_id: '2006', menu_code: 'fx_rate_edit', perm_code: 'fx:rate:write', menu_type: 'ACTION', title_zh: '发布汇率版本', title_en: 'Publish FX Rate', route_path: '', sort_order: 31, enabled: true, protected: false },
+      { id: '2021', parent_id: '0', menu_code: 'tcg_dir', perm_code: 'catalog:sku:read', menu_type: 'DIR', title_zh: 'TCG 商品与仓配', title_en: 'TCG Catalog & Packs', route_path: '/tcg', sort_order: 20, enabled: true, protected: false },
+      { id: '2022', parent_id: '2021', menu_code: 'tcg_catalog_page', perm_code: 'catalog:sku:read', menu_type: 'MENU', title_zh: '商品库与评级卡', title_en: 'SKU Catalog', route_path: '/tcg/catalog', sort_order: 21, enabled: true, protected: false },
+      { id: '2023', parent_id: '2021', menu_code: 'pack_studio_page', perm_code: 'pack:studio:read', menu_type: 'MENU', title_zh: 'Pack Studio 组包', title_en: 'Pack Studio', route_path: '/tcg/packs', sort_order: 22, enabled: true, protected: false },
+      { id: '2024', parent_id: '2023', menu_code: 'pack_studio_write', perm_code: 'pack:studio:write', menu_type: 'ACTION', title_zh: '编辑与发布卡包', title_en: 'Publish Pack', route_path: '', sort_order: 23, enabled: true, protected: false },
+      { id: '2028', parent_id: '0', menu_code: 'finance_dir', perm_code: 'cashout:review:read', menu_type: 'DIR', title_zh: '资金与风控审批', title_en: 'Finance & Risk', route_path: '/finance', sort_order: 30, enabled: true, protected: false },
+      { id: '2029', parent_id: '2028', menu_code: 'cashout_review_page', perm_code: 'cashout:review:read', menu_type: 'MENU', title_zh: '折现审批与风控抽屉', title_en: 'Cashout Review', route_path: '/finance/cashout', sort_order: 31, enabled: true, protected: false },
+      { id: '2030', parent_id: '2029', menu_code: 'cashout_approve', perm_code: 'cashout:review:write', menu_type: 'ACTION', title_zh: '折现审批与双签', title_en: 'Approve Cashout', route_path: '', sort_order: 32, enabled: true, protected: false },
+      { id: '2054', parent_id: '0', menu_code: 'reports_dir', perm_code: 'report:financial:read', menu_type: 'DIR', title_zh: '事件与经营宽表', title_en: 'Events & P&L', route_path: '/reports', sort_order: 60, enabled: true, protected: false },
+      { id: '2055', parent_id: '2054', menu_code: 'pnl_wide_page', perm_code: 'report:financial:read', menu_type: 'MENU', title_zh: '经营损益宽表', title_en: 'P&L Analytics', route_path: '/reports/pnl', sort_order: 61, enabled: true, protected: false },
+      { id: '2111', parent_id: '0', menu_code: 'sys_rbac_dir', perm_code: 'sys:operator:read', menu_type: 'DIR', title_zh: '系统与权限管理', title_en: 'System & RBAC', route_path: '/sys', sort_order: 90, enabled: true, protected: true },
+      { id: '2112', parent_id: '2111', menu_code: 'sys_rbac_page', perm_code: 'sys:operator:read', menu_type: 'MENU', title_zh: '管理员与权限管理', title_en: 'Operators, Roles & Menus', route_path: '/sys/rbac', sort_order: 91, enabled: true, protected: true },
+      { id: '2113', parent_id: '2112', menu_code: 'sys_op_write', perm_code: 'sys:operator:write', menu_type: 'ACTION', title_zh: '新建/编辑/停用管理员', title_en: 'Manage Operators', route_path: '', sort_order: 92, enabled: true, protected: true },
+      { id: '2114', parent_id: '2112', menu_code: 'sys_op_reset_pwd', perm_code: 'sys:operator:reset_pwd', menu_type: 'ACTION', title_zh: '超管重置他人密码', title_en: 'Reset Operator Password', route_path: '', sort_order: 93, enabled: true, protected: true },
+      { id: '2115', parent_id: '2112', menu_code: 'sys_role_write', perm_code: 'sys:role:write', menu_type: 'ACTION', title_zh: '编辑角色与分配菜单', title_en: 'Manage Roles & Menus', route_path: '', sort_order: 94, enabled: true, protected: true },
+      { id: '2116', parent_id: '2112', menu_code: 'sys_menu_write', perm_code: 'sys:menu:write', menu_type: 'ACTION', title_zh: '维护菜单与权限点字典', title_en: 'Manage Menu Dict', route_path: '', sort_order: 95, enabled: true, protected: true },
+    ],
+    roles: [
+      { id: '1001', role_code: 'SUPER_ADMIN', role_name: '超级管理员', description: '全站与系统级配置最高权限角色（内置保留）', is_enabled: true, builtin: true, menu_ids: ['2001','2002','2003','2006','2007','2021','2022','2023','2024','2028','2029','2030','2054','2055','2111','2112','2113','2114','2115','2116'] },
+      { id: '1002', role_code: 'SITE_OPS', role_name: '站点运营', description: '授权站点配置、商品与 Pack Studio 维护角色', is_enabled: true, builtin: false, menu_ids: ['2001','2002','2003','2006','2007','2021','2022','2023','2024'] },
+      { id: '1003', role_code: 'RISK_APPROVER', role_name: '风控复核员', description: '异员双签复核与折现风控审批角色', is_enabled: true, builtin: false, menu_ids: ['2006','2028','2029','2030'] },
+      { id: '1004', role_code: 'WAREHOUSE_OPS', role_name: '仓管运营', description: '主仓入库与发货履约角色', is_enabled: true, builtin: false, menu_ids: ['2021','2022'] },
+      { id: '1005', role_code: 'FINANCE_VIEWER', role_name: '财务只读', description: '授权站点报表与汇率只读查询角色', is_enabled: true, builtin: false, menu_ids: ['2001','2002','2006','2054','2055'] },
+    ],
+    operators: [
+      { id: '1', username: 'admin', display_name: 'Super Admin', status: 'ACTIVE', is_super_admin: true, allowed_sites: ['*'], role_codes: ['SUPER_ADMIN'], preferred_locale: 'zh-Hans', last_login_at: '2026-12-27 05:12 UTC', is_self: true },
+      { id: '10002', username: 'th_ops_somchai', display_name: 'Somchai (TH 站长)', status: 'ACTIVE', is_super_admin: false, allowed_sites: ['TH'], role_codes: ['SITE_OPS', 'FINANCE_VIEWER'], preferred_locale: 'en', last_login_at: '2026-12-27 04:40 UTC', is_self: false },
+      { id: '10003', username: 'risk_checker_lin', display_name: '林风控 (异员复核)', status: 'ACTIVE', is_super_admin: false, allowed_sites: ['TH', 'MY'], role_codes: ['RISK_APPROVER'], preferred_locale: 'zh-Hans', last_login_at: '2026-12-26 15:22 UTC', is_self: false },
+      { id: '10004', username: 'former_wh_alex', display_name: 'Alex (已离职)', status: 'DISABLED', is_super_admin: false, allowed_sites: ['TH'], role_codes: ['WAREHOUSE_OPS'], preferred_locale: 'en', last_login_at: '2026-11-30 09:05 UTC', is_self: false },
+    ],
   };
 
   function getInitialView() {
@@ -404,7 +447,7 @@
     activeSite: 'TH',
     activeView: getInitialView(),
     sidebarOpen: true,
-    openGroups: { config: true, tcg: true, finance: true, fulfillment: true, marketing: false, cms: false, analytics: true },
+    openGroups: { config: true, tcg: true, finance: true, fulfillment: true, marketing: false, cms: false, analytics: true, system: true },
     notifOpen: false,
     toasts: [],
     confirmDialog: null,
@@ -442,6 +485,16 @@
     psPicker: { open: false, q: '', minFmv: '', maxFmv: '', graded: 'ALL', entity: 'ALL', page: 1, pageSize: 10, selected: [] },
     // Cashout modal
     cashoutDetailId: null,
+    // S10.1 RBAC Management state
+    rbacTab: 'operators', // operators | roles | menus
+    rbacSearch: '',
+    rbacStatusFilter: 'ALL',
+    rbacMenuTypeFilter: 'ALL',
+    rbacMenuSearch: '',
+    rbacOpModal: null, // null | { mode: 'create' | 'edit', opId?: string }
+    rbacResetModal: null, // null | { opId: string }
+    rbacRoleModal: null, // null | { mode: 'create' | 'edit', roleId?: string }
+    rbacRolePermModal: null, // null | { roleId: string }
   };
 
   function capturePackSnapshot(pack) {
@@ -1514,7 +1567,312 @@
     if (state.activeView === 'pack-studio') return renderPackStudio();
     if (state.activeView === 'tcg-catalog') return renderCatalog();
     if (state.activeView === 'tcg-stock') return renderWarehouse();
+    if (state.activeView === 'sys-rbac') return renderSysRbac();
     return renderGenericAlignedPage(state.activeView);
+  }
+
+  // ===== S10.1 RBAC Management: Operators / Roles / Menus & Site Scope =====
+  var WEAK_PWD_LIST = ['password123!', 'password@123', 'p@ssword123', 'p@ssw0rd123', 'admin@123456', 'admin123456!', 'admin@12345', 'qwerty12345!', 'qwerty@12345', 'qwerty123!', 'luckplay@2026', 'luckplay123!', 'luckplay@123', '1234567890a!', 'abc1234567!', 'welcome123!', 'test@123456'];
+  function evalPasswordPolicy(pwd, username) {
+    var s = String(pwd || '');
+    var lower = s.toLowerCase();
+    var u = String(username || '').trim().toLowerCase();
+    function seqRun(str, minRun) {
+      if (str.length < minRun) return false;
+      var asc = 1, desc = 1;
+      for (var i = 1; i < str.length; i++) {
+        var prev = str.charCodeAt(i - 1), curr = str.charCodeAt(i);
+        var sameClass = (prev >= 48 && prev <= 57 && curr >= 48 && curr <= 57) || (prev >= 97 && prev <= 122 && curr >= 97 && curr <= 122);
+        if (sameClass && curr === prev + 1) { asc += 1; desc = 1; }
+        else if (sameClass && prev === curr + 1) { desc += 1; asc = 1; }
+        else { asc = 1; desc = 1; }
+        if (asc >= minRun || desc >= minRun) return true;
+      }
+      return false;
+    }
+    var rules = [
+      { key: 'len', ok: s.length >= 10 && s.length <= 64 && !/\s/.test(s), label: '长度 10~64 位（无空格）' },
+      { key: 'upper', ok: /[A-Z]/.test(s), label: '含大写字母 (A-Z)' },
+      { key: 'lower', ok: /[a-z]/.test(s), label: '含小写字母 (a-z)' },
+      { key: 'digit', ok: /[0-9]/.test(s), label: '含数字 (0-9)' },
+      { key: 'sym', ok: /[^A-Za-z0-9\s]/.test(s), label: '含常规符号 (!@#$...)' },
+      { key: 'weak', ok: s.length > 0 && WEAK_PWD_LIST.indexOf(lower) < 0 && !seqRun(lower, 5) && !/(qwerty|asdfgh|zxcvbn)/i.test(lower), label: '非弱密码/连续序列' },
+      { key: 'user', ok: s.length > 0 && (u.length < 3 || lower.indexOf(u) < 0), label: '不包含账号用户名' },
+    ];
+    return { valid: rules.every(function (r) { return r.ok; }), rules: rules };
+  }
+  function renderPwdRulesHtml(pwd, username) {
+    var res = evalPasswordPolicy(pwd, username);
+    return res.rules.map(function (r) {
+      var cls = !pwd ? '' : (r.ok ? ' is-ok' : ' is-err');
+      var icon = !pwd ? '○' : (r.ok ? '✓' : '✕');
+      return '<span class="demo-pwd-rule' + cls + '">' + icon + ' ' + esc(r.label) + '</span>';
+    }).join('');
+  }
+  function genStrongPassword() {
+    var uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ', lowers = 'abcdefghijkmnopqrstuvwxyz', digits = '23456789', syms = '!@#$%^&*_-+=';
+    var pick = function (p) { return p[Math.floor(Math.random() * p.length)]; };
+    var all = uppers + lowers + digits + syms;
+    var arr = [pick(uppers), pick(lowers), pick(digits), pick(syms)];
+    for (var i = 0; i < 10; i++) arr.push(pick(all));
+    for (var j = arr.length - 1; j > 0; j--) {
+      var k = Math.floor(Math.random() * (j + 1));
+      var tmp = arr[j]; arr[j] = arr[k]; arr[k] = tmp;
+    }
+    return arr.join('');
+  }
+  function countActiveSuperAdmins() {
+    return DATA.operators.filter(function (o) { return o.is_super_admin && o.status === 'ACTIVE'; }).length;
+  }
+  function renderSysRbac() {
+    var activeCount = DATA.operators.filter(function (o) { return o.status === 'ACTIVE'; }).length;
+    var disabledCount = DATA.operators.filter(function (o) { return o.status !== 'ACTIVE'; }).length;
+    var superCount = countActiveSuperAdmins();
+    var q = state.rbacSearch.trim().toLowerCase();
+    var filteredOps = DATA.operators.filter(function (o) {
+      if (state.rbacStatusFilter !== 'ALL' && o.status !== state.rbacStatusFilter) return false;
+      if (!q) return true;
+      return o.username.toLowerCase().indexOf(q) >= 0 || o.display_name.toLowerCase().indexOf(q) >= 0 || o.role_codes.join(',').toLowerCase().indexOf(q) >= 0;
+    });
+    var mq = state.rbacMenuSearch.trim().toLowerCase();
+    var filteredMenus = DATA.sysMenus.filter(function (m) {
+      if (state.rbacMenuTypeFilter !== 'ALL' && m.menu_type !== state.rbacMenuTypeFilter) return false;
+      if (!mq) return true;
+      return m.menu_code.toLowerCase().indexOf(mq) >= 0 || m.perm_code.toLowerCase().indexOf(mq) >= 0 || m.title_zh.toLowerCase().indexOf(mq) >= 0 || m.title_en.toLowerCase().indexOf(mq) >= 0;
+    });
+
+    var bodyHtml = '';
+    if (state.rbacTab === 'operators') {
+      bodyHtml =
+        '<div class="luka-kpi-grid">' +
+          '<div class="luka-kpi-card"><span class="luka-kpi-label">管理员总数</span><strong class="luka-kpi-val num">' + DATA.operators.length + '</strong><span class="luka-kpi-sub">含已离职/停用记录</span></div>' +
+          '<div class="luka-kpi-card"><span class="luka-kpi-label">正常启用中</span><strong class="luka-kpi-val num" style="color:#166534">' + activeCount + '</strong><span class="luka-kpi-sub">会话 3h 空闲 / 12h 绝对上限</span></div>' +
+          '<div class="luka-kpi-card"><span class="luka-kpi-label">已停用 / 离职</span><strong class="luka-kpi-val num" style="color:#b91c1c">' + disabledCount + '</strong><span class="luka-kpi-sub">停用即刻吊销全部会话</span></div>' +
+          '<div class="luka-kpi-card"><span class="luka-kpi-label">活跃超级管理员</span><strong class="luka-kpi-val num" style="color:#1d4ed8">' + superCount + '</strong><span class="luka-kpi-sub">防误停最后一个超管</span></div>' +
+        '</div>' +
+        '<div class="luka-card">' +
+          '<div class="luka-alert info" style="margin-bottom:12px"><strong>多国家权限模型说明：</strong>当前采用「<strong>统一超管管全站 + 普通管理员按站点白名单隔离</strong>」。勾选 <code>超级管理员</code> 将放行所有国家与全局配置；若要设立<strong>泰国站长（仅限 TH）</strong>，请保持普通账号并授予对应角色与授权站点 <code>["TH"]</code>。</div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+              '<input type="text" class="luka-input" id="rbac-op-search" placeholder="搜索账号、姓名或角色..." value="' + esc(state.rbacSearch) + '" style="width:240px">' +
+              '<select class="luka-select" id="rbac-op-status" style="width:140px">' +
+                '<option value="ALL"' + (state.rbacStatusFilter === 'ALL' ? ' selected' : '') + '>全部状态</option>' +
+                '<option value="ACTIVE"' + (state.rbacStatusFilter === 'ACTIVE' ? ' selected' : '') + '>正常启用</option>' +
+                '<option value="DISABLED"' + (state.rbacStatusFilter === 'DISABLED' ? ' selected' : '') + '>已停用/离职</option>' +
+              '</select>' +
+            '</div>' +
+            '<button type="button" class="luka-btn primary" id="rbac-op-create">+ 新建管理员</button>' +
+          '</div>' +
+          '<div class="luka-table-wrap"><table class="luka-table">' +
+            '<thead><tr><th>ID / 账号</th><th>展示名称</th><th>账号级别</th><th>绑定角色</th><th>授权站点范围</th><th>状态</th><th>最近登录</th><th class="is-sticky-act">操作</th></tr></thead>' +
+            '<tbody>' + (filteredOps.length ? filteredOps.map(function (o) {
+              var siteHtml = o.is_super_admin
+                ? '<span class="l-badge blue">全站放行 (*)</span>'
+                : (o.allowed_sites.length ? o.allowed_sites.map(function (sc) { return '<span class="l-badge gray">' + esc(sc) + '</span>'; }).join(' ') : '<span class="l-badge red">未授权站点</span>');
+              var roleHtml = o.role_codes.length ? o.role_codes.map(function (rc) { return '<span class="l-badge blue">' + esc(rc) + '</span>'; }).join(' ') : '<span class="l-badge gray">无角色</span>';
+              return '<tr class="' + (o.status !== 'ACTIVE' ? 'is-row-disabled' : '') + '">' +
+                '<td class="mono"><strong>' + esc(o.username) + '</strong><br><small style="color:#737373">op:' + esc(o.id) + '</small></td>' +
+                '<td><strong>' + esc(o.display_name) + '</strong>' + (o.is_self ? ' <span class="l-badge amber">当前登录</span>' : '') + '</td>' +
+                '<td>' + (o.is_super_admin ? '<span class="l-badge orange">SUPER_ADMIN</span>' : '<span class="l-badge gray">普通管理员</span>') + '</td>' +
+                '<td>' + roleHtml + '</td>' +
+                '<td>' + siteHtml + '</td>' +
+                '<td>' + (o.status === 'ACTIVE' ? '<span class="l-badge green">启用中</span>' : '<span class="l-badge red">已停用</span>') + '</td>' +
+                '<td class="mono" style="color:#525252;white-space:nowrap">' + esc(o.last_login_at || '从未登录') + '</td>' +
+                '<td class="is-sticky-act"><div style="display:flex;gap:6px;flex-wrap:nowrap">' +
+                  '<button type="button" class="luka-btn sm" data-rbac-op-edit="' + esc(o.id) + '">编辑角色/站点</button>' +
+                  '<button type="button" class="luka-btn sm" data-rbac-op-reset="' + esc(o.id) + '">重置密码</button>' +
+                  (o.status === 'ACTIVE'
+                    ? '<button type="button" class="luka-btn sm danger-ghost" data-rbac-op-toggle="' + esc(o.id) + '"' + (o.is_self ? ' disabled title="禁止停用当前登录账号"' : '') + '>停用</button>'
+                    : '<button type="button" class="luka-btn sm primary" data-rbac-op-toggle="' + esc(o.id) + '">启用</button>') +
+                '</div></td></tr>';
+            }).join('') : '<tr><td colspan="8" style="text-align:center;color:#737373;padding:24px">无匹配的管理员账号</td></tr>') + '</tbody>' +
+          '</table></div>' +
+        '</div>';
+    } else if (state.rbacTab === 'roles') {
+      bodyHtml =
+        '<div class="luka-card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">' +
+            '<span style="font-size:13px;color:#525252">修改角色绑定的菜单与权限点后，在线账号将在下次请求时<strong>实时生效</strong>（无需重登）。</span>' +
+            '<button type="button" class="luka-btn primary" id="rbac-role-create">+ 新建角色</button>' +
+          '</div>' +
+          '<div class="luka-table-wrap"><table class="luka-table">' +
+            '<thead><tr><th>角色编码</th><th>角色名称</th><th>职责说明</th><th style="text-align:right">绑定人数</th><th style="text-align:right">已授权节点</th><th>状态</th><th class="is-sticky-act">操作</th></tr></thead>' +
+            '<tbody>' + DATA.roles.map(function (r) {
+              var opCnt = DATA.operators.filter(function (o) { return o.role_codes.indexOf(r.role_code) >= 0; }).length;
+              return '<tr>' +
+                '<td class="mono"><strong>' + esc(r.role_code) + '</strong>' + (r.builtin ? ' <span class="l-badge orange">内置</span>' : '') + '</td>' +
+                '<td><strong>' + esc(r.role_name) + '</strong></td>' +
+                '<td style="color:#525252">' + esc(r.description) + '</td>' +
+                '<td class="num" style="text-align:right">' + opCnt + '</td>' +
+                '<td class="num" style="text-align:right"><strong>' + r.menu_ids.length + '</strong> / ' + DATA.sysMenus.length + '</td>' +
+                '<td>' + (r.is_enabled ? '<span class="l-badge green">已启用</span>' : '<span class="l-badge gray">已停用</span>') + '</td>' +
+                '<td class="is-sticky-act"><div style="display:flex;gap:6px;flex-wrap:nowrap">' +
+                  '<button type="button" class="luka-btn sm primary" data-rbac-role-perm="' + esc(r.id) + '">' + (r.builtin ? '查看权限' : '分配菜单/权限') + '</button>' +
+                  '<button type="button" class="luka-btn sm" data-rbac-role-edit="' + esc(r.id) + '"' + (r.builtin ? ' disabled' : '') + '>编辑</button>' +
+                  (!r.builtin ? '<button type="button" class="luka-btn sm danger-ghost" data-rbac-role-toggle="' + esc(r.id) + '">' + (r.is_enabled ? '停用' : '启用') + '</button>' : '') +
+                '</div></td></tr>';
+            }).join('') + '</tbody>' +
+          '</table></div>' +
+        '</div>';
+    } else {
+      bodyHtml =
+        '<div class="luka-card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+              '<input type="text" class="luka-input" id="rbac-menu-search" placeholder="搜索编码、权限码或标题..." value="' + esc(state.rbacMenuSearch) + '" style="width:240px">' +
+              '<select class="luka-select" id="rbac-menu-type" style="width:140px">' +
+                '<option value="ALL"' + (state.rbacMenuTypeFilter === 'ALL' ? ' selected' : '') + '>全部节点类型</option>' +
+                '<option value="DIR"' + (state.rbacMenuTypeFilter === 'DIR' ? ' selected' : '') + '>DIR 目录</option>' +
+                '<option value="MENU"' + (state.rbacMenuTypeFilter === 'MENU' ? ' selected' : '') + '>MENU 页面</option>' +
+                '<option value="ACTION"' + (state.rbacMenuTypeFilter === 'ACTION' ? ' selected' : '') + '>ACTION 权限点</option>' +
+              '</select>' +
+            '</div>' +
+            '<span class="l-badge gray">共 ' + filteredMenus.length + ' 条（受保护节点禁停用防锁死）</span>' +
+          '</div>' +
+          '<div class="luka-table-wrap"><table class="luka-table">' +
+            '<thead><tr><th>菜单/节点名称</th><th>类型</th><th>编码 (menu_code)</th><th>权限码 (perm_code)</th><th>前端路由</th><th style="text-align:right">排序</th><th>状态</th><th class="is-sticky-act">控制</th></tr></thead>' +
+            '<tbody>' + filteredMenus.map(function (m) {
+              var indent = m.menu_type === 'DIR' ? 0 : (m.menu_type === 'MENU' ? 18 : 36);
+              var prefix = m.menu_type === 'DIR' ? '▾ ' : (m.menu_type === 'MENU' ? '├ ' : '└ ');
+              var badgeCls = m.menu_type === 'DIR' ? 'blue' : (m.menu_type === 'MENU' ? 'green' : 'amber');
+              return '<tr>' +
+                '<td><div style="padding-left:' + indent + 'px"><strong>' + prefix + esc(m.title_zh) + '</strong> <small style="color:#737373">' + esc(m.title_en) + '</small>' + (m.protected ? ' <span class="l-badge orange">受保护</span>' : '') + '</div></td>' +
+                '<td><span class="l-badge ' + badgeCls + '">' + esc(m.menu_type) + '</span></td>' +
+                '<td class="mono">' + esc(m.menu_code) + '</td>' +
+                '<td class="mono" style="color:#1e40af">' + esc(m.perm_code) + '</td>' +
+                '<td class="mono" style="color:#525252">' + esc(m.route_path || '—') + '</td>' +
+                '<td class="num" style="text-align:right">' + m.sort_order + '</td>' +
+                '<td>' + (m.enabled ? '<span class="l-badge green">已启用</span>' : '<span class="l-badge gray">已停用</span>') + '</td>' +
+                '<td class="is-sticky-act"><button type="button" class="luka-btn sm ' + (m.enabled ? 'danger-ghost' : 'primary') + '" data-rbac-menu-toggle="' + esc(m.id) + '"' + (m.protected ? ' disabled title="核心权限菜单禁止停用"' : '') + '>' + (m.enabled ? '停用' : '启用') + '</button></td>' +
+              '</tr>';
+            }).join('') + '</tbody>' +
+          '</table></div>' +
+        '</div>';
+    }
+
+    // Modal: Create / Edit Operator
+    var opModalHtml = '';
+    if (state.rbacOpModal) {
+      var isEdit = state.rbacOpModal.mode === 'edit';
+      var editOp = isEdit ? DATA.operators.find(function (x) { return x.id === state.rbacOpModal.opId; }) : null;
+      var selRoles = editOp ? editOp.role_codes : ['SITE_OPS'];
+      var selSites = editOp ? editOp.allowed_sites : ['TH'];
+      opModalHtml =
+        '<div class="luka-dialog-backdrop" id="rbac-op-backdrop"><div class="luka-dialog" style="max-width:600px;width:96%">' +
+          '<div class="luka-modal-head"><h3>' + (isEdit ? '编辑管理员 · ' + esc(editOp.username) : '新建管理员账号') + '</h3><button type="button" class="luka-icon-btn" id="rbac-op-close">✕</button></div>' +
+          '<div class="luka-modal-body">' +
+            '<div class="luka-form-grid luka-form-grid-2">' +
+              '<div class="luka-field"><label><span class="luka-req">*</span>登录用户名</label><input type="text" class="luka-input mono" id="rbac-f-user" value="' + esc(editOp ? editOp.username : '') + '"' + (isEdit ? ' disabled' : ' placeholder="如 th_ops_nina"') + '></div>' +
+              '<div class="luka-field"><label><span class="luka-req">*</span>展示名称</label><input type="text" class="luka-input" id="rbac-f-name" value="' + esc(editOp ? editOp.display_name : '') + '" placeholder="如 Nina (泰国运营)"></div>' +
+            '</div>' +
+            (!isEdit ? (
+              '<div class="luka-field" style="margin-top:12px">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center"><label style="margin:0"><span class="luka-req">*</span>初始密码（强密码校验）</label><button type="button" class="luka-btn sm" id="rbac-f-genpwd">生成合规强密码</button></div>' +
+                '<input type="text" class="luka-input mono" id="rbac-f-pwd" placeholder="至少 10 位，含大小写字母、数字与常规符号" autocomplete="new-password">' +
+                '<div class="demo-pwd-rules" id="rbac-f-pwd-rules">' + renderPwdRulesHtml('', '') + '</div>' +
+              '</div>' +
+              '<div class="luka-field" style="margin-top:10px"><label><span class="luka-req">*</span>确认密码</label><input type="password" class="luka-input mono" id="rbac-f-pwd2" placeholder="再次输入初始密码" autocomplete="new-password"></div>'
+            ) : '') +
+            '<div class="luka-tonal-well" style="margin-top:12px">' +
+              '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px">' +
+                '<input type="checkbox" id="rbac-f-super"' + (editOp && editOp.is_super_admin ? ' checked' : '') + (editOp && editOp.is_self ? ' disabled' : '') + '>' +
+                '<span><strong>超级管理员（is_super_admin）</strong><br><small style="color:#525252">勾选后将拥有全部功能权限并<strong>放行所有国家站点</strong>（忽略站点白名单）。若为单国负责人请保持不勾选，改用下方角色 + 站点限制。</small></span>' +
+              '</label>' +
+            '</div>' +
+            '<div class="luka-field" style="margin-top:12px"><label>分配角色（多选）</label><div class="demo-check-grid">' +
+              DATA.roles.filter(function (r) { return r.is_enabled; }).map(function (r) {
+                return '<label class="demo-check-pill"><input type="checkbox" name="rbac-f-role" value="' + esc(r.role_code) + '"' + (selRoles.indexOf(r.role_code) >= 0 ? ' checked' : '') + '><span>' + esc(r.role_name) + ' <small class="mono" style="color:#737373">(' + esc(r.role_code) + ')</small></span></label>';
+              }).join('') +
+            '</div></div>' +
+            '<div class="luka-field" style="margin-top:12px"><label>授权站点白名单（数据权限）</label><div class="demo-check-grid">' +
+              DATA.sites.map(function (s) {
+                return '<label class="demo-check-pill"><input type="checkbox" name="rbac-f-site" value="' + esc(s.site_code) + '"' + (selSites.indexOf(s.site_code) >= 0 ? ' checked' : '') + '><span>' + esc(s.site_code + ' · ' + s.name) + '</span></label>';
+              }).join('') +
+              '<label class="demo-check-pill"><input type="checkbox" name="rbac-f-site" value="*"' + (selSites.indexOf('*') >= 0 ? ' checked' : '') + '><span>* · 全部站点通配</span></label>' +
+            '</div></div>' +
+          '</div>' +
+          '<div class="luka-modal-foot"><button type="button" class="luka-btn" id="rbac-op-cancel">取消</button><button type="button" class="luka-btn primary" id="rbac-op-save">' + (isEdit ? '保存变更' : '创建管理员') + '</button></div>' +
+        '</div></div>';
+    }
+
+    // Modal: Super Admin Reset Password
+    var resetModalHtml = '';
+    if (state.rbacResetModal) {
+      var targetOp = DATA.operators.find(function (x) { return x.id === state.rbacResetModal.opId; });
+      if (targetOp) {
+        resetModalHtml =
+          '<div class="luka-dialog-backdrop" id="rbac-rst-backdrop"><div class="luka-dialog" style="max-width:520px;width:96%">' +
+            '<div class="luka-modal-head"><h3>重置密码（超管专用）· ' + esc(targetOp.username) + '</h3><button type="button" class="luka-icon-btn" id="rbac-rst-close">✕</button></div>' +
+            '<div class="luka-modal-body">' +
+              '<div class="luka-alert warn" style="margin-bottom:12px">重置后将<strong>立即吊销「' + esc(targetOp.display_name) + '」全部活跃会话</strong>，该账号须使用新密码重新登录。密码仅以 Argon2id 哈希存库，审计日志零明文记录。</div>' +
+              '<div class="luka-field">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center"><label style="margin:0"><span class="luka-req">*</span>新密码（强密码校验）</label><button type="button" class="luka-btn sm" id="rbac-rst-genpwd">生成合规强密码</button></div>' +
+                '<input type="text" class="luka-input mono" id="rbac-rst-pwd" placeholder="至少 10 位，含大小写字母、数字与常规符号" autocomplete="new-password">' +
+                '<div class="demo-pwd-rules" id="rbac-rst-pwd-rules">' + renderPwdRulesHtml('', targetOp.username) + '</div>' +
+              '</div>' +
+              '<div class="luka-field" style="margin-top:10px"><label><span class="luka-req">*</span>确认新密码</label><input type="password" class="luka-input mono" id="rbac-rst-pwd2" placeholder="再次输入新密码" autocomplete="new-password"></div>' +
+            '</div>' +
+            '<div class="luka-modal-foot"><button type="button" class="luka-btn" id="rbac-rst-cancel">取消</button><button type="button" class="luka-btn danger" id="rbac-rst-save">确认重置并踢出会话</button></div>' +
+          '</div></div>';
+      }
+    }
+
+    // Modal: Create / Edit Role
+    var roleModalHtml = '';
+    if (state.rbacRoleModal) {
+      var isRoleEdit = state.rbacRoleModal.mode === 'edit';
+      var editRole = isRoleEdit ? DATA.roles.find(function (r) { return r.id === state.rbacRoleModal.roleId; }) : null;
+      roleModalHtml =
+        '<div class="luka-dialog-backdrop" id="rbac-role-backdrop"><div class="luka-dialog" style="max-width:480px;width:96%">' +
+          '<div class="luka-modal-head"><h3>' + (isRoleEdit ? '编辑角色 · ' + esc(editRole.role_code) : '新建自定义角色') + '</h3><button type="button" class="luka-icon-btn" id="rbac-role-close">✕</button></div>' +
+          '<div class="luka-modal-body">' +
+            '<div class="luka-field"><label><span class="luka-req">*</span>角色编码（大写字母/下划线）</label><input type="text" class="luka-input mono" id="rbac-rf-code" value="' + esc(editRole ? editRole.role_code : '') + '"' + (isRoleEdit ? ' disabled' : ' placeholder="如 TH_COUNTRY_LEAD"') + '></div>' +
+            '<div class="luka-field" style="margin-top:10px"><label><span class="luka-req">*</span>角色名称</label><input type="text" class="luka-input" id="rbac-rf-name" value="' + esc(editRole ? editRole.role_name : '') + '" placeholder="如 泰国国家负责人"></div>' +
+            '<div class="luka-field" style="margin-top:10px"><label>职责说明</label><input type="text" class="luka-input" id="rbac-rf-desc" value="' + esc(editRole ? editRole.description : '') + '" placeholder="简述该角色负责的业务范围"></div>' +
+          '</div>' +
+          '<div class="luka-modal-foot"><button type="button" class="luka-btn" id="rbac-role-cancel">取消</button><button type="button" class="luka-btn primary" id="rbac-role-save">保存角色</button></div>' +
+        '</div></div>';
+    }
+
+    // Modal: Assign Role Menus/Perms
+    var rolePermHtml = '';
+    if (state.rbacRolePermModal) {
+      var permRole = DATA.roles.find(function (r) { return r.id === state.rbacRolePermModal.roleId; });
+      if (permRole) {
+        rolePermHtml =
+          '<div class="luka-dialog-backdrop" id="rbac-rp-backdrop"><div class="luka-dialog" style="max-width:620px;width:96%">' +
+            '<div class="luka-modal-head"><h3>' + (permRole.builtin ? '查看内置角色权限' : '分配菜单与权限点') + ' · ' + esc(permRole.role_name) + ' (' + esc(permRole.role_code) + ')</h3><button type="button" class="luka-icon-btn" id="rbac-rp-close">✕</button></div>' +
+            '<div class="luka-modal-body">' +
+              (permRole.builtin ? '<div class="luka-alert info" style="margin-bottom:10px">内置 <strong>SUPER_ADMIN</strong> 角色默认拥有全部权限且不可修改，防止系统失去最高管理入口。</div>' : '') +
+              '<div class="demo-menu-tree-box">' +
+                DATA.sysMenus.map(function (m) {
+                  var indent = m.menu_type === 'DIR' ? 0 : (m.menu_type === 'MENU' ? 20 : 40);
+                  var chk = permRole.menu_ids.indexOf(m.id) >= 0;
+                  var bCls = m.menu_type === 'DIR' ? 'blue' : (m.menu_type === 'MENU' ? 'green' : 'amber');
+                  return '<label class="demo-menu-tree-row" style="padding-left:' + (6 + indent) + 'px">' +
+                    '<input type="checkbox" name="rbac-rp-menu" value="' + esc(m.id) + '"' + (chk ? ' checked' : '') + (permRole.builtin ? ' disabled' : '') + '>' +
+                    '<span class="l-badge ' + bCls + '">' + esc(m.menu_type) + '</span>' +
+                    '<strong>' + esc(m.title_zh) + '</strong>' +
+                    '<span class="mono" style="color:#64748b;font-size:11.5px;margin-left:auto">' + esc(m.perm_code) + '</span>' +
+                  '</label>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+            '<div class="luka-modal-foot"><button type="button" class="luka-btn" id="rbac-rp-cancel">' + (permRole.builtin ? '关闭' : '取消') + '</button>' +
+            (!permRole.builtin ? '<button type="button" class="luka-btn primary" id="rbac-rp-save">确认保存授权</button>' : '') + '</div>' +
+          '</div></div>';
+      }
+    }
+
+    return '<div class="luka-page-head">' +
+      '<div><h1>管理员与权限管理 <span class="l-badge orange">S10.1</span></h1>' +
+      '<p>统一管理后台操作员账号、授权国家站点白名单、角色菜单权限点与菜单字典（复用既有 RBAC 表，零新建表；变更全程留审计日志）。</p></div>' +
+    '</div>' +
+    '<div class="luka-tab-bar" style="margin-bottom:14px">' +
+      '<button type="button" class="luka-tab-btn' + (state.rbacTab === 'operators' ? ' active' : '') + '" data-rbac-tab="operators">管理员与授权站点 (' + DATA.operators.length + ')</button>' +
+      '<button type="button" class="luka-tab-btn' + (state.rbacTab === 'roles' ? ' active' : '') + '" data-rbac-tab="roles">角色与权限分配 (' + DATA.roles.length + ')</button>' +
+      '<button type="button" class="luka-tab-btn' + (state.rbacTab === 'menus' ? ' active' : '') + '" data-rbac-tab="menus">菜单与权限点字典 (' + DATA.sysMenus.length + ')</button>' +
+    '</div>' + bodyHtml + opModalHtml + resetModalHtml + roleModalHtml + rolePermHtml;
   }
 
   function renderToastsOnly() {
@@ -2181,6 +2539,203 @@
       pushToast('库存' + (dir === 'ALLOCATE' ? '划拨至奖池' : '退回主仓') + ' ' + qty + ' 张成功！', 'ok');
       render();
     };
+
+    // S10.1 RBAC Management events
+    document.querySelectorAll('[data-rbac-tab]').forEach(function (b) {
+      b.onclick = function () { state.rbacTab = b.getAttribute('data-rbac-tab'); render(); };
+    });
+    if ($('rbac-op-search')) $('rbac-op-search').oninput = function (e) { state.rbacSearch = e.target.value; render(); };
+    if ($('rbac-op-status')) $('rbac-op-status').onchange = function (e) { state.rbacStatusFilter = e.target.value; render(); };
+    if ($('rbac-menu-search')) $('rbac-menu-search').oninput = function (e) { state.rbacMenuSearch = e.target.value; render(); };
+    if ($('rbac-menu-type')) $('rbac-menu-type').onchange = function (e) { state.rbacMenuTypeFilter = e.target.value; render(); };
+
+    if ($('rbac-op-create')) $('rbac-op-create').onclick = function () { state.rbacOpModal = { mode: 'create' }; render(); };
+    document.querySelectorAll('[data-rbac-op-edit]').forEach(function (b) {
+      b.onclick = function () { state.rbacOpModal = { mode: 'edit', opId: b.getAttribute('data-rbac-op-edit') }; render(); };
+    });
+    var closeOpModal = function () { state.rbacOpModal = null; render(); };
+    if ($('rbac-op-close')) $('rbac-op-close').onclick = closeOpModal;
+    if ($('rbac-op-cancel')) $('rbac-op-cancel').onclick = closeOpModal;
+    var syncCreatePwdRules = function () {
+      var box = $('rbac-f-pwd-rules');
+      if (box) box.innerHTML = renderPwdRulesHtml(($('rbac-f-pwd') && $('rbac-f-pwd').value) || '', ($('rbac-f-user') && $('rbac-f-user').value) || '');
+    };
+    if ($('rbac-f-pwd')) $('rbac-f-pwd').oninput = syncCreatePwdRules;
+    if ($('rbac-f-user')) $('rbac-f-user').oninput = syncCreatePwdRules;
+    if ($('rbac-f-genpwd')) $('rbac-f-genpwd').onclick = function () {
+      var p = genStrongPassword();
+      if ($('rbac-f-pwd')) $('rbac-f-pwd').value = p;
+      if ($('rbac-f-pwd2')) $('rbac-f-pwd2').value = p;
+      syncCreatePwdRules();
+      pushToast('已生成符合策略的强密码并填入确认框，请妥善保存。', 'ok');
+    };
+    if ($('rbac-op-save')) $('rbac-op-save').onclick = function () {
+      var modal = state.rbacOpModal;
+      if (!modal) return;
+      var name = ($('rbac-f-name') && $('rbac-f-name').value.trim()) || '';
+      var isSuper = !!($('rbac-f-super') && $('rbac-f-super').checked);
+      var roles = Array.prototype.slice.call(document.querySelectorAll('input[name="rbac-f-role"]:checked')).map(function (c) { return c.value; });
+      var sites = Array.prototype.slice.call(document.querySelectorAll('input[name="rbac-f-site"]:checked')).map(function (c) { return c.value; });
+      if (!name) { pushToast('请填写管理员展示名称。', 'err'); return; }
+      if (modal.mode === 'create') {
+        var user = ($('rbac-f-user') && $('rbac-f-user').value.trim()) || '';
+        var pwd = ($('rbac-f-pwd') && $('rbac-f-pwd').value) || '';
+        var pwd2 = ($('rbac-f-pwd2') && $('rbac-f-pwd2').value) || '';
+        if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(user)) { pushToast('用户名须为 3~32 位字母/数字/下划线。', 'err'); return; }
+        if (DATA.operators.some(function (o) { return o.username.toLowerCase() === user.toLowerCase(); })) { pushToast('该用户名已存在，请更换。', 'err'); return; }
+        if (!evalPasswordPolicy(pwd, user).valid) { pushToast('密码未满足强密码策略（含大小写字母/数字/符号、≥10 位且非弱密码/不含用户名）。', 'err'); return; }
+        if (pwd !== pwd2) { pushToast('两次输入的密码不一致。', 'err'); return; }
+        DATA.operators.unshift({
+          id: String(10005 + Math.floor(Math.random() * 8000)),
+          username: user, display_name: name, status: 'ACTIVE',
+          is_super_admin: isSuper, allowed_sites: isSuper ? ['*'] : sites,
+          role_codes: roles, preferred_locale: 'zh-Hans', last_login_at: '从未登录', is_self: false,
+        });
+        state.rbacOpModal = null;
+        pushToast('管理员「' + user + '」创建成功（已写入审计日志，密码以 Argon2id 哈希存库）。', 'ok');
+        render();
+      } else {
+        var target = DATA.operators.find(function (x) { return x.id === modal.opId; });
+        if (!target) return;
+        if (target.is_super_admin && !isSuper && countActiveSuperAdmins() <= 1) { pushToast('禁止取消系统最后一个活跃超级管理员的超管身份。', 'err'); return; }
+        target.display_name = name;
+        target.is_super_admin = isSuper;
+        target.role_codes = roles;
+        target.allowed_sites = isSuper ? ['*'] : sites;
+        state.rbacOpModal = null;
+        pushToast('已更新「' + target.username + '」的角色与授权站点（下次请求实时生效）。', 'ok');
+        render();
+      }
+    };
+
+    document.querySelectorAll('[data-rbac-op-reset]').forEach(function (b) {
+      b.onclick = function () { state.rbacResetModal = { opId: b.getAttribute('data-rbac-op-reset') }; render(); };
+    });
+    var closeRst = function () { state.rbacResetModal = null; render(); };
+    if ($('rbac-rst-close')) $('rbac-rst-close').onclick = closeRst;
+    if ($('rbac-rst-cancel')) $('rbac-rst-cancel').onclick = closeRst;
+    var syncRstRules = function () {
+      var target = state.rbacResetModal && DATA.operators.find(function (x) { return x.id === state.rbacResetModal.opId; });
+      var box = $('rbac-rst-pwd-rules');
+      if (box) box.innerHTML = renderPwdRulesHtml(($('rbac-rst-pwd') && $('rbac-rst-pwd').value) || '', target ? target.username : '');
+    };
+    if ($('rbac-rst-pwd')) $('rbac-rst-pwd').oninput = syncRstRules;
+    if ($('rbac-rst-genpwd')) $('rbac-rst-genpwd').onclick = function () {
+      var p = genStrongPassword();
+      if ($('rbac-rst-pwd')) $('rbac-rst-pwd').value = p;
+      if ($('rbac-rst-pwd2')) $('rbac-rst-pwd2').value = p;
+      syncRstRules();
+      pushToast('已生成合规新密码并填入确认框。', 'ok');
+    };
+    if ($('rbac-rst-save')) $('rbac-rst-save').onclick = function () {
+      var target = state.rbacResetModal && DATA.operators.find(function (x) { return x.id === state.rbacResetModal.opId; });
+      if (!target) return;
+      var p1 = ($('rbac-rst-pwd') && $('rbac-rst-pwd').value) || '';
+      var p2 = ($('rbac-rst-pwd2') && $('rbac-rst-pwd2').value) || '';
+      if (!evalPasswordPolicy(p1, target.username).valid) { pushToast('新密码未满足强密码策略，禁止提交弱密码。', 'err'); return; }
+      if (p1 !== p2) { pushToast('两次输入的新密码不一致。', 'err'); return; }
+      state.rbacResetModal = null;
+      askConfirm({
+        tone: 'danger', danger: true,
+        title: '确认重置「' + target.username + '」的密码？',
+        message: '操作成功后将立即吊销该账号全部活跃会话（revoked_reason=PASSWORD_RESET），员工须使用新密码重新登录。',
+        detail: '提示：仅记录脱敏审计事件（OPERATOR_RESET_PWD），绝不记录明文密码或哈希。',
+        okText: '确认重置',
+        onOk: function () { pushToast('已重置「' + target.username + '」密码并强制踢出全部在线会话！', 'ok'); render(); },
+      });
+    };
+
+    document.querySelectorAll('[data-rbac-op-toggle]').forEach(function (b) {
+      b.onclick = function () {
+        var target = DATA.operators.find(function (x) { return x.id === b.getAttribute('data-rbac-op-toggle'); });
+        if (!target) return;
+        if (target.is_self) { pushToast('安全拦截：禁止停用当前登录者本人账号。', 'err'); return; }
+        var disabling = target.status === 'ACTIVE';
+        if (disabling && target.is_super_admin && countActiveSuperAdmins() <= 1) {
+          pushToast('安全拦截：禁止停用系统最后一个活跃超级管理员。', 'err'); return;
+        }
+        askConfirm({
+          tone: disabling ? 'danger' : 'primary', danger: disabling,
+          title: disabling ? '确认停用账号「' + target.username + '」？' : '确认重新启用账号「' + target.username + '」？',
+          message: disabling
+            ? '适用于员工离职或调岗：停用后将秒级吊销「' + target.display_name + '」的全部在线会话，无法再登录或审批双签。'
+            : '启用后不自动恢复历史会话，该账号须凭原密码或重置后重新登录。',
+          okText: disabling ? '确认停用并踢出' : '确认启用',
+          onOk: function () {
+            target.status = disabling ? 'DISABLED' : 'ACTIVE';
+            pushToast((disabling ? '已停用并吊销会话：' : '已重新启用：') + target.username, disabling ? 'warn' : 'ok');
+            render();
+          },
+        });
+      };
+    });
+
+    if ($('rbac-role-create')) $('rbac-role-create').onclick = function () { state.rbacRoleModal = { mode: 'create' }; render(); };
+    document.querySelectorAll('[data-rbac-role-edit]').forEach(function (b) {
+      b.onclick = function () { state.rbacRoleModal = { mode: 'edit', roleId: b.getAttribute('data-rbac-role-edit') }; render(); };
+    });
+    var closeRoleModal = function () { state.rbacRoleModal = null; render(); };
+    if ($('rbac-role-close')) $('rbac-role-close').onclick = closeRoleModal;
+    if ($('rbac-role-cancel')) $('rbac-role-cancel').onclick = closeRoleModal;
+    if ($('rbac-role-save')) $('rbac-role-save').onclick = function () {
+      var m = state.rbacRoleModal; if (!m) return;
+      var name = ($('rbac-rf-name') && $('rbac-rf-name').value.trim()) || '';
+      var desc = ($('rbac-rf-desc') && $('rbac-rf-desc').value.trim()) || '';
+      if (!name) { pushToast('请填写角色名称。', 'err'); return; }
+      if (m.mode === 'create') {
+        var code = (($('rbac-rf-code') && $('rbac-rf-code').value.trim()) || '').toUpperCase();
+        if (!/^[A-Z][A-Z0-9_]{2,40}$/.test(code)) { pushToast('角色编码须为大写字母/数字/下划线（3~41 位）。', 'err'); return; }
+        if (DATA.roles.some(function (r) { return r.role_code === code; })) { pushToast('该角色编码已存在。', 'err'); return; }
+        DATA.roles.push({ id: String(1010 + DATA.roles.length), role_code: code, role_name: name, description: desc || '自定义角色', is_enabled: true, builtin: false, menu_ids: [] });
+        pushToast('新建角色「' + code + '」成功！请点击「分配菜单/权限」授权。', 'ok');
+      } else {
+        var r = DATA.roles.find(function (x) { return x.id === m.roleId; });
+        if (r) { r.role_name = name; r.description = desc; }
+        pushToast('角色信息已更新。', 'ok');
+      }
+      state.rbacRoleModal = null; render();
+    };
+    document.querySelectorAll('[data-rbac-role-perm]').forEach(function (b) {
+      b.onclick = function () { state.rbacRolePermModal = { roleId: b.getAttribute('data-rbac-role-perm') }; render(); };
+    });
+    var closeRp = function () { state.rbacRolePermModal = null; render(); };
+    if ($('rbac-rp-close')) $('rbac-rp-close').onclick = closeRp;
+    if ($('rbac-rp-cancel')) $('rbac-rp-cancel').onclick = closeRp;
+    if ($('rbac-rp-save')) $('rbac-rp-save').onclick = function () {
+      var r = state.rbacRolePermModal && DATA.roles.find(function (x) { return x.id === state.rbacRolePermModal.roleId; });
+      if (!r || r.builtin) return;
+      var ids = Array.prototype.slice.call(document.querySelectorAll('input[name="rbac-rp-menu"]:checked')).map(function (c) { return c.value; });
+      r.menu_ids = ids;
+      state.rbacRolePermModal = null;
+      pushToast('已更新角色「' + r.role_code + '」的 ' + ids.length + ' 项菜单/权限授权（在线账号实时生效）。', 'ok');
+      render();
+    };
+    document.querySelectorAll('[data-rbac-role-toggle]').forEach(function (b) {
+      b.onclick = function () {
+        var r = DATA.roles.find(function (x) { return x.id === b.getAttribute('data-rbac-role-toggle'); });
+        if (!r || r.builtin) return;
+        askConfirm({
+          tone: r.is_enabled ? 'danger' : 'primary', danger: r.is_enabled,
+          title: (r.is_enabled ? '确认停用角色「' : '确认启用角色「') + r.role_name + '」？',
+          message: r.is_enabled ? '停用后，拥有该角色的管理员将不再继承其菜单与接口权限。' : '启用后，关联管理员将恢复继承该角色权限。',
+          okText: r.is_enabled ? '确认停用' : '确认启用',
+          onOk: function () { r.is_enabled = !r.is_enabled; pushToast('角色状态已更新：' + r.role_code, 'ok'); render(); },
+        });
+      };
+    });
+    document.querySelectorAll('[data-rbac-menu-toggle]').forEach(function (b) {
+      b.onclick = function () {
+        var m = DATA.sysMenus.find(function (x) { return x.id === b.getAttribute('data-rbac-menu-toggle'); });
+        if (!m || m.protected) return;
+        askConfirm({
+          tone: m.enabled ? 'danger' : 'primary', danger: m.enabled,
+          title: (m.enabled ? '确认停用菜单节点「' : '确认启用菜单节点「') + m.title_zh + '」？',
+          message: m.enabled ? '停用后所有非超管角色将隐藏该菜单或失去对应权限点。' : '启用后已授权角色将重新可见。',
+          okText: m.enabled ? '确认停用' : '确认启用',
+          onOk: function () { m.enabled = !m.enabled; pushToast('菜单节点状态已更新：' + m.menu_code, 'ok'); render(); },
+        });
+      };
+    });
   }
 
   setInterval(function () {

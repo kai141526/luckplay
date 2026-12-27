@@ -26,7 +26,8 @@ export type AdminViewId =
   | 'pnl-wide'
   | 'ops-notifications'
   | 'ops-oracle'
-  | 'ops-jobs';
+  | 'ops-jobs'
+  | 'sys-rbac';
 
 export interface NavItemConfig {
   id: AdminViewId;
@@ -405,6 +406,28 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
         status: 'live',
         sliceTag: 'S8.3',
         requiredPerm: 'ops:jobs:read',
+      },
+    ],
+  },
+  {
+    id: 'system',
+    label: {
+      'zh-Hans': '系统与权限管理',
+      'zh-Hant': '系統與權限管理',
+      en: 'System & RBAC',
+    },
+    defaultOpen: true,
+    items: [
+      {
+        id: 'sys-rbac',
+        label: {
+          'zh-Hans': '管理员与权限管理',
+          'zh-Hant': '管理員與權限管理',
+          en: 'Operators, Roles & Menus',
+        },
+        status: 'live',
+        sliceTag: 'S10.1',
+        requiredPerm: 'sys:operator:read',
       },
     ],
   },

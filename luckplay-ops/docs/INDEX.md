@@ -9,9 +9,9 @@
 ## 当前进度断点（一秒捡起）
 
 - **当前进行中**：`无` → **下一片待启动**：[S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)（`Risk: HIGH` · S9 第 1 批）
-- **最近已完成**：`S8.6（防羊毛与反作弊风控闭环：按站点开关写前强验唯一手机门禁、30m 绑卡二次验证、一次性邮箱拦截、30m 女巫聚类留主限小、营销阻断与折现强制双签、Web 手机核验弹窗与 Admin 反作弊中心，迁移 0021）`（详见 [PROGRESS.md](PROGRESS.md)）
+- **最近已完成**：`S10.1（Admin 管理员/角色/菜单与授权站点管理页：强密码策略、超管重置密码踢会话、离职停用防锁死、角色旁路与 sys:* 高危权限点双护栏，迁移 0023，独立 Reviewer 两轮审计 PASS）`（详见 [PROGRESS.md](PROGRESS.md)）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 6/8`（总计 `38/40`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 7/9`（总计 `39/41`）
 
 ---
 
@@ -84,6 +84,8 @@
 | **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
 | [S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core / web | 无 | 替换 Mock OTP / Captcha（Turnstile）与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
 | [S9.2 真 YubiKey 双签与 5-Zone 生产硬化部署](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) | `HIGH` | 全部 5 仓 | 无 | 关闭 Dev 开关、拆出 Zone 4 物流节点、气隙防火墙与压测 | `⬜ 待开工` |
+| **[S10 总览](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/README.md)** | — | core / admin | `0023` | Admin 常规迭代（后台 RBAC 治理与体验增强） | `⬜ 待开工` |
+| [S10.1 管理员、角色、菜单与授权站点管理页](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.1-admin-rbac-operators-roles-menus.md) | `HIGH` | core / admin | `0023`: `sys_menus` 种子 | 菜单/角色/管理员三页签、新建账号分配角色与站点、强密码校验、超管重置密码与离职停用踢会话 | `✅ 已完成` |
 
 ---
 
@@ -124,3 +126,4 @@
 | Admin 固定顶栏铃铛 / 统一告警通知中心 / 三语模板 / WhatsApp 等外推通道预留（`sys_risk_alerts`, `sys_notification_*`） | [S8.4](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.4-admin-notification-center.md) |
 | C 端玩家站内信铃铛 / 缺货与打款异步提醒 / 四语全站与定向公告弹窗（`br_user_notifications`, `mkt_cms_popups*`） | [S8.5](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.5-player-notifications-and-popups.md) |
 | 防羊毛反作弊 / 手机强验门禁 / 一次性邮箱拦截 / 女巫设备聚类评分（`bd_user_risk_profiles`, `br_user_device_fingerprints`, `br_risk_signal_events`） | [S8.6](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.6-anti-abuse-phone-gate-and-sybil.md) |
+| 管理员账号 CRUD / 角色权限分配 / 菜单字典 / 授权站点白名单 / 强密码与重置密码 / 离职停用（复用 `sys_operators`, `sys_roles`, `sys_menus`） | [S10.1](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.1-admin-rbac-operators-roles-menus.md) |
