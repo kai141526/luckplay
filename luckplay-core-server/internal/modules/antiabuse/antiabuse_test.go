@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	_ "github.com/go-sql-driver/mysql"
+	"github.com/redis/go-redis/v9"
 
 	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/adminnotif"
@@ -134,6 +136,9 @@ func TestMySQLAntiAbuseEndToEnd(t *testing.T) {
 	adminSvc := adminauth.NewService(adminRepo, gen, adminauth.ServiceConfig{AllowDevDualCoSign: true, Clock: clock})
 	siteRepo := siteconfig.NewMySQLRepository(conn)
 	siteSvc := siteconfig.NewService(siteRepo, gen, adminSvc, clock)
+	rc := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer rc.Close()
+	siteSvc.SetPhoneRedis(rc)
 	notifSvc := adminnotif.NewService(conn, gen, adminSvc, nil, nil, "https://admin.local", clock)
 	hub := &fakeHub{}
 	otpStore := auth.NewMemoryOTPStore(clock)
@@ -152,7 +157,7 @@ func TestMySQLAntiAbuseEndToEnd(t *testing.T) {
 		AllowedCallingCodes:      []string{"+66"},
 		PhoneReauthPayoutMinutes: 30,
 		PhoneCooldownSec:         5,
-		PhoneDailyUserCap:        5,
+		PhoneDailyUserCap:        5, PhoneDailyDeviceCap: 5, PhoneDailyChannelCap: 300,
 		PhoneDailyTargetCap:      5,
 		BlockDisposableEmail:     true,
 		BlockedEmailDomains:      []string{"burner-th.test"},
@@ -221,7 +226,7 @@ func TestMySQLAntiAbuseEndToEnd(t *testing.T) {
 	// Complete Mock WhatsApp OTP verification for user[0]
 	testPhone := "+6681" + paID.String()[len(paID.String())-7:]
 	wantMasked := "+66****" + testPhone[len(testPhone)-4:]
-	reqRes, err := svc.RequestPhoneVerificationOTP(ctx, "TH", uids[0], pubUIDs[0], testPhone, "th", "ip1")
+	reqRes, err := svc.RequestPhoneVerificationOTP(ctx, "TH", uids[0], pubUIDs[0], testPhone, "th", "device1", "ip1")
 	if err != nil || reqRes.PhoneMasked != wantMasked {
 		t.Fatalf("RequestPhoneVerificationOTP: res=%+v err=%v", reqRes, err)
 	}
@@ -244,7 +249,7 @@ func TestMySQLAntiAbuseEndToEnd(t *testing.T) {
 	}
 
 	// 3. Second user trying same phone number -> 409 PHONE_ALREADY_BOUND + immediate Sybil flag & promo restrict!
-	_, err = svc.RequestPhoneVerificationOTP(ctx, "TH", uids[1], pubUIDs[1], testPhone, "th", "ip2")
+	_, err = svc.RequestPhoneVerificationOTP(ctx, "TH", uids[1], pubUIDs[1], testPhone, "th", "device2", "ip2")
 	if !errors.Is(err, antiabuse.ErrPhoneAlreadyBound) {
 		t.Fatalf("expected ErrPhoneAlreadyBound on duplicate phone, got %v", err)
 	}

@@ -1,8 +1,8 @@
+import { toFriendlyErrorMessage } from '../../shared/errorHandler';
 import { GiftHint, UnlockHint, useReferralOffer } from './OfferHints';
 import { inviteLink } from './inviteRules';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ApiError,
   formatMinorAmount,
   webApi,
   type ReferralFriendDTO,
@@ -75,7 +75,7 @@ export function InviteSection() {
       setNotice({ kind: 'ok', text: t(locale, 'invite.bindSuccess', { uid: res.inviter_uid }) });
       await loadData();
     } catch (err) {
-      setNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+      setNotice({ kind: 'err', text: toFriendlyErrorMessage(err, locale) });
     } finally {
       setBusy(false);
     }
@@ -95,7 +95,7 @@ export function InviteSection() {
       });
       await Promise.all([loadData(), refreshWalletAndTopups()]);
     } catch (err) {
-      setNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+      setNotice({ kind: 'err', text: toFriendlyErrorMessage(err, locale) });
     } finally {
       setBusy(false);
     }

@@ -57,20 +57,20 @@ type ServerConfig struct {
 	DefaultSite        string
 
 	// Zone 2 -> Zone 3/4 one-way S2S targets (:18712, :8444) & auth controls (§5.10)
-	HubInternalBaseURL  string
-	HubLogisticsBaseURL string
-	BlindX25519PubHex   string
-	S2SKeyID           string
-	S2SSecret          string
-	PIIHMACKey         string
-	SessionKeyEncKey   string
-	CaptchaRequired    bool
-	AllowedOrigins     []string
-	RiskIPFallbackKey  string
-	NATSURL            string
-	MediaStorageDir      string
-	PublicMediaBaseURL   string
-	AdminBaseURL         string
+	HubInternalBaseURL         string
+	HubLogisticsBaseURL        string
+	BlindX25519PubHex          string
+	S2SKeyID                   string
+	S2SSecret                  string
+	PIIHMACKey                 string
+	SessionKeyEncKey           string
+	CaptchaRequired            bool
+	AllowedOrigins             []string
+	RiskIPFallbackKey          string
+	NATSURL                    string
+	MediaStorageDir            string
+	PublicMediaBaseURL         string
+	AdminBaseURL               string
 	EventBusWorkers            int
 	EventBusPollInterval       time.Duration
 	RequirePackUnpublishCoSign bool
@@ -86,33 +86,33 @@ type ServerConfig struct {
 }
 
 type AppDeps struct {
-	IDGen      *idgen.Generator
-	AdminAuth  *adminauth.Service
-	SiteConfig *siteconfig.Service
-	FXRates    *fxrates.Service
-	PlayerAuth *auth.Service
-	Cashier    *cashier.Service
-	Catalog    *catalog.Service
-	Warehouse  *warehouse.Service
-	PackStudio *packstudio.Service
-	VaultDisp  *vaultdisp.Service
-	Draw       *draw.Service
-	Vault      *vault.Service
-	LobbyFeed  *lobbyfeed.Service
-	Cashout     *cashout.Service
-	Shipping    *shipping.Service
-	Fulfillment *fulfillment.Service
-	EventBus    *eventbus.Bus
-	EventAdmin  *eventadmin.Service
-	Reporting   *reporting.Service
-	Marketing   *marketing.Service
-	Referral    *referral.Service
-	CMS         *cms.Service
-	Profile     *profile.Service
-	OracleHub   *oraclehub.Service
-	JobOps      *jobops.Service
-	AdminNotif  *adminnotif.Service
-	PlayerNotif *playernotif.Service
+	IDGen          *idgen.Generator
+	AdminAuth      *adminauth.Service
+	SiteConfig     *siteconfig.Service
+	FXRates        *fxrates.Service
+	PlayerAuth     *auth.Service
+	Cashier        *cashier.Service
+	Catalog        *catalog.Service
+	Warehouse      *warehouse.Service
+	PackStudio     *packstudio.Service
+	VaultDisp      *vaultdisp.Service
+	Draw           *draw.Service
+	Vault          *vault.Service
+	LobbyFeed      *lobbyfeed.Service
+	Cashout        *cashout.Service
+	Shipping       *shipping.Service
+	Fulfillment    *fulfillment.Service
+	EventBus       *eventbus.Bus
+	EventAdmin     *eventadmin.Service
+	Reporting      *reporting.Service
+	Marketing      *marketing.Service
+	Referral       *referral.Service
+	CMS            *cms.Service
+	Profile        *profile.Service
+	OracleHub      *oraclehub.Service
+	JobOps         *jobops.Service
+	AdminNotif     *adminnotif.Service
+	PlayerNotif    *playernotif.Service
 	AntiAbuse      *antiabuse.Service
 	Nonces         signing.NonceStore
 	PublicOverload *httpx.OverloadGuard
@@ -425,6 +425,7 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 		Clock:              clock,
 	})
 	siteSvc := siteconfig.NewService(siteRepo, gen, adminSvc, clock)
+	siteSvc.SetPhoneRedis(cfg.RedisClient)
 	fxSvc := fxrates.NewService(fxRepo, siteSvc, adminSvc, gen, clock)
 
 	var nonceStore signing.NonceStore
@@ -695,6 +696,8 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 
 		// Bind S8.6 Anti-Abuse phone gate, disposable email filter, collision & Sybil cluster scanner
 		antiAbuseSvc = antiabuse.NewService(dbConn, siteSvc, adminSvc, hubClient, otpStore, gen, []byte(piiKey), adminNotifSvc, clock)
+		playerSvc.SetEmailDelivery(antiAbuseSvc)
+		profileSvc.SetEmailDelivery(antiAbuseSvc)
 		playerSvc.SetEmailChecker(antiAbuseSvc.CheckEmailAllowed)
 		playerSvc.SetOnLoginHook(antiAbuseSvc.RecordLoginDevice)
 		if mysqlCashoutRepo, ok := cashoutRepo.(*cashout.MySQLRepository); ok {
@@ -757,33 +760,33 @@ func NewAppDeps(dbConn *sql.DB, cfg ServerConfig) (*AppDeps, error) {
 	})
 
 	return &AppDeps{
-		IDGen:       gen,
-		AdminAuth:   adminSvc,
-		SiteConfig:  siteSvc,
-		FXRates:     fxSvc,
-		PlayerAuth:  playerSvc,
-		Cashier:     cashierSvc,
-		Catalog:     catalogSvc,
-		Warehouse:   warehouseSvc,
-		PackStudio:  packSvc,
-		VaultDisp:   vaultDispSvc,
-		Draw:        drawSvc,
-		Vault:       vaultSvc,
-		LobbyFeed:   lobbySvc,
-		Cashout:     cashoutSvc,
-		Shipping:    shippingSvc,
-		Fulfillment: fulfillmentSvc,
-		EventBus:    eventBus,
-		EventAdmin:  eventAdminSvc,
-		Reporting:   reportingSvc,
-		Marketing:   marketingSvc,
-		Referral:    referralSvc,
-		CMS:         cmsSvc,
-		Profile:     profileSvc,
-		OracleHub:   oracleSvc,
-		JobOps:      jobOpsSvc,
-		AdminNotif:  adminNotifSvc,
-		PlayerNotif: playerNotifSvc,
+		IDGen:          gen,
+		AdminAuth:      adminSvc,
+		SiteConfig:     siteSvc,
+		FXRates:        fxSvc,
+		PlayerAuth:     playerSvc,
+		Cashier:        cashierSvc,
+		Catalog:        catalogSvc,
+		Warehouse:      warehouseSvc,
+		PackStudio:     packSvc,
+		VaultDisp:      vaultDispSvc,
+		Draw:           drawSvc,
+		Vault:          vaultSvc,
+		LobbyFeed:      lobbySvc,
+		Cashout:        cashoutSvc,
+		Shipping:       shippingSvc,
+		Fulfillment:    fulfillmentSvc,
+		EventBus:       eventBus,
+		EventAdmin:     eventAdminSvc,
+		Reporting:      reportingSvc,
+		Marketing:      marketingSvc,
+		Referral:       referralSvc,
+		CMS:            cmsSvc,
+		Profile:        profileSvc,
+		OracleHub:      oracleSvc,
+		JobOps:         jobOpsSvc,
+		AdminNotif:     adminNotifSvc,
+		PlayerNotif:    playerNotifSvc,
 		AntiAbuse:      antiAbuseSvc,
 		Nonces:         nonceStore,
 		PublicOverload: pubOverload,

@@ -15,6 +15,8 @@ func (w *Worker) Repair(ctx context.Context) error {
 		k                    Kind
 		table, field, filter string
 	}{
+		// Only adminauth owns APR-<id>. Cashout and marketing share this table.
+		{Approval, "sys_maker_checker_approvals", "expires_at", "approval_no=CONCAT('APR-',id) AND auth_mode='DEV_DUAL_OPERATOR' AND status IN ('PENDING_CHECKER','APPROVED') AND consumed_at IS NULL"},
 		{Topup, "br_payment_attempts", "pay_expires_at", "purpose='TOPUP' AND status IN ('INITIATED','PENDING_PAY')"},
 		{Shipping, "br_shipment_parcels", "pay_expires_at", "status='PENDING_PAYMENT' AND pay_expires_at IS NOT NULL"},
 		{Vault, "br_vault_items", "ship_deadline_at", "status='KEPT' AND ship_expired=0"},

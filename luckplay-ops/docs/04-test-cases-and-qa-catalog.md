@@ -150,7 +150,7 @@
 | **T0-5 `1e8` 票权、5.5% 地板与离线验真** | ✅ 10 万次卡方 + 双端黄金向量一致 | `draw` 卡方检验 + `luckplay-web` WebCrypto 黄金向量字节级一致 |
 | **T0-6 气隙隔离、零明文 PII、C 端零 Admin 切口** | ✅ 全链路已审计 | `:9999` 路由测试、`:18711` 禁 `/internal/v1/*` 测试、且已实扫确认 **`luckplay-web/src` 零后台切换入口** |
 | **Linux `go test -race` 竞态扫描** | ⏳ 待 Linux CI / 预发环境补跑 | 本机 Windows 无 `gcc`/CGO，上 Linux 构建机后执行 `go test -race ./...` |
-| **`S9.1` 真实第三方零资金联调** | ⏳ 待正式商户号与测试环境 | TopPay TH（RSA 加签/回调/查单）、Resend 邮件、Cloudflare Turnstile、R2、USDT 托管 |
+| **`S9.1` 真实第三方零资金联调** | ⏳ 待正式商户号与测试环境 | TopPay TH（RSA 加签/回调/查单）、Resend 邮件、Cloudflare Turnstile、S3、USDT 托管 |
 | **`S9.2` 真 YubiKey 双签与 5-Zone 生产硬化** | ⏳ 待上线前预发/生产主机到位 | 真 WebAuthn/YubiKey、独立 Zone 4 `:8444`、`nftables` 气隙防火墙、去特征构建与压测 |
 
 ## S10.2 到期任务专项回归（2026-12-27）

@@ -46,14 +46,13 @@ export interface RevealStageProps {
   open: boolean;
   pack: PublicPackSummary;
   items: VaultItemDTO[];
-  drawId?: string | null;
   orderNo?: string | null;
   isDemo: boolean;
   currency: string;
   displaySymbol: string;
   displayDecimals: number;
   onClose: () => void;
-  onOpenFairness?: (drawId: string) => void;
+  onOpenFairness?: (orderNo: string) => void;
   onDrawAgain?: () => void;
 }
 
@@ -169,7 +168,6 @@ export function RevealStageModal({
   open,
   pack,
   items,
-  drawId,
   orderNo,
   isDemo,
   currency,
@@ -872,9 +870,6 @@ export function RevealStageModal({
           </strong>
           <span className="bt-value-lbl">
             FMV
-            {!isDemo && currentItem.ticket_no
-              ? ` · #${currentItem.ticket_no.toLocaleString()} · n=${currentItem.draw_nonce}`
-              : ''}
           </span>
         </div>
 
@@ -907,7 +902,6 @@ export function RevealStageModal({
                 ? `${t(locale, 'reveal.demoShort')}${items.length > 1 ? ` · ${cardIdx + 1}/${items.length}` : ''}`
                 : t(locale, 'reveal.packOf', { i: String(cardIdx + 1), n: String(items.length) })}
             </span>
-            {!isDemo && orderNo && <span className="bt-pill bt-order-pill mono">{orderNo}</span>}
           </div>
           <div className="bt-hud-r">
             {items.length > 1 && step === 5 && (
@@ -1192,11 +1186,11 @@ export function RevealStageModal({
                   </button>
                 )}
 
-                {!isDemo && drawId && onOpenFairness && (
+                {!isDemo && orderNo && onOpenFairness && (
                   <button
                     type="button"
                     className="bt-btn is-wide"
-                    onClick={() => onOpenFairness(drawId)}
+                    onClick={() => onOpenFairness(orderNo)}
                   >
                     <span>🛡 {t(locale, 'reveal.verifyFairness')}</span>
                   </button>

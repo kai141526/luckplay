@@ -16,31 +16,6 @@ const AUTH_ERROR_CODES = new Set([
   'TIMESTAMP_OUT_OF_WINDOW',
 ]);
 
-const TECHNICAL_PATTERNS = [
-  /signing\s*key/i,
-  /failed to fetch/i,
-  /network\s*error/i,
-  /load failed/i,
-  /unexpected token/i,
-  /json/i,
-  /sql:/i,
-  /mysql/i,
-  /dial tcp/i,
-  /connection refused/i,
-  /context deadline/i,
-  /internal server error/i,
-  /nil pointer/i,
-  /runtime error/i,
-  /typeerror/i,
-  /syntaxerror/i,
-  /referenceerror/i,
-  /abort/i,
-  /x-signature/i,
-  /hmac/i,
-  /http_error/i,
-  /bad gateway/i,
-  /gateway timeout/i,
-];
 
 export function isAuthRequiredError(err: unknown): boolean {
   if (err instanceof ApiError) {
@@ -52,13 +27,6 @@ export function isAuthRequiredError(err: unknown): boolean {
     return true;
   }
   return false;
-}
-
-function isTechnicalText(text: string): boolean {
-  const s = text.trim();
-  if (!s) return true;
-  if (/^[A-Z0-9_]+$/.test(s)) return true;
-  return TECHNICAL_PATTERNS.some((re) => re.test(s));
 }
 
 export function toFriendlyErrorMessage(err: unknown, locale: WebLocale): string {
@@ -113,7 +81,7 @@ export function toFriendlyErrorMessage(err: unknown, locale: WebLocale): string 
     if (err.status === 429) {
       return t(locale, 'msg.rateLimited');
     }
-    if (err.message && !isTechnicalText(err.message)) {
+    if (err.translated) {
       return err.message;
     }
     return t(locale, 'msg.operationFailed');
@@ -123,9 +91,7 @@ export function toFriendlyErrorMessage(err: unknown, locale: WebLocale): string 
     if (/failed to fetch|network/i.test(err.message)) {
       return t(locale, 'msg.networkError');
     }
-    if (!isTechnicalText(err.message)) {
-      return err.message;
-    }
+
   }
 
   return t(locale, 'msg.operationFailed');

@@ -456,8 +456,8 @@
   var S = null;
 
   function tr(key, vars) {
-    var loc = (S && L10N[S.locale]) || L10N['zh-Hans'];
-    var str = loc[key] || L10N['zh-Hans'][key] || key;
+    var loc = (S && L10N[S.locale]) || L10N.en;
+    var str = loc[key] || L10N.en[key] || key;
     if (!vars) return str;
     return str.replace(/\{(\w+)\}/g, function (_, k) { return vars[k] != null ? vars[k] : ''; });
   }
@@ -569,7 +569,7 @@
     q('.bt-art').innerHTML = '<img class="demo-theater-card-img" src="' + esc(sku.img) + '" alt="' + esc(sku.name) + '" draggable="false">';
     q('.bt-reverse').innerHTML = '<img class="demo-theater-card-img" src="' + esc(backSrcFor(sku)) + '" alt="" draggable="false">';
     q('.bt-card-title').textContent = sku.name;
-    q('.bt-value-lbl').textContent = 'FMV · ' + it.pctStr + ' · #' + Number(it.ticket || 0).toLocaleString('en-US');
+    q('.bt-value-lbl').textContent = 'FMV';
 
     var metaSegs = [sku.year, sku.grade || sku.type, sku.rarity].filter(Boolean);
     q('.bt-top-crumb').innerHTML =
@@ -731,6 +731,7 @@
         '</div>' +
         '<p class="bt-panel-hint">' + esc(S.isDemo ? tr('demoHint') : tr('sumHint')) + '</p>' +
         '<div class="bt-grid">' + cells + '</div>' +
+        (S.onVerify ? '<button type="button" class="fv-link" data-act="verify">' + esc(S.verifyLabel) + ' ↗</button>' : '') +
         '<div class="bt-foot">' +
           (S.isDemo
             ? '<button type="button" class="bt-btn is-glass" data-act="exit"><span>' + esc(tr('backPack')) + '</span></button>'
@@ -829,6 +830,12 @@
       }
       return;
     }
+    if (act === 'verify' && S.onVerify) {
+      var verify = S.onVerify;
+      closeTheater(false);
+      verify();
+      return;
+    }
     if (act === 'again') {
       var fn = S.onDrawAgain, pack = S.pack, isDemo = S.isDemo;
       closeTheater(false);
@@ -846,8 +853,8 @@
     root.setAttribute('aria-modal', 'true');
     var a = AU(), soundOn = a ? a.isEnabled() : true;
     var multi = items.length > 1;
-    var locale = opts.locale || 'zh-Hans';
-    var loc = L10N[locale] || L10N['zh-Hans'];
+    var locale = opts.locale || 'en';
+    var loc = L10N[locale] || L10N.en;
 
     root.innerHTML =
       '<div class="bt" data-step="1" data-tier="base" tabindex="-1">' +
@@ -896,6 +903,8 @@
       onSellBack: opts.onSellBack,
       onDrawAgain: opts.onDrawAgain,
       onClose: opts.onClose,
+      onVerify: opts.onVerify,
+      verifyLabel: opts.verifyLabel,
       dec: {},
       idx: 0,
       step: 0,

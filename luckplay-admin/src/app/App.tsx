@@ -13,6 +13,7 @@ import { PackStudioPage } from '../modules/pack-studio/PackStudioPage';
 import { BannersPage } from '../modules/cms/BannersPage';
 import { CashoutReviewPage } from '../modules/cashout/CashoutReviewPage';
 import { AnomalyAuditPage } from '../modules/anomaly/AnomalyAuditPage';
+import { OTPMonitor } from '../modules/risk/OTPMonitor';
 import { AntiAbusePage } from '../modules/risk/AntiAbusePage';
 import { ShippingZonesPage } from '../modules/shipping-zones/ShippingZonesPage';
 import { ProcurementPage } from '../modules/procurement/ProcurementPage';
@@ -150,7 +151,7 @@ export function App() {
       case 'tcg-stock':
         return <WarehousePage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'pack-studio':
-        return <PackStudioPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
+        return <PackStudioPage locale={locale} operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'mkt-overview':
         return <MarketingOverviewPage operator={operator} perms={perms} sites={sites} activeSite={activeSite} />;
       case 'mkt-campaigns':
@@ -199,6 +200,8 @@ export function App() {
         return <EventCenterPage operator={operator} perms={perms} activeSite={activeSite} />;
       case 'pnl-wide':
         return <FinancialsOverviewPage sites={sites} activeSite={activeSite} />;
+      case 'ops-otp':
+        return <OTPMonitor key={activeSite} site={activeSite} operator={operator} perms={perms} locale={locale} />;
       case 'ops-notifications':
         return (
           <NotificationsPage

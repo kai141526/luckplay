@@ -113,8 +113,10 @@ export function AdminFeedbackProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   // Automatically mirror inline page-level .luka-toast / .luka-alert messages into
-  // the 5-second auto-dismiss floating message stack so actions at the bottom of
-  // long forms (e.g. Pack Studio, Site Policies, Marketing) always show visible feedback.
+  // the 5-second auto-dismiss floating message stack — ONLY when the inline element
+  // is outside the viewport (e.g. actions at the bottom of a long form whose toast
+  // sits at the top). When the inline reminder is already on screen it is the single
+  // prominent channel; mirroring it too would show the same message twice.
   useEffect(() => {
     const seenElText = new WeakMap<Element, string>();
     const inspectNode = (el: Element) => {
@@ -124,6 +126,12 @@ export function AdminFeedbackProvider({ children }: { children: ReactNode }) {
       if (!isOk && !isErr) return;
       const txt = (el.textContent ?? '').trim();
       if (!txt || seenElText.get(el) === txt) return;
+      // 视口内可见 → 保留顶部提示这一唯一通道，不再弹浮层 message
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > 0 && rect.top < window.innerHeight) {
+        seenElText.set(el, txt);
+        return;
+      }
       seenElText.set(el, txt);
       notify(isErr ? 'err' : 'ok', txt, 5000);
     };

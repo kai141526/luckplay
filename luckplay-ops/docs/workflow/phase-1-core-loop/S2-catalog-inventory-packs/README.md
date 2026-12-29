@@ -14,6 +14,7 @@
 6. [S2.4 卡包/商品下架停售、修订与重新上架](S2.4-pack-unpublish-relist.md)（`HIGH`）
 7. [S2.5 Pack Studio 独立分页表格 SKU 选择弹窗与多条件筛选](S2.5-pack-sku-picker-modal.md)（`NORMAL` · 无迁移）
 8. [S2.6 Pack Studio 草稿规则一键填充助手与建议售价试算](S2.6-pack-draft-autofill-and-price-hint.md)（`NORMAL` · 无迁移 · 纯草稿辅助不自动发布）
+9. [S2.7 五源抓价数据初始化导入（luka SKU CSV → 抓价 SKU/映射/历史价基线）](S2.7-sku-csv-import.md)（`NORMAL` · 无迁移 · `cmd/skuimport` 数据维护 CLI · Admin 入口留后续）
 
 ## 大切片串联验收（`luckplay-ops/scripts/verify-s2.*`）
 1. Admin 建好 PKM / OP 两个 IP、上传正背图、建齐裸卡 + PSA 10 评级卡 + 随机散卡标品 + 原封盒 SKU 并人工核准 THB 价格；

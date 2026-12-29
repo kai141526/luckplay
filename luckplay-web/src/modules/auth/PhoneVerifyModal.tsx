@@ -1,3 +1,5 @@
+import { toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { LpSelect } from '../../shared/LpSelect';
 import React, { useEffect, useState } from 'react';
 import { ApiError, webApi } from '../../app/api';
 import { serverNowMs } from '../../app/serverClock';
@@ -78,7 +80,7 @@ export function PhoneVerifyModal() {
     if (err instanceof ApiError) {
       const localized = t(locale, `err.${err.code}`);
       if (localized && localized !== `err.${err.code}`) return localized;
-      return err.message || t(locale, 'err.generic');
+      return toFriendlyErrorMessage(err, locale);
     }
     return t(locale, 'err.generic');
   };
@@ -179,7 +181,7 @@ export function PhoneVerifyModal() {
               <div className="lp-field">
                 <label htmlFor="lp-phone-input">{t(locale, 'phone.numberLabel')}</label>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <select
+                  <LpSelect
                     aria-label="Calling Code"
                     className="lp-select"
                     style={{ width: 96, flexShrink: 0 }}
@@ -192,7 +194,7 @@ export function PhoneVerifyModal() {
                         {cc}
                       </option>
                     ))}
-                  </select>
+                  </LpSelect>
                   <input
                     id="lp-phone-input"
                     className="lp-input mono"

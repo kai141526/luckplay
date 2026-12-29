@@ -1,0 +1,11 @@
+[Unit]
+Description=Luckplay DEV local database and JetStream backup
+RequiresMountsFor=/data
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/luckplay/backup.sh
+TimeoutStartSec=30min
+UMask=0077

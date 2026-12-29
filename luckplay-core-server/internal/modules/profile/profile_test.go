@@ -111,13 +111,22 @@ func TestMySQLProfileModerationAndTwoStepEmailChange(t *testing.T) {
 	}
 
 	// 1. Set nickname & pixel avatar, then admin hides nickname (must display anonymous Player #xxxx), then user updates compliant name to recover
+	initial, err := profSvc.GetProfile(ctx, "TH", uid, pub)
+	if err != nil || initial.PreferredLocale != "en" {
+		t.Fatalf("default locale %v %v", initial, err)
+	}
+	lang := "th"
+	saved, err := profSvc.UpdateProfile(ctx, "TH", uid, pub, profile.UpdateProfileInput{PreferredLocale: &lang})
+	if err != nil || saved.PreferredLocale != "th" {
+		t.Fatalf("locale update %v %v", saved, err)
+	}
 	nick1 := "CardMasterTH"
 	p1, err := profSvc.UpdateProfile(ctx, "TH", uid, pub, profile.UpdateProfileInput{
 		Nickname:       &nick1,
 		AvatarKind:     "PRESET",
 		AvatarPresetID: "px-12",
 	})
-	if err != nil || p1.DisplayName != "CardMasterTH" || p1.AvatarPresetID != "px-12" {
+	if err != nil || p1.PreferredLocale != "th" || p1.DisplayName != "CardMasterTH" || p1.AvatarPresetID != "px-12" {
 		t.Fatalf("UpdateProfile #1 failed: %+v err=%v", p1, err)
 	}
 

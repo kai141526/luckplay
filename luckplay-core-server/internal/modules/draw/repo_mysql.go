@@ -264,7 +264,7 @@ func (r *MySQLRepository) RotateSeed(
 	userID idgen.ID,
 	siteCode, actor string,
 	seedCipher *SeedCipher,
-	newSeedID idgen.ID,
+	expectedID, newSeedID idgen.ID,
 	newCipher []byte,
 	newHash, defaultClientSeed string,
 	nowUTC time.Time,
@@ -296,6 +296,9 @@ func (r *MySQLRepository) RotateSeed(
 		return FairnessSeed{}, FairnessSeed{}, err
 	}
 
+	if expectedID != 0 && oldSeed.ID != expectedID {
+		return FairnessSeed{}, FairnessSeed{}, ErrSeedChanged
+	}
 	plain, err := seedCipher.Decrypt(oldSeed.ServerSeedCipher)
 	if err != nil {
 		return FairnessSeed{}, FairnessSeed{}, fmt.Errorf("decrypt server seed: %w", err)
@@ -2132,11 +2135,15 @@ func (r *MySQLRepository) HaltPoolsForDepletedSKU(ctx context.Context, target St
 	return tx.Commit()
 }
 
-func (r *MySQLRepository) GetDrawFairnessData(ctx context.Context, userID, drawID idgen.ID) (FairnessQueryData, error) {
+func (r *MySQLRepository) GetDrawFairnessData(ctx context.Context, userID, drawID idgen.ID, orderNo string) (FairnessQueryData, error) {
+	column, value := "id", any(drawID)
+	if orderNo != "" {
+		column, value = "order_no", orderNo
+	}
 	o, err := scanDrawOrder(r.db.QueryRowContext(ctx, `
 		SELECT `+orderSelectCols+` FROM br_pack_draw_orders
-		WHERE id = ? AND user_id = ? AND is_delete = 0
-		LIMIT 1`, drawID, userID))
+		WHERE `+column+` = ? AND user_id = ? AND is_delete = 0
+		LIMIT 1`, value, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return FairnessQueryData{}, ErrDrawNotFound
 	}

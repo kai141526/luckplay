@@ -259,6 +259,7 @@ func (h *HTTPHandler) handleListSKUsPicker(w http.ResponseWriter, r *http.Reques
 	}
 
 	filter := SKUPagedFilter{
+		Eligibility: strings.ToLower(strings.TrimSpace(q.Get("eligibility"))),
 		IPCode:      strings.ToUpper(strings.TrimSpace(q.Get("ip_code"))),
 		SKUType:     SKUType(strings.ToUpper(strings.TrimSpace(q.Get("sku_type")))),
 		Keyword:     strings.TrimSpace(q.Get("keyword")),

@@ -18,6 +18,7 @@ const (
 )
 
 var (
+	ErrSeedChanged         = errors.New("draw: active seed changed")
 	ErrInvalidInput        = errors.New("draw: invalid draw or fairness input")
 	ErrAccountFrozen       = errors.New("draw: player account is frozen")
 	ErrSiteMismatch        = errors.New("draw: site mismatch")
@@ -113,37 +114,37 @@ type DrawRequest struct {
 
 // DrawOrder mirrors br_pack_draw_orders.
 type DrawOrder struct {
-	ID                       idgen.ID             `json:"id"`
-	OrderNo                  string               `json:"order_no"`
-	SiteCode                 string               `json:"site_code"`
-	UserID                   idgen.ID             `json:"user_id"`
-	PackID                   idgen.ID             `json:"pack_id"`
-	PackCode                 string               `json:"pack_code"`
-	PackDisplayName          string               `json:"pack_display_name"`
-	PoolVersionID            idgen.ID             `json:"pool_version_id"`
-	PoolVersionNo            uint32               `json:"pool_version_no"`
-	PoolHash                 string               `json:"pool_hash"`
-	FairnessSeedID           idgen.ID             `json:"fairness_seed_id"`
-	Quantity                 uint8                `json:"quantity"`
-	Currency                 string               `json:"currency"`
-	UnitPriceMinor           uint64               `json:"unit_price_minor"`
-	TotalPriceMinor          uint64               `json:"total_price_minor"`
-	TotalPriceMicroUSD       int64                `json:"total_price_micro_usd"`
-	FXRateSnapshotID         *idgen.ID            `json:"fx_rate_snapshot_id,omitempty"`
-	PaidDebitMinor           uint64               `json:"paid_debit_minor"`
-	PaidDebitMicroUSD        int64                `json:"paid_debit_micro_usd"`
-	FreeDebitMinor           uint64               `json:"free_debit_minor"`
-	FreeDebitMicroUSD        int64                `json:"free_debit_micro_usd"`
-	FreeLockedDebitMinor     uint64               `json:"free_locked_debit_minor"`
-	FreeLockedDebitMicroUSD  int64                `json:"free_locked_debit_micro_usd"`
-	FreshPaidUsedMinor       uint64               `json:"fresh_paid_used_minor"`
-	GrantedLineage           ledger.OriginLineage `json:"granted_lineage"`
-	ServerSeedHash           string               `json:"server_seed_hash"`
-	ClientSeed               string               `json:"client_seed"`
-	NonceStart               uint64               `json:"nonce_start"`
-	AlgoID                   string               `json:"algo_id"`
-	IdempotencyKey           string               `json:"idempotency_key"`
-	CreatedAt                time.Time            `json:"created_at"`
+	ID                      idgen.ID             `json:"id"`
+	OrderNo                 string               `json:"order_no"`
+	SiteCode                string               `json:"site_code"`
+	UserID                  idgen.ID             `json:"user_id"`
+	PackID                  idgen.ID             `json:"pack_id"`
+	PackCode                string               `json:"pack_code"`
+	PackDisplayName         string               `json:"pack_display_name"`
+	PoolVersionID           idgen.ID             `json:"pool_version_id"`
+	PoolVersionNo           uint32               `json:"pool_version_no"`
+	PoolHash                string               `json:"pool_hash"`
+	FairnessSeedID          idgen.ID             `json:"fairness_seed_id"`
+	Quantity                uint8                `json:"quantity"`
+	Currency                string               `json:"currency"`
+	UnitPriceMinor          uint64               `json:"unit_price_minor"`
+	TotalPriceMinor         uint64               `json:"total_price_minor"`
+	TotalPriceMicroUSD      int64                `json:"total_price_micro_usd"`
+	FXRateSnapshotID        *idgen.ID            `json:"fx_rate_snapshot_id,omitempty"`
+	PaidDebitMinor          uint64               `json:"paid_debit_minor"`
+	PaidDebitMicroUSD       int64                `json:"paid_debit_micro_usd"`
+	FreeDebitMinor          uint64               `json:"free_debit_minor"`
+	FreeDebitMicroUSD       int64                `json:"free_debit_micro_usd"`
+	FreeLockedDebitMinor    uint64               `json:"free_locked_debit_minor"`
+	FreeLockedDebitMicroUSD int64                `json:"free_locked_debit_micro_usd"`
+	FreshPaidUsedMinor      uint64               `json:"fresh_paid_used_minor"`
+	GrantedLineage          ledger.OriginLineage `json:"granted_lineage"`
+	ServerSeedHash          string               `json:"server_seed_hash"`
+	ClientSeed              string               `json:"client_seed"`
+	NonceStart              uint64               `json:"nonce_start"`
+	AlgoID                  string               `json:"algo_id"`
+	IdempotencyKey          string               `json:"idempotency_key"`
+	CreatedAt               time.Time            `json:"created_at"`
 }
 
 // DrawOrderDTO is the player-safe projection of DrawOrder for :9999 responses (T0-2: hides internal bucket splits & micro_usd).
@@ -215,14 +216,17 @@ type FairnessPoolItem struct {
 }
 
 type FairnessDrawHit struct {
-	VaultItemID idgen.ID `json:"vault_item_id"`
-	ItemNo      string   `json:"item_no"`
-	DrawNonce   uint64   `json:"draw_nonce"`
-	TicketNo    int64    `json:"ticket_no"`
-	TierCode    string   `json:"tier_code"`
-	SKUID       idgen.ID `json:"sku_id"`
-	SKUCode     string   `json:"sku_code"`
-	SKUName     string   `json:"sku_name"`
+	FrontImageURL  string   `json:"front_image_url"`
+	FrozenFMVMinor uint64   `json:"frozen_fmv_minor"`
+	Currency       string   `json:"currency"`
+	VaultItemID    idgen.ID `json:"vault_item_id"`
+	ItemNo         string   `json:"item_no"`
+	DrawNonce      uint64   `json:"draw_nonce"`
+	TicketNo       int64    `json:"ticket_no"`
+	TierCode       string   `json:"tier_code"`
+	SKUID          idgen.ID `json:"sku_id"`
+	SKUCode        string   `json:"sku_code"`
+	SKUName        string   `json:"sku_name"`
 }
 
 // DrawFairnessDTO is returned by GET /api/v1/draws/{draw_id}/fairness for offline WebCrypto verification.

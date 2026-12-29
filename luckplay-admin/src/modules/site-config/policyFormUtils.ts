@@ -134,6 +134,9 @@ export interface AntiAbuseDraft {
   phone_cooldown_sec: string;
   phone_daily_user_cap: string;
   phone_daily_target_cap: string;
+  phone_daily_device_cap: string;
+  phone_daily_channel_cap: string;
+  sms_paused: boolean;
   block_disposable_email: boolean;
   blocked_email_domains: string;
   sybil_flag_threshold: string;
@@ -319,7 +322,8 @@ export function buildRecommendedPolicyDraft(
           allowed_calling_codes: isTH ? '+66' : '+60, +65',
           phone_reauth_payout_minutes: '30',
           phone_cooldown_sec: '60',
-          phone_daily_user_cap: '3',
+          phone_daily_user_cap: '5',
+          phone_daily_device_cap: '5', phone_daily_channel_cap: '300', sms_paused: false,
           phone_daily_target_cap: '5',
           block_disposable_email: true,
           blocked_email_domains: '',
@@ -472,7 +476,10 @@ export function policyJsonToDraft(
             : '+66',
           phone_reauth_payout_minutes: String(asNum(obj.phone_reauth_payout_minutes, 30)),
           phone_cooldown_sec: String(asNum(obj.phone_cooldown_sec, 60)),
-          phone_daily_user_cap: String(asNum(obj.phone_daily_user_cap, 3)),
+          phone_daily_user_cap: String(asNum(obj.phone_daily_user_cap, 5)),
+          phone_daily_device_cap: String(asNum(obj.phone_daily_device_cap, 5)),
+          phone_daily_channel_cap: String(asNum(obj.phone_daily_channel_cap, 300)),
+          sms_paused: asBool(obj.sms_paused),
           phone_daily_target_cap: String(asNum(obj.phone_daily_target_cap, 5)),
           block_disposable_email: asBool(obj.block_disposable_email, true),
           blocked_email_domains: Array.isArray(obj.blocked_email_domains)
@@ -805,6 +812,10 @@ export function policyDraftToJson(draft: PolicyFormDraft, decimals: number): Pol
       if (!uCap.ok) return uCap;
       const tCap = parseStrictInt(d.phone_daily_target_cap, '单手机号每日 OTP 上限', 1, 50);
       if (!tCap.ok) return tCap;
+      const deviceCap = parseStrictInt(d.phone_daily_device_cap, '单设备日上限', 1, 50);
+      if (!deviceCap.ok) return deviceCap;
+      const channelCap = parseStrictInt(d.phone_daily_channel_cap, '通道日上限', 1, 1000000);
+      if (!channelCap.ok) return channelCap;
       const sybilTh = parseStrictInt(d.sybil_flag_threshold, '女巫标红评分阈值', 10, 500);
       if (!sybilTh.ok) return sybilTh;
       const crowd = parseStrictInt(d.sybil_device_crowd_limit, '同设备聚集账号上限', 2, 50);
@@ -829,6 +840,7 @@ export function policyDraftToJson(draft: PolicyFormDraft, decimals: number): Pol
           phone_cooldown_sec: cool.value,
           phone_daily_user_cap: uCap.value,
           phone_daily_target_cap: tCap.value,
+          phone_daily_device_cap: deviceCap.value, phone_daily_channel_cap: channelCap.value, sms_paused: d.sms_paused,
           block_disposable_email: d.block_disposable_email,
           blocked_email_domains: domains,
           sybil_flag_threshold: sybilTh.value,

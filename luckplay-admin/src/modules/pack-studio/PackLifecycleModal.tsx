@@ -1,6 +1,8 @@
+import { serverNowMs } from '../../app/serverClock';
 import { useEffect, useState, type FormEvent } from 'react';
-import { adminFetch, hasPerm, type ApprovalRecord, type Operator, type Site } from '../../app/api';
+import { ApiError, adminFetch, hasPerm, type ApprovalRecord, type Operator, type Site } from '../../app/api';
 import { useAdminFeedback } from '../../shared/ConfirmProvider';
+import { unpublishErrorMessage, approvalStatusAt, matchesUnpublishApproval, buildUnpublishCanonical, normalizeApprovalId } from './helpers';
 import { formatMinor, type PackRecord, type PoolVersion, type UnpublishMode } from './types';
 
 async function sha256Hex(text: string): Promise<string> {
@@ -12,6 +14,7 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 interface PackUnpublishModalProps {
+  locale: import('../../i18n').AdminLocale;
   open: boolean;
   pack: PackRecord | null;
   operator: Operator;
@@ -22,6 +25,7 @@ interface PackUnpublishModalProps {
 }
 
 export function PackUnpublishModal({
+  locale,
   open,
   pack,
   operator,
@@ -45,6 +49,15 @@ export function PackUnpublishModal({
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  // 当前表单参数对应的 dest_hash（sha256Hex 异步），用于「同参数待复核单」防重复发起
+  const [currentDestHash, setCurrentDestHash] = useState('');
+  // 只刷新本地视图，扫描器独立落库。
+  const [, setExpiryTick] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => setExpiryTick((x) => x + 1), 1_000);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
   const coSignSite =
     pack?.owner_site_code && pack.owner_site_code !== 'GLOBAL'
@@ -63,10 +76,6 @@ export function PackUnpublishModal({
         (a) => a.action_type === 'PACK_UNPUBLISH' && a.target_order_id === pack.id,
       );
       setApprovals(matching);
-      const ready = matching.find((a) => a.status === 'APPROVED');
-      if (ready && !approvalId) {
-        setApprovalId(ready.id);
-      }
     } catch {
       setApprovals([]);
     }
@@ -76,14 +85,46 @@ export function PackUnpublishModal({
     if (open && pack) {
       setError('');
       setInfo('');
+      setApprovals([]);
+      setApprovalId('');
       void refreshApprovals();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, pack?.id, coSignSite]);
 
+  // 表单参数变化 → 重算 dest_hash，供重复 1签防呆比对（useEffect 必须位于提前 return 之前）
+  useEffect(() => {
+    if (!open || !pack) {
+      setCurrentDestHash('');
+      return;
+    }
+    setCurrentDestHash('');
+    setApprovalId('');
+    let cancelled = false;
+    void sha256Hex(buildUnpublishCanonical(pack.id, mode, selectedSites)).then((h) => {
+      if (!cancelled) setCurrentDestHash(h);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, pack?.id, pack?.latest_version_no, mode, selectedSites]);
+
+  const nowMs = serverNowMs();
+  const matching = approvals.filter((a) =>
+    matchesUnpublishApproval(a, coSignSite, pack?.id ?? '', pack?.latest_version_no ?? 0, currentDestHash),
+  );
+  const ready = matching.find((a) => approvalStatusAt(a, nowMs) === 'APPROVED');
+  const selected = approvals.find((a) => a.id === normalizeApprovalId(approvalId));
+  const expiredSelection = selected && approvalStatusAt(selected, nowMs) === 'EXPIRED';
+  useEffect(() => {
+    if (open) setApprovalId((id) => (!id || expiredSelection ? ready?.id ?? '' : id));
+  }, [open, expiredSelection, ready?.id]);
+
   if (!open || !pack) return null;
 
   const publishedSites = (pack.listings ?? []).filter((l) => l.is_published);
+
+  const duplicatePending = matching.find((a) => approvalStatusAt(a, nowMs) === 'PENDING_CHECKER');
 
   async function createMakerApproval() {
     if (!pack || !canCoSign || creatingAppr) return;
@@ -91,12 +132,7 @@ export function PackUnpublishModal({
     setInfo('');
     setCreatingAppr(true);
     try {
-      const normSites =
-        mode === 'EMERGENCY_HALT'
-          ? []
-          : Array.from(new Set(selectedSites.map((s) => s.trim().toUpperCase()).filter(Boolean))).sort();
-      const canonical = `PACK_UNPUBLISH|${pack.id}|${mode}|${normSites.join(',')}`;
-      const destHash = await sha256Hex(canonical);
+      const destHash = await sha256Hex(buildUnpublishCanonical(pack.id, mode, selectedSites));
       const created = await adminFetch<ApprovalRecord>('/api/v1/admin/approvals', {
         method: 'POST',
         body: JSON.stringify({
@@ -111,7 +147,8 @@ export function PackUnpublishModal({
       setInfo(`已发起 1签双签审批单 ${created.approval_no}（发起人：${operator.username}），请由另一名审核员完成 2签复核。`);
       await refreshApprovals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof ApiError && err.code === 'APPROVAL_CONFLICT') await refreshApprovals();
+      setError(unpublishErrorMessage(locale, err instanceof ApiError ? err.code : 'FAILED'));
     } finally {
       setCreatingAppr(false);
     }
@@ -125,6 +162,11 @@ export function PackUnpublishModal({
       confirmText: '确认 2签复核',
     });
     if (!ok) return;
+    const row = matching.find((a) => a.id === id);
+    if (!row || approvalStatusAt(row, serverNowMs()) !== 'PENDING_CHECKER') {
+      setError('审批单已失效，请刷新后重新发起 1签');
+      return;
+    }
     setError('');
     setInfo('');
     setConfirmingId(id);
@@ -136,7 +178,7 @@ export function PackUnpublishModal({
       setInfo(`2签复核通过（${confirmed.approval_no}），现可执行卡包下架。`);
       await refreshApprovals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(unpublishErrorMessage(locale, err instanceof ApiError ? err.code : 'FAILED'));
     } finally {
       setConfirmingId(null);
     }
@@ -153,6 +195,15 @@ export function PackUnpublishModal({
       setError('下架在售卡包必须先完成 2/2 异员双签（请先发起 1签并由另一名审批员 2签复核后选择审批 ID）');
       return;
     }
+    const normalizedApprovalId = normalizeApprovalId(approvalId);
+    if (!normalizedApprovalId) {
+      setError('审批单 ID 格式不正确：请输入纯数字 ID，或整串审批单号（如 APR-130936073042792448）');
+      return;
+    }
+    if (selected && (!matching.includes(selected) || approvalStatusAt(selected, serverNowMs()) !== 'APPROVED')) {
+      setError('审批单未通过、已失效或参数不匹配，请重新选择');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
@@ -163,7 +214,7 @@ export function PackUnpublishModal({
           mode,
           reason: reason.trim(),
           site_codes: mode === 'EMERGENCY_HALT' ? [] : selectedSites,
-          approval_id: approvalId.trim(),
+          approval_id: normalizedApprovalId,
         }),
       });
       setReason('');
@@ -171,7 +222,7 @@ export function PackUnpublishModal({
       setApprovalId('');
       onDone(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(unpublishErrorMessage(locale, err instanceof ApiError ? err.code : 'FAILED'));
     } finally {
       setSubmitting(false);
     }
@@ -260,16 +311,41 @@ export function PackUnpublishModal({
               <button
                 type="button"
                 className="luka-btn sm"
-                disabled={!canCoSign || creatingAppr}
-                title={!canCoSign ? '缺少 approval:cosign:write 权限' : undefined}
+                disabled={!canCoSign || creatingAppr || !!duplicatePending || !!ready}
+                title={
+                  !canCoSign
+                    ? '缺少 approval:cosign:write 权限'
+                    : ready ? '已有同参数审批单通过，请直接选用' : duplicatePending
+                      ? `已存在同参数待复核单 ${duplicatePending.approval_no}，请直接由另一名审核员 2签`
+                      : undefined
+                }
                 onClick={() => void createMakerApproval()}
               >
                 {creatingAppr ? '提交中...' : '发起下架 1签申请'}
               </button>
             </div>
+            {duplicatePending && (
+              <div
+                style={{
+                  fontSize: 12,
+                  padding: '6px 8px',
+                  background: '#FFFBEB',
+                  border: '1px solid #FDE68A',
+                  borderRadius: 6,
+                  color: '#92400E',
+                }}
+              >
+                当前参数已有一张待复核 1签单 <strong className="luka-mono">{duplicatePending.approval_no}</strong>
+                （1签人：{duplicatePending.maker_username || duplicatePending.maker_operator_id}），无需重复发起，请另一名审核员在下方列表点「2签通过」。
+              </div>
+            )}
             {approvals.length > 0 && (
               <div style={{ display: 'grid', gap: 6, maxHeight: 150, overflowY: 'auto' }}>
-                {approvals.map((a) => (
+                {approvals.map((a) => {
+                  const status = approvalStatusAt(a, nowMs);
+                  const expired = status === 'EXPIRED';
+                  const sameTarget = matching.includes(a);
+                  return (
                   <div
                     key={a.id}
                     style={{
@@ -286,12 +362,12 @@ export function PackUnpublishModal({
                   >
                     <div>
                       <span className="luka-mono" style={{ fontWeight: 700 }}>{a.approval_no}</span>{' '}
-                      <span className={`l-badge ${a.status === 'APPROVED' ? 'green' : a.status === 'PENDING_CHECKER' ? 'amber' : 'gray'}`}>
-                        {a.status}
+                      <span className={`l-badge ${status === 'APPROVED' ? 'green' : a.status === 'PENDING_CHECKER' ? (expired ? 'gray' : 'amber') : 'gray'}`}>
+                        {expired ? '已过期' : status}
                       </span>
                       <div style={{ color: '#525252', marginTop: 2 }}>
                         1签：{a.maker_username || a.maker_operator_id}
-                        {a.checker_operator_id ? ` ｜ 2签：${a.checker_username || a.checker_operator_id}` : ' ｜ 待异员 2签'}
+                        {a.checker_operator_id ? ` ｜ 2签：${a.checker_username || a.checker_operator_id}` : status === 'PENDING_CHECKER' ? ' ｜ 待异员 2签' : ''}
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
@@ -299,14 +375,23 @@ export function PackUnpublishModal({
                         <button
                           type="button"
                           className="luka-btn sm primary"
-                          disabled={!canCoSign || a.maker_operator_id === operator.id || confirmingId === a.id}
-                          title={a.maker_operator_id === operator.id ? '禁止同人双签，需由另一名审核员 2签' : undefined}
+                          disabled={!canCoSign || !sameTarget || expired || a.maker_operator_id === operator.id || confirmingId === a.id}
+                          title={
+                            !canCoSign
+                              ? '缺少 approval:cosign:write 权限'
+                              : expired
+                                ? '审批单已过期（发起后 30 分钟内有效），请重新发起 1签'
+                                : !sameTarget ? '审批单与当前站点、卡包版本或下架模式不匹配'
+                                : a.maker_operator_id === operator.id
+                                  ? '禁止同人双签，需由另一名审核员 2签'
+                                  : undefined
+                          }
                           onClick={() => void confirmCheckerApproval(a.id)}
                         >
-                          {confirmingId === a.id ? '复核中...' : '2签通过'}
+                          {confirmingId === a.id ? '复核中...' : expired ? '已过期' : '2签通过'}
                         </button>
                       )}
-                      {a.status === 'APPROVED' && (
+                      {status === 'APPROVED' && sameTarget && (
                         <button
                           type="button"
                           className="luka-btn sm"
@@ -317,7 +402,8 @@ export function PackUnpublishModal({
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
             <label>
@@ -326,7 +412,7 @@ export function PackUnpublishModal({
                 className="luka-input luka-mono"
                 value={approvalId}
                 onChange={(e) => setApprovalId(e.target.value)}
-                placeholder="完成 2/2 异员双签后自动填充或手动粘贴审批单 ID"
+                placeholder="支持纯数字 ID 或整串审批单号（APR-...），2签通过后自动填充"
                 required
               />
             </label>
@@ -351,7 +437,7 @@ export function PackUnpublishModal({
             <button
               type="submit"
               className={`luka-btn ${mode === 'EMERGENCY_HALT' ? 'danger-ghost' : 'primary'}`}
-              disabled={!canUnpublish || submitting}
+              disabled={!canUnpublish || submitting || !!expiredSelection || !approvalId.trim()}
               title={!canUnpublish ? '缺少 pack:studio:unpublish 权限' : undefined}
             >
               {submitting

@@ -1,6 +1,7 @@
+import { toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { LpSelect } from '../../shared/LpSelect';
 import { useEffect, useState } from 'react';
 import {
-  ApiError,
   formatMinorAmount,
   webApi,
   type CompensationPayableDTO,
@@ -48,7 +49,7 @@ export function ShortageChoiceModal({ parcelId, onClose, onResolved }: Props) {
         const def = fiats.find((a) => a.is_default) ?? fiats[0];
         if (def) setAccountId(def.id);
       })
-      .catch((err) => setError(err instanceof ApiError ? err.message : String(err)))
+      .catch((err) => setError(toFriendlyErrorMessage(err, locale)))
       .finally(() => setLoading(false));
   }, [parcelId]);
 
@@ -72,7 +73,7 @@ export function ShortageChoiceModal({ parcelId, onClose, onResolved }: Props) {
       );
       onResolved(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setBusy(false);
     }
@@ -179,13 +180,13 @@ export function ShortageChoiceModal({ parcelId, onClose, onResolved }: Props) {
                 {fiatAccounts.length === 0 ? (
                   <div className="lp-banner is-warn">{t(locale, 'shipping.noFiatAccountHint')}</div>
                 ) : (
-                  <select className="lp-select" style={{ width: '100%' }} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                  <LpSelect style={{ width: '100%' }} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                     {fiatAccounts.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.masked_label} ({a.channel_code})
                       </option>
                     ))}
-                  </select>
+                  </LpSelect>
                 )}
               </div>
             )}

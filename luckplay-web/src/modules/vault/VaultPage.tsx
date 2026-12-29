@@ -1,3 +1,4 @@
+import { LpSelect } from '../../shared/LpSelect';
 import { UnlockHint } from '../invite/OfferHints';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -24,6 +25,7 @@ import { appMessage } from '../../shared/message';
 import { VaultGridSkeleton, VaultPageSkeleton } from '../../shared/PageSkeletons';
 import { getTierKey, SlabCardView } from '../../shared/renderKit';
 import { CardInspectModal } from '../../shared/CardInspectModal';
+import { FairnessModal } from '../fairness/FairnessModal';
 import { resolveTierRank } from '../fairness/verify';
 import {
   computeShipCountdown,
@@ -84,6 +86,7 @@ export function VaultPage() {
 
   // Selection & modals
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [proofId, setProofId] = useState<string | null>(null);
   const [inspectItem, setInspectItem] = useState<VaultListItemDTO | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<{
     items: VaultListItemDTO[];
@@ -402,8 +405,7 @@ export function VaultPage() {
         </div>
 
         <div className="lp-vault-controls">
-          <select
-            className="lp-select"
+          <LpSelect
             aria-label="IP Filter"
             value={ipFilter}
             onChange={(e) => setIpFilter(e.target.value)}
@@ -414,10 +416,9 @@ export function VaultPage() {
                 {resolveIpLabel(ip.ip_code)}
               </option>
             ))}
-          </select>
+          </LpSelect>
 
-          <select
-            className="lp-select"
+          <LpSelect
             aria-label="SKU Type Filter"
             value={skuTypeFilter}
             onChange={(e) => setSkuTypeFilter(e.target.value)}
@@ -427,10 +428,9 @@ export function VaultPage() {
             <option value="RAW_CARD">{t(locale, 'skuType.RAW_CARD')}</option>
             <option value="SEALED_PACK">{t(locale, 'skuType.SEALED_PACK')}</option>
             <option value="SEALED_BOX">{t(locale, 'skuType.SEALED_BOX')}</option>
-          </select>
+          </LpSelect>
 
-          <select
-            className="lp-select"
+          <LpSelect
             aria-label="Tier Filter"
             value={tierFilter}
             onChange={(e) => setTierFilter(e.target.value)}
@@ -441,10 +441,9 @@ export function VaultPage() {
             <option value="EPIC">EPIC</option>
             <option value="RARE">RARE</option>
             <option value="BASE">BASE</option>
-          </select>
+          </LpSelect>
 
-          <select
-            className="lp-select"
+          <LpSelect
             aria-label="Sort"
             value={sortMode}
             onChange={(e) => setSortMode(e.target.value as 'newest' | 'fmv_desc' | 'fmv_asc')}
@@ -452,7 +451,7 @@ export function VaultPage() {
             <option value="newest">{t(locale, 'vault.sortNewest')}</option>
             <option value="fmv_desc">{t(locale, 'vault.sortFmvDesc')}</option>
             <option value="fmv_asc">{t(locale, 'vault.sortFmvAsc')}</option>
-          </select>
+          </LpSelect>
 
           <form
             className="lp-vault-search"
@@ -728,7 +727,12 @@ export function VaultPage() {
           ]}
           fmvText={formatMinorAmount(inspectItem.frozen_fmv_minor, decimals, symbol, currency)}
           footerAction={
-            inspectItem.can_sellback ? (
+            <div className="lp-vault-proof-actions">
+              {inspectItem.source_draw_id && inspectItem.source_draw_id !== '0' && <button type="button" className="fv-link"
+                onClick={() => { setProofId(inspectItem.source_draw_id); setInspectItem(null); }}>
+                {t(locale, 'fairness.openBtn')} ↗
+              </button>}
+              {inspectItem.can_sellback && (
               <button
                 type="button"
                 className="lp-btn lp-btn-primary lp-btn-sm"
@@ -742,10 +746,12 @@ export function VaultPage() {
                   amount: formatMinorAmount(inspectItem.compiled_max_credit_minor, decimals, symbol, currency),
                 })}
               </button>
-            ) : undefined
+              )}
+            </div>
           }
         />
       )}
+      <FairnessModal open={Boolean(proofId)} sourceDrawId={proofId} onClose={()=>setProofId(null)} />
 
       {/* S7.2 Vault FAQ (auto-hides gracefully when 0 vault FAQs published) */}
       <div style={{ marginTop: 20 }}>

@@ -21,20 +21,21 @@ import (
 const HeaderServerTimeMs = "X-Server-Time-Ms"
 
 type HubConfig struct {
-	PublicAddr      string // :18711 (public webhooks & DEV_MOCK=true /mock/*; NEVER mounts /internal/v1/*)
-	PublicBaseURL   string // e.g. http://127.0.0.1:18711 (used to build mock cashier URLs)
-	InternalAddr    string // :18712 (Zone 2 -> Zone 3 /internal/v1/* behind inbound S2S HMAC)
-	LogisticsAddr   string // :8444  (Zone 4 blind-3PL listener)
-	Env             string
-	DevMock         bool
-	CaptchaProvider string
-	S2SKeyID        string
-	S2SSecret       string
-	NonceStore      s2s.NonceStore
-	PayinPublisher      payment.CallbackPublisher
-	OraclePublisher     oracle.QuotePublisher
-	BlindX25519PrivHex  string
-	Clock               func() time.Time
+	PublicAddr         string // :18711 (public webhooks & DEV_MOCK=true /mock/*; NEVER mounts /internal/v1/*)
+	PublicBaseURL      string // e.g. http://127.0.0.1:18711 (used to build mock cashier URLs)
+	InternalAddr       string // :18712 (Zone 2 -> Zone 3 /internal/v1/* behind inbound S2S HMAC)
+	LogisticsAddr      string // :8444  (Zone 4 blind-3PL listener)
+	Env                string
+	DevMock            bool
+	CaptchaProvider    string
+	SMS                otp.SMSConfig
+	S2SKeyID           string
+	S2SSecret          string
+	NonceStore         s2s.NonceStore
+	PayinPublisher     payment.CallbackPublisher
+	OraclePublisher    oracle.QuotePublisher
+	BlindX25519PrivHex string
+	Clock              func() time.Time
 }
 
 type HubDeps struct {
@@ -71,7 +72,7 @@ func NewHubDeps(cfg HubConfig) *HubDeps {
 	notifySvc := notify.NewService(nil, clock)
 	return &HubDeps{
 		Captcha:   captcha.NewHandler(captcha.NewProviderFromName(cfg.CaptchaProvider, clock), clock),
-		OTP:       otp.NewHandler(mockOTP, mockOTP, cfg.DevMock, clock),
+		OTP:       otp.NewHandler(otp.NewRouter(cfg.SMS, cfg.DevMock, mockOTP, clock), mockOTP, cfg.DevMock, clock),
 		MockOTP:   mockOTP,
 		Payment:   payment.NewHandler(paySvc, cfg.DevMock, clock),
 		Payout:    payment.NewPayoutHandler(payoutSvc, cfg.DevMock, clock),

@@ -25,12 +25,6 @@ type cachedPolicy struct {
 	expiresAt time.Time
 }
 
-type phoneRateEntry struct {
-	lastSentAt time.Time
-	dayKey     string
-	dayCount   int
-}
-
 type Service struct {
 	db         *sql.DB
 	sites      *siteconfig.Service
@@ -44,10 +38,6 @@ type Service struct {
 
 	polMu    sync.RWMutex
 	polCache map[string]cachedPolicy
-
-	rlMu          sync.Mutex
-	userPhoneRL   map[string]phoneRateEntry
-	targetPhoneRL map[string]phoneRateEntry
 }
 
 func NewService(
@@ -68,18 +58,16 @@ func NewService(
 		otps = auth.NewMemoryOTPStore(clock)
 	}
 	return &Service{
-		db:            db,
-		sites:         sites,
-		adminAuth:     adminAuth,
-		hub:           hub,
-		otps:          otps,
-		idGen:         idGen,
-		piiHMACKey:    append([]byte(nil), piiHMACKey...),
-		adminNotif:    adminNotif,
-		clock:         clock,
-		polCache:      make(map[string]cachedPolicy),
-		userPhoneRL:   make(map[string]phoneRateEntry),
-		targetPhoneRL: make(map[string]phoneRateEntry),
+		db:         db,
+		sites:      sites,
+		adminAuth:  adminAuth,
+		hub:        hub,
+		otps:       otps,
+		idGen:      idGen,
+		piiHMACKey: append([]byte(nil), piiHMACKey...),
+		adminNotif: adminNotif,
+		clock:      clock,
+		polCache:   make(map[string]cachedPolicy),
 	}
 }
 
@@ -368,12 +356,13 @@ func phoneOTPStoreKey(siteCode string, userID idgen.ID, phoneHMAC string) string
 }
 
 // RequestPhoneVerificationOTP sends a 6-digit WhatsApp/SMS OTP via Zone 3 (:18712) without holding any DB lock.
-func (s *Service) RequestPhoneVerificationOTP(ctx context.Context, siteCode string, userID idgen.ID, publicUID, rawPhone, locale, riskIPHash string) (PhoneOTPRequestResult, error) {
+func (s *Service) RequestPhoneVerificationOTP(ctx context.Context, siteCode string, userID idgen.ID, publicUID, rawPhone, locale, deviceID, riskIPHash string) (PhoneOTPRequestResult, error) {
 	sc := strings.ToUpper(strings.TrimSpace(siteCode))
 	if sc == "" || userID == 0 {
 		return PhoneOTPRequestResult{}, ErrInvalidInput
 	}
-	cfg, _, err := s.GetAntiAbusePolicy(ctx, sc)
+	snapshot, rawPolicy, err := s.phoneSnapshot(ctx, sc, deviceID)
+	cfg := snapshot.Config
 	if err != nil {
 		return PhoneOTPRequestResult{}, err
 	}
@@ -405,8 +394,24 @@ func (s *Service) RequestPhoneVerificationOTP(ctx context.Context, siteCode stri
 		}
 	}
 
-	// Rate limit check (per-user cooldown + daily user cap + daily target cap)
-	retrySec, rlErr := s.checkAndRecordPhoneRateLimit(sc, userID, phoneHMAC, cfg)
+	attempt := deliveryAttempt{site: sc, user: userID, phone: phoneHMAC, device: ComputeDeviceHMAC(s.piiHMACKey, deviceID), masked: masked, policy: snapshot}
+	if cfg.PhoneOTPChannel == "PHONE_SMS_OTP" {
+		if err := s.authorizeSMS(ctx, &attempt, e164); err != nil {
+			return PhoneOTPRequestResult{}, err
+		}
+	}
+	reason, retrySec, blocked, rlErr := s.reserveDay(ctx, &attempt, rawPolicy)
+	if rlErr == nil && reason != 0 {
+		s.recordBlocked(ctx, &attempt, reason, blocked)
+		switch reason {
+		case 5:
+			rlErr = ErrPhoneCooldown
+		case 6:
+			rlErr = ErrSMSPaused
+		default:
+			rlErr = ErrPhoneDailyLimit
+		}
+	}
 	if rlErr != nil {
 		return PhoneOTPRequestResult{
 			SiteCode:      sc,
@@ -423,14 +428,7 @@ func (s *Service) RequestPhoneVerificationOTP(ctx context.Context, siteCode stri
 	}
 	ttl := 10 * time.Minute
 	storeKey := phoneOTPStoreKey(sc, userID, phoneHMAC)
-	if err := s.otps.Save(ctx, storeKey, code, ttl, auth.OTPMaxAttempts); err != nil {
-		return PhoneOTPRequestResult{}, err
-	}
-	if s.hub == nil {
-		_ = s.otps.Delete(ctx, storeKey)
-		return PhoneOTPRequestResult{}, ErrOTPDeliveryFailed
-	}
-	if err := s.hub.SendOTP(ctx, auth.OTPSendRequest{
+	if err := s.deliverOTP(ctx, &attempt, storeKey, ttl, auth.OTPSendRequest{
 		Channel:     cfg.PhoneOTPChannel,
 		Destination: e164,
 		Code:        code,
@@ -438,7 +436,6 @@ func (s *Service) RequestPhoneVerificationOTP(ctx context.Context, siteCode stri
 		Locale:      strings.TrimSpace(locale),
 		TTLSeconds:  int(ttl.Seconds()),
 	}); err != nil {
-		_ = s.otps.Delete(ctx, storeKey)
 		return PhoneOTPRequestResult{}, ErrOTPDeliveryFailed
 	}
 
@@ -449,53 +446,6 @@ func (s *Service) RequestPhoneVerificationOTP(ctx context.Context, siteCode stri
 		ExpiresInSec: int(ttl.Seconds()),
 		CooldownSec:  cfg.PhoneCooldownSec,
 	}, nil
-}
-
-func (s *Service) checkAndRecordPhoneRateLimit(siteCode string, userID idgen.ID, phoneHMAC string, cfg siteconfig.AntiAbusePolicyConfig) (int, error) {
-	now := s.clock().UTC()
-	dayKey := now.Format("2006-01-02")
-	uKey := siteCode + ":" + userID.String()
-	tKey := siteCode + ":" + phoneHMAC
-
-	s.rlMu.Lock()
-	defer s.rlMu.Unlock()
-
-	ue := s.userPhoneRL[uKey]
-	if ue.dayKey != dayKey {
-		ue.dayKey = dayKey
-		ue.dayCount = 0
-	}
-	if !ue.lastSentAt.IsZero() {
-		elapsed := now.Sub(ue.lastSentAt)
-		cd := time.Duration(cfg.PhoneCooldownSec) * time.Second
-		if elapsed < cd {
-			rem := int((cd - elapsed + time.Second - 1) / time.Second)
-			if rem < 1 {
-				rem = 1
-			}
-			return rem, ErrPhoneCooldown
-		}
-	}
-	if ue.dayCount >= cfg.PhoneDailyUserCap {
-		return 3600, ErrPhoneDailyLimit
-	}
-
-	te := s.targetPhoneRL[tKey]
-	if te.dayKey != dayKey {
-		te.dayKey = dayKey
-		te.dayCount = 0
-	}
-	if te.dayCount >= cfg.PhoneDailyTargetCap {
-		return 3600, ErrPhoneDailyLimit
-	}
-
-	ue.lastSentAt = now
-	ue.dayCount++
-	te.lastSentAt = now
-	te.dayCount++
-	s.userPhoneRL[uKey] = ue
-	s.targetPhoneRL[tKey] = te
-	return 0, nil
 }
 
 // VerifyPhoneOTP verifies the 6-digit phone OTP, enforces global 1-phone-1-account uniqueness,
@@ -519,10 +469,12 @@ func (s *Service) VerifyPhoneOTP(ctx context.Context, siteCode string, userID id
 	}
 	phoneHMAC := ComputePhoneHMAC(s.piiHMACKey, e164)
 	storeKey := phoneOTPStoreKey(sc, userID, phoneHMAC)
-	if err := s.otps.VerifyAndConsume(ctx, storeKey, code); err != nil {
+	deliveryID, verifyErr := s.otps.ConsumeTracked(ctx, storeKey, code)
+	if verifyErr != nil {
 		return VerificationStatusDTO{}, ErrOTPInvalid
 	}
 
+	s.RecordVerified(ctx, deliveryID)
 	now := s.clock().UTC().Truncate(time.Microsecond)
 	actor := "usr:" + strings.TrimSpace(publicUID)
 

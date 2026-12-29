@@ -1,5 +1,7 @@
 # 生产环境变量与第三方对接配置总目录（`03-prod-env-and-third-party-config.md`）
 
+> **接入顺序**：按[托管优先规划](05-aws-capacity.md)在首次落库、上传或对外联调前确定服务商、区域、导出与恢复方式，先开独立测试资源和授权沙箱。生产凭据由任务角色按需读取，切换前验证回调、幂等与回退。
+
 > **用途**：将分散在 Phase 0 ~ Phase 3 各个切片中的**全部环境变量、密钥示例、第三方渠道接入规范与上线开关**集中收口到这一页。生产部署、换环境移植或对接第三方（支付、邮件、人机校验、图床、抓价、告警推送、盲发仓配）时，直接查本页即可，并可一键跳转至对应业务切片查看详细流程。
 >
 > **状态图例**：
@@ -15,7 +17,7 @@
 |---|---|---|---|
 | **Zone 1 · Edge Nginx (`luckplay-ops/deploy/edge`)** | 边缘反代、站点路由、`njs` 双窗口 IP 哈希 | `RISK_IP_SECRET_CURR` / `PREV`、Cloudflare Origin mTLS 证书 | 数据库凭据、支付密钥、Admin 路由 |
 | **Zone 2 · `luckplay-core-server`** | 气隙核心账本、业务与 `:9443` Admin API | `MYSQL_DSN`、Zone 2 Redis、`PII_HMAC_KEY`、`SESSION_KEY_ENCRYPTION_KEY`、`S2S_SHARED_SECRET`、盲发 **公钥** `WAREHOUSE_BLIND_X25519_PUB_HEX` | **任何第三方公网 API Key/私钥**、盲发私钥、直接外网连接 |
-| **Zone 3 · `luckplay-external-hub`** | 唯一公网外联与 Webhook 缓冲桥（`:18711` 公网 / `:18712` 内网 S2S） | 支付私钥/公钥（TopPay TH / USDT）、邮件 OTP API Key、Turnstile Secret、R2 AK/SK、五源行情 Key/Proxy、WhatsApp/TG/Slack/飞书 Token、`S2S_SHARED_SECRET`、Zone 3 独立 Redis | **Zone 2 MySQL / Redis 凭据**、玩家资产账本、Admin 接口 |
+| **Zone 3 · `luckplay-external-hub`** | 唯一公网外联与 Webhook 缓冲桥（`:18711` 公网 / `:18712` 内网 S2S） | 支付私钥/公钥（TopPay TH / USDT）、邮件 OTP API Key、Turnstile Secret、S3 媒体桶角色临时凭证、五源行情 Key/Proxy、WhatsApp/TG/Slack/飞书 Token、`S2S_SHARED_SECRET`、Zone 3 独立 Redis | **Zone 2 MySQL / Redis 凭据**、玩家资产账本、Admin 接口 |
 | **Zone 4 · Blind-3PL 物流节点（`:8444`）** | 物理隔离的仓配面单打印核销端 | 盲发 **私钥** `WAREHOUSE_BLIND_X25519_PRIV_HEX`、`S2S_SHARED_SECRET`（物流专用） | 支付密钥、核心数据库凭据 |
 | **前端构建期 (`luckplay-web` / `luckplay-admin`)** | 浏览器静态产物（公开可见） | 仅可放公开 Site Key（如 `VITE_TURNSTILE_SITE_KEY`）、默认站点标识 | **任何私钥、Secret、Token**（浏览器代码等于全网公开） |
 | **Admin 后台数据库（`cnf_*` / `sys_*`）** | 运营可热改的业务策略 | 站点开关、费率、毛利底线、汇率、运区邮费、卡券活动、通知模板（零密钥） | **严禁把任何 API Key / 私钥 / Webhook Secret 存进数据库** |
@@ -92,6 +94,22 @@
 
 ---
 
+快速定位：[UEasyTel 服务器上线与回滚](06-ueasytel-sms-runbook.md#release) · [本地 Mock 取码](06-ueasytel-sms-runbook.md#mock)
+
+### 2.1 UEasyTel 手机短信（S9.3，Zone 3 Hub）
+
+[短信 V2](https://cloud.ueasytel.com/document/sms/mt-sending-v2) · [鉴权](https://cloud.ueasytel.com/document/common/interface-contract)。POST /api/sms/mtsend_v2 使用接口专属 bizType=3、action=mtsend、SHA-256，按原始 JSON 字节签名。受理不等于送达。当前公开配置仅提供 HTTP，须取得证书有效的正式 HTTPS 地址，禁止跳过校验。
+
+| 运行时环境变量 | 用途 |
+|---|---|
+| OTP_SMS_PROVIDER / OTP_SMS_ENABLED | UEASYTEL 且明确启用才可发送；DEV_MOCK 必须关闭。开发模拟选择 MOCK 并开启 DEV_MOCK。 |
+| UEASYTEL_API_BASE_URL | 经供应商确认的 HTTPS 根地址，禁止路径、查询串及重定向 |
+| UEASYTEL_ACCESS_KEY / UEASYTEL_ACCESS_SECRET | 账号级鉴权凭据，缺一拒绝投递 |
+| UEASYTEL_APP_KEY | 短信应用标识，独立于账号 AccessKey |
+| UEASYTEL_SENDER_ID | 可选，1 至 20 位英文字母或数字，须符合当地报备要求 |
+
+凭据在文档中只记录环境变量名和注入位置。生产部署时须重新向项目负责人索取生产凭据，不得从开发机、测试环境或历史对话复制。先迁移至 0030。玩家单号须同时符合站点与 UEasyTel 全局区号规则。Core 要求已发布 ANTI_ABUSE 策略选中 PHONE_SMS_OTP，sms_paused 为 false。Hub 凭据仅从环境注入，不要把真实值填入版本库模板。邮箱实际投递与人机验证未完成前不切换生产登录。环境变量轮换后滚动重启 Hub，后台限额变更不需重启。
+
 ### 3. 人机校验（Cloudflare Turnstile Managed）
 
 > **关联切片**：[S1.2 玩家 OTP 登录](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) · [S1.4 Web 登录壳](workflow/phase-1-core-loop/S1-site-auth-topup/S1.4-web-shell-i18n-and-cashier.md) · [S9.1 真通道接入](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)
@@ -106,19 +124,17 @@
 
 ---
 
-### 4. 公开媒体对象存储（Cloudflare R2 / S3）与实拍图内存脱敏
+### 4. 公开媒体对象存储（Amazon S3）与实拍图内存脱敏
 
 > **关联切片**：[S2.1 媒体库与 SKU](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md) · [S3.4 首页轮播](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.4-home-banners-top24h-and-live-feed.md) · [S7.3 头像上传](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.3-profile-and-account-security.md) · [S8.2 实拍图内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) · [S8.5 公告海报](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.5-player-notifications-and-popups.md)
 
 | 变量名 | 状态 | 归属服务 | 示例值 / 格式说明 | 用途与对应切片 |
 |---|---|---|---|---|
-| `MEDIA_STORAGE_DRIVER` | `🟡 预留` | Zone 2 / Zone 3 | `r2`（本地开发 `local`） | 切换对象存储后端；生产 R2 经 Zone 3 S2S 代理避免 Zone 2 直连公网（[S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md)） |
+| `MEDIA_STORAGE_DRIVER` | `🟡 预留` | Zone 2 / Zone 3 | `s3`（本地开发 `local`） | 切换对象存储后端；生产 S3 经 Zone 3 S2S 代理避免 Zone 2 直连公网（[S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md)） |
 | `MEDIA_STORAGE_DIR` | `✅ 已读取` | Zone 2 (`core`) | `./data/media` | `local` 模式本地落盘根目录（[S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md)） |
 | `PUBLIC_MEDIA_BASE_URL` | `✅ 已读取` | Zone 2 (`core`) | `https://media.luckplay.example.com`（本地留空拼 `/api/v1/public/media/...`） | 后端统一拼接公开图完整 CDN URL（DB 仅存 `perm/...` 相对路径）（[S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md)） |
-| `R2_ACCOUNT_ID` | `🟡 预留` | Zone 3 (`hub`) | `a1b2c3d4e5f60718293a4b5c6d7e8f90` | Cloudflare 账户 ID（[S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md)） |
-| `R2_BUCKET` | `🟡 预留` | Zone 3 (`hub`) | `luckplay-public-media`（须配置 Lifecycle Rule：`tmp/` 前缀 1 天自动过期） | R2 公开媒体桶名称（[S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md)） |
-| `R2_ACCESS_KEY_ID` | `🟡 预留` | Zone 3 (`hub`) | `0123456789abcdef0123456789abcdef` | R2 S3 兼容 API Access Key（最小权限仅限目标桶读写）（[S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md)） |
-| `R2_SECRET_ACCESS_KEY` | `🟡 预留` | Zone 3 (`hub`) | `fedcba9876543210...`（64 位十六进制） | R2 S3 兼容 API Secret Key（[S2.1](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md)） |
+| `AWS_REGION` | 🟡 预留 | Zone 3 | `ap-southeast-7` | 与媒体桶区域一致 |
+| `S3_MEDIA_BUCKET` | 🟡 预留 | Zone 3 | `luckplay-prod-media-<唯一后缀>` | 私有桶，测试独立，见 [发布流程](05-aws-capacity.md) |
 | `MEDIA_REDACTOR_BACKEND` | `🟡 预留` | Zone 3 (`hub`) | `go`（默认纯 Go 无 CGO）或 `libvips`（Linux 生产可选加速） | 实拍图内存去 EXIF/GPS 与评级证号/条码遮蔽引擎（[S8.2](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md)） |
 
 ---
@@ -256,15 +272,15 @@
 | **S1.2** | `PII_HMAC_KEY`, `SESSION_KEY_ENCRYPTION_KEY`, `PLAYER_ALLOWED_ORIGINS`, `CAPTCHA_REQUIRED`, `CAPTCHA_PROVIDER`, `TURNSTILE_SECRET_KEY`, `OTP_EMAIL_PROVIDER`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | [S1.2 玩家 OTP 登录与会话](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) |
 | **S1.3** | `NATS_URL`, `DEV_MOCK`, `PAYMENT_PROVIDER_TH`, `TOPPAY_TH_*`, `USDT_*` | [S1.3 三桶钱包与充值入账](workflow/phase-1-core-loop/S1-site-auth-topup/S1.3-wallet-and-mock-topup.md) |
 | **S1.4** | `VITE_SITE_COUNTRY`, `VITE_TURNSTILE_SITE_KEY`, `TOPPAY_TH_RETURN_URL` | [S1.4 Web 消费端壳与收银台](workflow/phase-1-core-loop/S1-site-auth-topup/S1.4-web-shell-i18n-and-cashier.md) |
-| **S2.1** | `MEDIA_STORAGE_DRIVER`, `MEDIA_STORAGE_DIR`, `PUBLIC_MEDIA_BASE_URL`, `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | [S2.1 IP 字典、媒体库与 SKU](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md) |
+| **S2.1** | `MEDIA_STORAGE_DRIVER`, `MEDIA_STORAGE_DIR`, `PUBLIC_MEDIA_BASE_URL`, `AWS_REGION`, `S3_MEDIA_BUCKET` | [S2.1 IP 字典、媒体库与 SKU](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.1-ip-media-and-sku.md) |
 | **S4.1~S4.3** | `PII_HMAC_KEY`, `SESSION_KEY_ENCRYPTION_KEY`, `ALLOW_DEV_DUAL_COSIGN`, `TOPPAY_TH_*`（`/gateway/cash` + `/gateway/query`）, `USDT_*` | [S4.1](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.1-payout-accounts-and-quote.md) · [S4.2](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.2-cashout-order-and-approval.md) · [S4.3](workflow/phase-1-core-loop/S4-cashout-and-risk/S4.3-mock-payout-and-reconcile.md) |
 | **S5.1~S5.4** | `SESSION_KEY_ENCRYPTION_KEY`, `WAREHOUSE_BLIND_X25519_PUB_HEX`, `WAREHOUSE_BLIND_X25519_PRIV_HEX`, `CORE_HUB_LOGISTICS_BASE_URL`, `HUB_LOGISTICS_ADDR`, `TOPPAY_TH_*`（运费支付） | [S5.1](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.1-shipping-zones-and-addresses.md) · [S5.3](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.3-parcel-checkout-and-mock-pay.md) · [S5.4](workflow/phase-1-core-loop/S5-shipping-and-fulfillment/S5.4-procurement-blind3pl-shortage.md) |
 | **S6.1** | `EVENTBUS_WORKERS`, `EVENTBUS_POLL_INTERVAL`, `EVENTBUS_BACKFILL_ON_BOOT`, `SERVER_ROLE` | [S6.1 事件投递与重试 Worker](workflow/phase-2-events-and-growth/S6-event-center-and-reports/S6.1-event-deliveries-and-retry-worker.md) |
-| **S7.3** | `PII_HMAC_KEY`, `OTP_EMAIL_PROVIDER` / `RESEND_*`, `MEDIA_STORAGE_*` / `R2_*`（头像上传） | [S7.3 个人资料与双步换邮](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.3-profile-and-account-security.md) |
+| **S7.3** | `PII_HMAC_KEY`, `OTP_EMAIL_PROVIDER` / `RESEND_*`, `MEDIA_STORAGE_*` / `S3_MEDIA_BUCKET`（头像上传） | [S7.3 个人资料与双步换邮](workflow/phase-2-events-and-growth/S7-campaigns-and-profile/S7.3-profile-and-account-security.md) |
 | **S8.1** | `PRICECHARTING_API_KEY`, `COLLECTR_API_TOKEN`, `COLLECTR_API_BASE_URL`, `RENAISS_API_KEY`, `RENAISS_API_SECRET`, `YUYUTEI_PROXY_URL`, `SNKRDUNK_PROXY_URL`, `ORACLE_SOURCE_*_MODE` | [S8.1 五源夜间采集接入](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.1-five-source-collectors.md) |
 | **S8.2** | `MEDIA_REDACTOR_BACKEND`（`go` / `libvips`） | [S8.2 策略 A 与内存脱敏](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.2-strategy-a-and-libvips.md) |
 | **S8.4** | `ADMIN_BASE_URL`, `WA_CLOUD_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_DEFAULT_TO`, `TG_BOT_TOKEN`, `TG_CHAT_ID`, `SLACK_OPS_WEBHOOK_URL`, `LARK_BOT_WEBHOOK_URL`, `LARK_BOT_WEBHOOK_SECRET`, `SMTP_HOST`, `SMTP_API_KEY`, `OPS_ALERT_EMAIL_TO` | [S8.4 Admin 统一告警中心](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.4-admin-notification-center.md) |
-| **S8.5** | `PUBLIC_MEDIA_BASE_URL` / `R2_*`（弹窗海报）；后续原生 App 预留 `FCM_*` / `APNS_*` | [S8.5 C 端玩家消息与弹窗](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.5-player-notifications-and-popups.md) |
+| **S8.5** | `PUBLIC_MEDIA_BASE_URL` / `S3_MEDIA_BUCKET`（弹窗海报）；后续原生 App 预留 `FCM_*` / `APNS_*` | [S8.5 C 端玩家消息与弹窗](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.5-player-notifications-and-popups.md) |
 | **S9.1** | 全量实网第三方通道切换（TopPay TH + USDT + 邮件 OTP + Cloudflare Turnstile） | [S9.1 真通道与官方零资金对账](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) |
 | **S9.2** | `ALLOW_DEV_DUAL_COSIGN=false`, `WEBAUTHN_RP_*`, 拆出 Zone 4 `:8444`, 气隙防火墙与压测 | [S9.2 真 YubiKey 与 5-Zone 硬化](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) |
 
@@ -300,7 +316,7 @@ openssl pkey -in blind3pl_x25519_priv.pem -text -noout
 4. [ ] **多实例雪花 ID**：每个 `luckplay-core-server` 副本分配互不相同的 `SNOWFLAKE_NODE_ID`。
 5. [ ] **TopPay 泰国 3 件套齐备**：`TOPPAY_TH_MERCHANT_CODE`、商户 PKCS#8 私钥、TopPay 平台公钥、商户后台 IP 白名单与 `/gateway/query` 零资金对账验收通过。
 6. [ ] **邮件与人机校验**：Resend/SMTP 发信域名 SPF+DKIM+DMARC 通过；Turnstile `VITE_TURNSTILE_SITE_KEY`（Web）与 `TURNSTILE_SECRET_KEY`（Zone 3）配对生效。
-7. [ ] **R2 图床与孤儿图规则**：Cloudflare R2 桶配置 `tmp/` 1 天自动过期 Lifecycle Rule；`PUBLIC_MEDIA_BASE_URL` 指向自定义 CDN 域名。
+7. [ ] **S3 媒体**：Zone 3 使用 ECS 任务角色（EC2 部署使用实例角色），验证桶直读与 CDN 草稿访问被拒绝、发布可重试、孤儿图可回收，配置 `PUBLIC_MEDIA_BASE_URL` 为 Cloudflare 代理的媒体子域名，验证缓存命中和撤回清缓存。
 8. [ ] **盲发密钥异区隔离**：Zone 2 仅配 `WAREHOUSE_BLIND_X25519_PUB_HEX`，Zone 4 `:8444` 独占 `WAREHOUSE_BLIND_X25519_PRIV_HEX`。
 9. [ ] **运维告警通道探活**：在 Admin「通知与告警中心 → 外部推送通道」点击探活，确认目标通道显示 `READY`（零缺失变量）且测试推送到达值班群。
 10. [ ] **Admin 业务政策就绪（未配置即关闭 T0-6）**：泰国站点 `cnf_sites`、`TOPUP` / `PACK_MARGIN` / `CASHOUT` / `FIRST_DEPOSIT` 策略版本、双边 `FX` 汇率、邮编运区 `cnf_shipping_zones` 与司库储备均已在 Admin 后台完成发布。

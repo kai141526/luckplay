@@ -1,8 +1,9 @@
+import { LpSelect } from '../../shared/LpSelect';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { webApi, type PayoutAccountDTO } from '../../app/api';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
-import { isAuthRequiredError, notifyFriendlyError, toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { isAuthRequiredError, toFriendlyErrorMessage } from '../../shared/errorHandler';
 import { appMessage } from '../../shared/message';
 import { validatePayoutAccountForm } from './cashoutUtils';
 
@@ -83,8 +84,7 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
       appMessage.success(okMsg);
       await loadAccounts();
     } catch (err) {
-      const msg = notifyFriendlyError(err, locale);
-      if (msg) setError(msg);
+      if (!isAuthRequiredError(err)) setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setSubmitting(false);
     }
@@ -96,8 +96,7 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
       await webApi.setDefaultPayoutAccount(id);
       await loadAccounts();
     } catch (err) {
-      const msg = notifyFriendlyError(err, locale);
-      if (msg) setError(msg);
+      if (!isAuthRequiredError(err)) setError(toFriendlyErrorMessage(err, locale));
     }
   };
 
@@ -110,8 +109,7 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
       appMessage.success(okMsg);
       await loadAccounts();
     } catch (err) {
-      const msg = notifyFriendlyError(err, locale);
-      if (msg) setError(msg);
+      if (!isAuthRequiredError(err)) setError(toFriendlyErrorMessage(err, locale));
     }
   };
 
@@ -210,8 +208,7 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
                   {t(locale, 'cashout.channelLabel')}
                   <span className="lp-req">*</span>
                 </span>
-                <select
-                  className="lp-select"
+                <LpSelect
                   value={selectedChannel?.channel_code ?? ''}
                   onChange={(e) => setChannelCode(e.target.value)}
                   required
@@ -221,7 +218,7 @@ export function PayoutAccountsModal({ open, onClose, onChanged }: PayoutAccounts
                       {c.channel_code} ({c.rail}{c.network ? ` · ${c.network}` : ''})
                     </option>
                   ))}
-                </select>
+                </LpSelect>
               </label>
 
               {selectedChannel?.rail === 'FIAT' && (

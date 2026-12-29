@@ -1,5 +1,7 @@
 # 5-Zone 架构、5 仓库边界与 Mango-Lite 协作规范（`01-architecture-and-repos.md`）
 
+> **生产选型准则（2026-12-29）**：能用托管就用托管，按阶段开通。五区定义访问边界，保留本地 Compose 与网关契约。生产优先 Fargate、ALB/WAF、RDS、ElastiCache、私有 S3 和分区 VPC。迁移前验证入口安全、消息语义和缓存兼容性。现有 S10.2 继续负责业务到期。见[容量规划](05-aws-capacity.md)。
+
 > 架构完全继承 V1 的 5-Zone 气隙解耦设计，前期整合 Zone 3 与 Zone 4 降低运维负担，第三方全部通过标准 SPI + Mock Adapter 隔离，确保后期切换真实服务商零重构。
 
 ---
@@ -130,8 +132,8 @@
   - 已下线模板仅标 `deprecated: true`（在 Admin 选择器隐藏但保留历史渲染映射），未知编号自动降级安全默认封面/中性灰标，历史卡包与记录永不白屏；
   - Admin 模板选择列表走前端内存分页 + 普通 `<img>` 缩略图懒加载，右侧仅 1 个轻量 2D 合成预览，点击「预览 3D 开包」弹窗才按需挂载单实例 WebGL 并在关闭时调用 `loseContext()` 释放显存。
 
-### 5.9 极简单库与同区多实例高可用纪律（如新加坡双部署防单点）
-- **定位**：前期严守**单 MySQL 主库 + 单 Redis + 单套二进制**，不做过度分布式拆分；仅通过以下 4 条零额外中间件的轻量纪律，确保 `luckplay-core-server` 与 `luckplay-external-hub` 可随时在新加坡同区双活部署（防单机故障 + 负载均衡），未来若多洲大流量再按 `site_code` 单元化演进：
+### 5.9 极简单库与同区多实例高可用纪律（如泰国双部署防单点）
+- **定位**：前期严守**单 MySQL 主库 + 单 Redis + 单套二进制**，不做过度分布式拆分；仅通过以下 4 条零额外中间件的轻量纪律，确保 `luckplay-core-server` 与 `luckplay-external-hub` 可随时在泰国同区双活部署（防单机故障 + 负载均衡），未来若多洲大流量再按 `site_code` 单元化演进：
   1. **API 纯无状态**：写请求 Nonce 去重（`signing.NonceStore`）、OTP 验证码、4 维发码频控与 RBAC 权限缓存**生产一律走 Redis**（`MemoryNonceStore` 仅限单测），严禁在 Go 进程内存存放跨请求状态；时间生死线裁决统一以 MySQL `UTC_TIMESTAMP(6)` 为准。
   2. **单二进制角色开关 + MySQL 防重跑（参考 Luka `gacha-worker` 咨询锁）**：`core-server` 支持 `--role=all|api|worker`（默认 `all` 本地单进程全跑）；多实例同时运行时，行级扫描任务（如 `S6.1` 事件重试、超时关单）统一走 **MySQL `FOR UPDATE SKIP LOCKED`**，全站周期任务统一走 **MySQL `GET_LOCK('luckplay:job:<name>', 0)`** 抢锁互斥，主节点宕机连接断开自动放锁、备节点自动接管。
   3. **队列消费防重复**：Zone 2 订阅 Zone 3 NATS JetStream 回调统一使用 **Durable Queue Group**（同组多实例竞争消费，单条消息仅派发 1 个实例），叠加业务库唯一幂等键（如 `(provider_code, provider_tx_id)`）双重兜底。
@@ -147,27 +149,27 @@
 4. **半可信域交叉复核**：Zone 2 接收 Zone 3 查单响应或 NATS 回调消息时，必须强制核对 `attempt_id`、`currency`、`amount_minor` 与本地冻结记录完全一致才允许入账，防止 Zone 3 被控后伪造金额回执。
 5. **Zone 2 / Zone 3 存储与缓存物理隔离**：Zone 3 严禁持有 Zone 2 MySQL 或 Zone 2 Redis 任何凭据与网络可达性；Zone 3 自身防重/限流/缓冲所需的 Redis 通过独立环境变量 `HUB_REDIS_ADDR` / `HUB_REDIS_PASSWORD` / `HUB_REDIS_DB` 接入独立实例（本地单机开发暂以 `REDIS_DB=0` 与 `HUB_REDIS_DB=1` 分库隔离，生产部署须物理拆分为各自独立 Redis 实例）。
 
-### 5.11 公开媒体对象存储模块、Cloudflare R2 演进与 `tmp/` → `perm/` 孤儿图治理
-1. **统一 `ObjectStore` 接口（不自建 MinIO，R2 / OSS / S3 随时可互换）**：
+### 5.11 公开媒体对象存储模块、Amazon S3 演进与 `tmp/` → `perm/` 孤儿图治理
+1. **统一 `ObjectStore` 接口（不自建 MinIO，本地文件与生产 S3 共用接口）**：
    - 平台层 `luckplay-core-server/internal/platform/mediastore` 抽象统一 `ObjectStore` 接口（`Put / Move / Open / Delete`）。
    - **本地开发**（Windows/Linux 原生）：`MEDIA_STORAGE_DRIVER=local` 走 `LocalFSStore` 写入本机 `MEDIA_STORAGE_DIR`，零额外中间件；
-   - **生产部署**：统一对接 **Cloudflare R2**（S3 兼容协议、绑定自定义二级域名自带全球边缘 CDN、**\$0 免出网流量费**）；如需切换阿里云 OSS 或 AWS S3，仅换环境变量与驱动配置，数据库与前端零改动。
-   - **契合 5-Zone 气隙边界**：生产上线后 Zone 2 依然不直连公网，R2 读写走 Zone 3（`luckplay-external-hub`）单向 S2S 媒体代理，并在 Phase 3 `S8.2` 顺势串联 `libvips` 内存去 EXIF 与评级证号遮蔽。
+   - **生产部署**：确定使用 Amazon S3 私有桶。使用 Cloudflare 代理媒体子域名并缓存已发布图片，未命中时签名回源。Zone 3 驱动及发布流程待实现，见 [部署规划](05-aws-capacity.md)。
+   - **契合 5-Zone 气隙边界**：生产上线后 Zone 2 依然不直连公网，S3 读写走 Zone 3（`luckplay-external-hub`）单向 S2S 媒体代理，并在 Phase 3 `S8.2` 顺势串联 `libvips` 内存去 EXIF 与评级证号遮蔽。
 2. **单列相对路径 0 JOIN 读路径（业务表不冗余 `*_media_id`，严禁存带域名 URL）**：
    - **`bd_public_media` 通用媒体管理表**：统一承接图片（PNG/JPEG/WebP/GIF/AVIF）、图标/矢量（ICO/SVG，自动拦截脚本防 XSS）、视频（MP4/WebM）与文档上传；每次上传落 1 条记录（`UNIQUE(storage_key)`、`media_type`、`biz_tag`、`mime_type`、`byte_size`、`sha256`、`meta_json`、`is_manual_priority`、`status`、`expires_at`，不存二进制 BLOB）。
    - **业务表仅存 1 列相对路径（无 `*_media_id` 冗余，0 额外查表）**：`cnf_catalog_ips.default_back_image_url`、`bd_skus.front_image_url` / `back_image_url` 及后续卡包封面、轮播图等字段均只存相对路径 `perm/{site}/{yyyy}/{mm}/{id}.{ext}`（绝不含域名或 `http://`）。表单提交时后端拿前端传入的相对路径走 `uq_bd_media_key` 精确校验归属站点与状态并转正（杜绝路径穿越与跨站盗用）；查商品列表/奖池/藏品时 **100% 单表直出、0 JOIN、0 额外查媒体表**。
-   - **后端统一拼域名输出**：返回 JSON 时后端按 `PUBLIC_MEDIA_BASE_URL` 统一拼完整可用 URL（本地开发留空拼 `/api/v1/public/media/<rel_key>`；生产 R2 拼 `https://media.<domain>/<rel_key>`），前端拿到 `front_image_url` 直接渲染。
+   - **后端统一拼域名输出**：返回 JSON 时后端按 `PUBLIC_MEDIA_BASE_URL` 统一拼完整可用 URL（本地开发留空拼 `/api/v1/public/media/<rel_key>`；生产 S3 拼 `https://media.<domain>/<rel_key>`），前端拿到 `front_image_url` 直接渲染。
 3. **`tmp/` → `perm/` 两阶段转正与差异化清理（防媒体表膨胀）**：
    - **上传阶段（`PENDING`）**：后台选图/视频即上传（按 `media_type` 校验魔数、安全规则与大小上限：图片 `<=10MB`、图标/SVG `<=2MB`、视频 `<=50MB`），文件落 `tmp/{site}/{yyyy}/{mm}/{id}.{ext}`，`bd_public_media.status = 'PENDING'`、`expires_at = UTC_TIMESTAMP(6) + 24h`。
-   - **访问严格隔离**：Admin 内网预览（`:9443 GET /api/v1/admin/media/{id}`）放行 `PENDING + ACTIVE`；玩家公网读（`:9999 GET /api/v1/public/media/{key...}`）及生产 R2 公开读**仅放行 `perm/` 下的 `ACTIVE`**，未提交草稿绝不外泄；SVG 响应头强加 `Content-Security-Policy: sandbox` 与 `X-Content-Type-Options: nosniff`。
-   - **表单提交转正（`ACTIVE`）**：提交 IP / SKU / 卡包封面 / 轮播图表单时，后端按 `storage_key` 校验归属站点后将 `PENDING` 文件从 `tmp/` 迁入 `perm/`（本地 `os.Rename`，R2 `CopyObject + DeleteObject`），同事务将 `bd_public_media` 置为 `ACTIVE`（`expires_at = NULL`、更新 `storage_key`）并把最终 `perm/...` 相对路径写入业务表 `*_url`。
+   - **访问严格隔离**：Admin 内网预览（`:9443 GET /api/v1/admin/media/{id}`）放行 `PENDING + ACTIVE`；玩家公网读（`:9999 GET /api/v1/public/media/{key...}`）及生产 S3 公开读**仅放行 `perm/` 下的 `ACTIVE`**，未提交草稿绝不外泄；SVG 响应头强加 `Content-Security-Policy: sandbox` 与 `X-Content-Type-Options: nosniff`。
+   - **表单提交转正（`ACTIVE`）**：校验站点归属。本地沿用 `os.Rename`。S3 与 MySQL 无跨服务原子事务，按 [发布流程](05-aws-capacity.md) 在数据库事务内更新媒体状态、最终相对路径和业务引用，提交后由 Zone 3 幂等发布并清理临时对象。
    - **两类差异化清理策略**：
-     - **超时未提交的 `PENDING` 临时孤儿图**（从未被任何业务引用）：后台定时清理任务（每小时 `LIMIT 500` + MySQL `GET_LOCK` 防多实例重跑）删除 `tmp/` 物理文件（幂等兼容 R2 桶 `tmp/` **1 天自动过期 Lifecycle Rule**）后，**直接物理 `DELETE` 掉该条无效草稿记录**，确保 `bd_public_media` 体积始终与真实有效商品数成正比、绝不因草稿膨胀；
+     - **超时未提交的 `PENDING` 临时孤儿图**（从未被任何业务引用）：后台定时清理任务（每小时 `LIMIT 500` + MySQL `GET_LOCK` 防多实例重跑）删除 `tmp/` 物理文件（幂等兼容 S3 桶 `tmp/` **1 天自动过期 Lifecycle Rule**）后，**直接物理 `DELETE` 掉该条无效草稿记录**，确保 `bd_public_media` 体积始终与真实有效商品数成正比、绝不因草稿膨胀；
      - **已转正的 `ACTIVE` 正式图**：**永不物理删除**（商品换图或下架最多标 `DISABLED`），保障历史藏品快照与中奖记录永不裂图。
 
 ## 跨域统一到期任务（S10.2）
 
-业务有明确的截止时间且到点需写库时，统一使用 [S10.2](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md) 的 sys_scheduled_tasks。首批包括充值关单、包裹运费查证和藏品发货资格到期。后续限时 Pack、限时返佣和拍卖等新增域注册 Kind、Handler 与存量查漏条件，不另开每秒扫描业务表的定时器。纯时间窗展示、凭证有效性继续在读写时校验。周期报表、媒体 GC 和 Outbox 保持各自职责。
+业务有明确的截止时间且到点需写库时，统一使用 [S10.2](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md) 的 sys_scheduled_tasks。当前包括充值关单、包裹运费查证、藏品发货资格到期和通用双签审批到期。完整业务与 task_type 清单见 S10.2 §1，扩展时同步更新该清单及数据库中文备注。后续限时 Pack、限时返佣和拍卖等新增域注册 Kind、Handler 与存量查漏条件，不另开每秒扫描业务表的定时器。纯时间窗展示、凭证有效性继续在读写时校验。周期报表、媒体 GC 和 Outbox 保持各自职责。
 
 1. 业务表保存权威 UTC 截止时间。持有业务锁并校验版本后，将创建、改期或取消写入同一事务。已发布对象改期也走此路径。截止点按 now >= deadline 判断，前端根据校准时间即时禁用支付，后端独立校验。改扫描频率不延长有效期。
 2. Worker 在 all / worker 角色运行。各实例必须使用不同的 SNOWFLAKE_NODE_ID。使用 MySQL 8 索引、短事务及 SKIP LOCKED 领取任务，每实例 4 个执行槽，空闲轮询默认 1 秒。查单等外部请求在事务外进行。入账或回库先遵循 T0-1 加业务锁，复查原单、归属、状态和截止时间，再由 Finish 校验任务版本及租约。失败回滚全部业务写入。消费者按至少一次投递设计。

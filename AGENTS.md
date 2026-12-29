@@ -2,6 +2,10 @@
 
 本工作区包含 5 个业务/运维模块（`luckplay-ops`、`luckplay-core-server`、`luckplay-external-hub`、`luckplay-web`、`luckplay-admin`）及仓库内唯一 UI 原型目录 `demo-ui/`（已拆分为 `demo-ui/web/index.html` 与 `demo-ui/admin/index.html` 两张独立 HTML，严禁在 C 端出现后台切换入口；**后续所有页面与交互调整一律以仓库内 `demo-ui/` 为唯一基准并同步更新业务代码，仓库外历史目录 `luka-demo-ui/` 已废弃不再使用**）。
 
+## AWS 采购与变更审批
+
+日常使用只读身份。新建云产品、产生额外费用、手动升配、提高自动伸缩上限、开放网络入口或修改授权前，按 [审批流程](terraform/access/README.md) 列出环境、资源规格、月费增量、风险和回退办法，取得负责人对本次范围的明确同意。安装权限栈、登录、历史审批均不代表本次采购授权。已批准区间内的 AWS 自动伸缩按既定策略运行。不得自行开锁或代替负责人审批。
+
 ## 一、开场自动唤醒协议（当用户说「我要开发 luckplay」/「继续开发」时）
 收到用户开启开发指令后，**第一步自动读取以下文件**（无需用户手动指定）：
 1. `luckplay-ops/docs/PROGRESS.md`（当前进度断点与上次停下位置）
@@ -25,9 +29,12 @@
 - **收尾强制 3 处同步打标**：完成或中途暂停时，必须同步更新「小切片 `Status`」「`luckplay-ops/docs/INDEX.md` 状态与计数」「`luckplay-ops/docs/PROGRESS.md` 当前断点与流水」。
 
 ## 三、数据库环境隔离铁律（local / dev / prod）
+- 本机只读查询优先使用项目 MCP `luckplay_mysql`（`tables`、`columns`、`lookup`）。若从父目录打开或项目未加载 MCP，在 `luckplay/` 下用 PowerShell 直接调用同一入口。例如 `& .\.codex\mysql-local.ps1 lookup '{"table":"br_vault_items","columns":["item_no","status","source_draw_id"],"where":{"item_no":"VLT示例编号"}}'`。连接限定为 `127.0.0.1:3306/luckplay_local`，需在原 Windows 用户上下文中运行。配置和加密凭据仅存本机，若脚本不存在请勿假设其他机器也有此配置。
 - **当前阶段仅允许操作 `local` 本地数据库**（如本地 MySQL 或 Docker Compose MySQL）；
 - 严禁未经负责人显式授权连接或写入 `dev`；**严禁 Agent 直接对 `prod` 生产库执行任何写/删/DDL 操作**。
 
 ## S10.2 全局到期任务规范
 
 需在指定时间持久化变更状态或释放资源的业务，统一复用 sys_scheduled_tasks 与 internal/platform/deadline。仅此表用状态机替代 is_delete，保留雪花主键和四个审计字段。新增业务遵循 01 架构、02 表规范及 S10.2 切片中的事务、改期、补偿与幂等约定。
+
+每次新增或变更到期动作，必须在同一变更中更新 S10.2 §1 业务清单（domain_code、task_type、业务主键、权威截止字段、适用状态、到期副作用和取消条件），同步 §2 DDL、数据库字段中文 COMMENT、调度页三语说明及 Admin 原型。使用新增的可回滚迁移，保留历史迁移。同步注册 Kind、Handler、存量查漏条件，验证同事务排程与取消、截止边界、重复执行和旧租约回滚。

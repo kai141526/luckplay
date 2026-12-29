@@ -24,10 +24,20 @@
     <h1>Luckplay 仓库内代码对齐 UI 原型（先改原型确认，再动生产代码）</h1>
     <p class="sub">完全复用生产代码 <code>luckplay-admin/src/styles/luka-admin.css</code> 与 <code>luckplay-web/src/styles/theme.css</code>，零缺失样式、可直接从 <code>admin/</code> 与 <code>web/</code> 文件夹独立打开（支持 <code>file://</code> 双击与本地 HTTP 浏览）。</p>
     <div class="grid">
+      <a class="card" href="../luckplay-ops/docs/index.html" style="grid-column:1/-1">
+        <span class="tag web">项目文档 · 运维</span>
+        <h2>Luckplay 工作流总入口</h2>
+        <p>查看开发进度、分区架构、AWS 采购清单与月费，以及 S3 和 Cloudflare 图片缓存方案。</p>
+      </a>
       <a class="card" href="./web/index.html">
         <span class="tag web">C 端门户 · demo-ui/web/index.html</span>
         <h2>Web 玩家端原型</h2>
         <p>直接从 <code>demo-ui/web/index.html</code> 进入。对齐真实 C 端 3-Tab 顶栏、右滑账户抽屉、消息铃铛、右侧 Top 24H + Live Pulls、四语 IP 筛选与底部双列 FAQ，并已应用「主打单 SKU 精确概率、隐藏档位总概率」方案供审查。</p>
+      </a>
+      <a class="card" href="./admin/index.html?view=ops-otp">
+        <span class="tag adm">S9.3 · Admin 原型</span>
+        <h2>验证码监控中心</h2>
+        <p>查看短信和邮箱的每日发送量，试用限额调整、模拟发送与紧急停发。刷新后恢复示例数据。</p>
       </a>
       <a class="card" href="./admin/index.html">
         <span class="tag adm">内网后台 · demo-ui/admin/index.html</span>

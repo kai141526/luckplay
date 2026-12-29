@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"luckplay-core-server/internal/platform/deadline"
 	"luckplay-core-server/internal/platform/idgen"
 )
 
@@ -228,16 +229,53 @@ func (r *MySQLRepository) RevokeAllOperatorSessions(ctx context.Context, operato
 	return err
 }
 
-func (r *MySQLRepository) CreateApproval(ctx context.Context, a Approval, actor string) error {
-	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO sys_maker_checker_approvals
+// errOpenApprovalExists 描述同目标未完结审批单冲突（包裹 ErrConflict，HTTP 层映射 409 APPROVAL_CONFLICT）。
+// 与 MemoryRepository.CreateApproval 的拦截语义严格一致：同 site+action+target+digest 且
+// 处于 PENDING_CHECKER / APPROVED（已通过未消费）且未过期时，禁止重复发起 1签。
+var errOpenApprovalExists = fmt.Errorf("%w: 同一目标已存在未完结的 2签审批单（待复核或已通过未消费），请直接对原单完成 2签复核，或修改请求参数后重新发起", ErrConflict)
+
+func (r *MySQLRepository) CreateApproval(ctx context.Context, a Approval, actor string, gen *idgen.Generator) error {
+	// 原子防重：INSERT ... WHERE NOT EXISTS 在语句级挡住同目标未完结重复单，避免「先查后插」的竞态窗口。
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// 扫描间隔内旧单仍占用 open_target_digest 唯一键。仅释放同目标的过期通用单。
+	_, err = tx.ExecContext(ctx, `UPDATE sys_maker_checker_approvals SET status='EXPIRED',update_by=?
+ WHERE site_code=? AND action_type=? AND target_order_id=? AND target_digest=?
+ AND auth_mode='DEV_DUAL_OPERATOR' AND approval_no=CONCAT('APR-',id) AND is_delete=0
+ AND status IN ('PENDING_CHECKER','APPROVED') AND consumed_at IS NULL AND expires_at<=UTC_TIMESTAMP(6)`,
+		actor, a.SiteCode, a.ActionType, a.TargetOrderID, a.TargetDigest)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `
+        INSERT INTO sys_maker_checker_approvals
 			(id, approval_no, site_code, action_type, target_order_id, amount_minor, currency, dest_hash, target_digest,
 			 auth_mode, maker_operator_id, maker_signed_at, status, expires_at, is_delete, create_by, update_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?
+		WHERE NOT EXISTS (
+			SELECT 1 FROM sys_maker_checker_approvals
+			WHERE site_code = ? AND action_type = ? AND target_order_id = ? AND target_digest = ?
+			  AND status IN ('PENDING_CHECKER', 'APPROVED')
+			  AND expires_at > UTC_TIMESTAMP(6)
+			  AND is_delete = 0
+		)`,
 		a.ID, a.ApprovalNo, a.SiteCode, a.ActionType, a.TargetOrderID, a.AmountMinor, a.Currency, a.DestHash, a.TargetDigest,
 		string(a.AuthMode), a.MakerOperatorID, a.MakerSignedAt.UTC(), string(a.Status), a.ExpiresAt.UTC(), actor, actor,
+		a.SiteCode, a.ActionType, a.TargetOrderID, a.TargetDigest,
 	)
-	return mapMySQLErr(err)
+	if err != nil {
+		return mapMySQLErr(err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errOpenApprovalExists
+	}
+	if err := deadline.Schedule(ctx, tx, gen, deadline.Approval, a.SiteCode, a.ID, a.ExpiresAt, actor); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *MySQLRepository) GetApprovalByID(ctx context.Context, id idgen.ID) (Approval, error) {
@@ -341,14 +379,17 @@ func (r *MySQLRepository) ConfirmApprovalChecker(ctx context.Context, id, checke
 	if makerID == checkerID {
 		return Approval{}, ErrSameOperatorCoSign
 	}
-	if ApprovalStatus(status) != ApprovalPendingChecker || !signedAt.UTC().Before(expiresAt.UTC()) {
+	if ApprovalStatus(status) == ApprovalExpired || !signedAt.UTC().Before(expiresAt.UTC()) {
+		return Approval{}, ErrApprovalExpired
+	}
+	if ApprovalStatus(status) != ApprovalPendingChecker {
 		return Approval{}, ErrApprovalInvalid
 	}
 
 	res, err := tx.ExecContext(ctx, `
 		UPDATE sys_maker_checker_approvals
 		SET checker_operator_id = ?, checker_signed_at = ?, status = 'APPROVED', update_by = ?
-		WHERE id = ? AND auth_mode = 'DEV_DUAL_OPERATOR' AND status = 'PENDING_CHECKER' AND maker_operator_id <> ? AND is_delete = 0`,
+		WHERE id = ? AND auth_mode = 'DEV_DUAL_OPERATOR' AND status = 'PENDING_CHECKER' AND maker_operator_id <> ? AND expires_at > UTC_TIMESTAMP(6) AND is_delete = 0`,
 		checkerID, signedAt.UTC(), actor, id, checkerID,
 	)
 	if err != nil {
@@ -356,7 +397,7 @@ func (r *MySQLRepository) ConfirmApprovalChecker(ctx context.Context, id, checke
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return Approval{}, ErrApprovalInvalid
+		return Approval{}, ErrApprovalExpired
 	}
 	if err := tx.Commit(); err != nil {
 		return Approval{}, err
@@ -440,7 +481,7 @@ func ConsumeApprovalTx(ctx context.Context, tx *sql.Tx, id idgen.ID, siteCode, a
 	res, err := tx.ExecContext(ctx, `
 		UPDATE sys_maker_checker_approvals
 		SET status = 'CONSUMED', consumed_at = ?, update_by = ?
-		WHERE id = ? AND status = 'APPROVED' AND consumed_at IS NULL AND is_delete = 0`,
+		WHERE id = ? AND status = 'APPROVED' AND consumed_at IS NULL AND expires_at > UTC_TIMESTAMP(6) AND is_delete = 0`,
 		now.UTC(), actor, id,
 	)
 	if err != nil {
@@ -449,6 +490,9 @@ func ConsumeApprovalTx(ctx context.Context, tx *sql.Tx, id idgen.ID, siteCode, a
 	n, _ := res.RowsAffected()
 	if n != 1 {
 		return Approval{}, ErrApprovalInvalid
+	}
+	if err := deadline.Cancel(ctx, tx, deadline.Approval, a.SiteCode, a.ID, actor); err != nil {
+		return Approval{}, err
 	}
 	ts := now.UTC()
 	a.Status = ApprovalConsumed

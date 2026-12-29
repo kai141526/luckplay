@@ -1,6 +1,8 @@
+import { resolveInitialLocale, t, type WebLocale } from '../i18n';
 import { serverNowMs, syncServerTime, syncServerTimeFromResponse } from './serverClock';
 
 export interface ApiEnvelope<T> {
+  reason?: string;
   code: string;
   message: string;
   server_time_ms: number;
@@ -315,6 +317,9 @@ export interface DrawFairnessDTO {
     ticket_end: number;
   }>;
   hits: Array<{
+    front_image_url?: string;
+    frozen_fmv_minor: number;
+    currency: string;
     vault_item_id: string;
     item_no: string;
     draw_nonce: number;
@@ -331,7 +336,7 @@ export class ApiError extends Error {
   status: number;
   code: string;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, readonly translated = false) {
     super(message || code);
     this.status = status;
     this.code = code || 'INTERNAL_ERROR';
@@ -462,25 +467,39 @@ function isSilentAuthProbe(pathWithQuery: string, silentAuth?: boolean): boolean
   );
 }
 
-function sanitizeRawApiMessage(status: number, code: string, rawMsg: string): string {
-  const upper = code.toUpperCase();
-  if (AUTH_REQUIRED_CODES.has(upper) || status === 401) {
-    return '登录状态已失效，请重新登录';
-  }
-  if (status === 0 || upper === 'NETWORK_ERROR') {
-    return '网络连接异常，请检查网络后重试';
-  }
-  if (status >= 500 || upper === 'INTERNAL_ERROR' || upper === 'HTTP_ERROR') {
-    return '操作异常，请稍后重试';
-  }
-  const s = (rawMsg || '').trim();
-  if (
-    !s ||
-    /signing\s*key|failed to fetch|sql:|mysql|dial tcp|nil pointer|runtime error|unexpected token|cannot unmarshal|internal server error/i.test(s)
-  ) {
-    return '操作异常，请稍后重试';
-  }
-  return s;
+let requestLocale = resolveInitialLocale();
+export function setRequestLocale(locale: WebLocale) { requestLocale = locale; }
+
+const translatedReasons = new Set([
+  'INTERNAL_ERROR',
+  'UNAUTHORIZED',
+  'RATE_LIMITED',
+  'OVERLOADED',
+  'ACCOUNT_FROZEN',
+  'OTP_INVALID',
+  'OTP_EXPIRED',
+  'OTP_MAX_ATTEMPTS',
+  'PHONE_VERIFICATION_REQUIRED',
+  'INSUFFICIENT_BALANCE',
+  'PAYOUT_BELOW_MINIMUM',
+  'PAYOUT_ABOVE_MAXIMUM',
+  'PAYOUT_FEE_TOO_HIGH',
+  'CASHOUT_SPLIT_UNSATISFIABLE',
+  'FIRST_DEPOSIT_REQUIRED',
+  'FREE_LOCKED_CASHOUT_DENIED',
+  'CASHOUT_QUOTE_EXPIRED',
+  'DUPLICATE_PAYOUT_DESTINATION',
+  'PAYOUT_ACCOUNT_LIMIT_REACHED',
+  'ACCOUNT_INFLIGHT',
+  'BAD_REQUEST',
+  'SHIPPING_ZONE_UNAVAILABLE',
+]);
+
+// Only the translated error envelope may supply player copy. Legacy/proxy messages are discarded.
+export function publicApiError(status: number, code: string, env: Pick<ApiEnvelope<unknown>, 'reason' | 'message'> | null): ApiError {
+  const translated = !!env && translatedReasons.has(env.reason ?? '') && typeof env.message === 'string' && !!env.message.trim();
+  const fallback = status === 401 ? 'msg.authRequired' : status === 429 ? 'msg.rateLimited' : 'msg.operationFailed';
+  return new ApiError(status, code, translated ? env!.message : t(requestLocale, fallback), translated);
 }
 
 function emitAuthRequired(code: string): void {
@@ -494,6 +513,7 @@ export async function apiRequest<T>(pathWithQuery: string, opts: RequestOptions 
   const rawBody = opts.body !== undefined ? JSON.stringify(opts.body) : '';
   const headers: Record<string, string> = {
     'X-Site-Country': getActiveSiteHeader(),
+    'X-Player-Locale': requestLocale,
     ...(opts.headers ?? {}),
   };
   if (opts.body !== undefined) {
@@ -546,21 +566,20 @@ export async function apiRequest<T>(pathWithQuery: string, opts: RequestOptions 
 
   if (!res.ok || !env || env.code !== 'OK') {
     const errCode = env?.code ?? (res.status === 401 ? 'AUTH_REQUIRED' : 'HTTP_ERROR');
-    const rawMsg = env?.message ?? res.statusText;
-    const safeMsg = sanitizeRawApiMessage(res.status, errCode, rawMsg);
+    const failure = publicApiError(res.status, errCode, env);
     if (
       res.status === 403 &&
       (errCode === 'PHONE_VERIFICATION_REQUIRED' || errCode === 'PHONE_REAUTH_REQUIRED') &&
       typeof window !== 'undefined'
     ) {
-      window.dispatchEvent(new CustomEvent('luckplay:phone-verify-required', { detail: { code: errCode, message: safeMsg } }));
+      window.dispatchEvent(new CustomEvent('luckplay:phone-verify-required', { detail: { code: errCode, message: failure.message } }));
     } else if (
       (res.status === 401 || AUTH_REQUIRED_CODES.has(errCode.toUpperCase())) &&
       !isSilentAuthProbe(pathWithQuery, opts.silentAuth)
     ) {
       emitAuthRequired(errCode);
     }
-    throw new ApiError(res.status, errCode, safeMsg);
+    throw failure;
   }
 
   return env.data;
@@ -882,11 +901,11 @@ export const webApi = {
       body: { client_seed: clientSeed },
     }),
 
-  rotateFairnessSeed: () =>
+  rotateFairnessSeed: (expectedSeedId: string) =>
     apiRequest<RotateSeedResponse>('/api/v1/fairness/rotate-seed', {
       method: 'POST',
       signed: true,
-      body: {},
+      body: { expected_seed_id: expectedSeedId },
     }),
 
   listVaultItems: (params?: {
@@ -1162,7 +1181,7 @@ export const webApi = {
   // S7.3 Profile, 20 Pixel Avatars & Two-Step Email Change
   getProfile: () => apiRequest<PlayerProfileDTO>('/api/v1/account/profile'),
 
-  updateProfile: (payload: { nickname?: string; avatar_kind?: 'PRESET' | 'UPLOAD'; avatar_preset_id?: string; avatar_media_key?: string }) =>
+  updateProfile: (payload: { preferred_locale?: WebLocale; nickname?: string; avatar_kind?: 'PRESET' | 'UPLOAD'; avatar_preset_id?: string; avatar_media_key?: string }) =>
     apiRequest<PlayerProfileDTO>('/api/v1/account/profile', {
       method: 'PUT',
       signed: true,
@@ -1188,6 +1207,7 @@ export const webApi = {
         credentials: 'include',
         headers: {
           'X-Site-Country': getActiveSiteHeader(),
+          'X-Player-Locale': requestLocale,
           'Content-Type': file.type || 'application/octet-stream',
           'X-Timestamp-Ms': tsMs,
           'X-Nonce': nonce,
@@ -1211,11 +1231,11 @@ export const webApi = {
     }
     if (!res.ok || !env || env.code !== 'OK') {
       const errCode = env?.code ?? (res.status === 401 ? 'AUTH_REQUIRED' : 'HTTP_ERROR');
-      const safeMsg = sanitizeRawApiMessage(res.status, errCode, env?.message ?? res.statusText);
+      const failure = publicApiError(res.status, errCode, env);
       if (res.status === 401 || AUTH_REQUIRED_CODES.has(errCode.toUpperCase())) {
         emitAuthRequired(errCode);
       }
-      throw new ApiError(res.status, errCode, safeMsg);
+      throw failure;
     }
     return env.data;
   },
@@ -1937,6 +1957,7 @@ export interface PublicFAQDTO {
 }
 
 export interface PlayerProfileDTO {
+  preferred_locale?: string;
   user_id: string;
   public_uid: string;
   site_code: string;

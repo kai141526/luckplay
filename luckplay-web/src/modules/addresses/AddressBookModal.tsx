@@ -1,5 +1,6 @@
+import { toFriendlyErrorMessage } from '../../shared/errorHandler';
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, webApi, type PlayerAddressDTO } from '../../app/api';
+import { webApi, type PlayerAddressDTO } from '../../app/api';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
 
@@ -45,7 +46,7 @@ export function AddressBookModal({ open, onClose }: Props) {
         setForm({ ...EMPTY_FORM, is_default: true });
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setLoading(false);
     }
@@ -114,7 +115,7 @@ export function AddressBookModal({ open, onClose }: Props) {
         onClose(saved.id);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setSaving(false);
     }
@@ -127,7 +128,7 @@ export function AddressBookModal({ open, onClose }: Props) {
       await webApi.deleteAddress(id);
       await loadList();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setSaving(false);
     }

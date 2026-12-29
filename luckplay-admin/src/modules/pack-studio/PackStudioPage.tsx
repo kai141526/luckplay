@@ -47,6 +47,7 @@ import {
 } from './types';
 
 interface PackStudioPageProps {
+  locale: import('../../i18n').AdminLocale;
   operator: Operator;
   perms: string[];
   sites: Site[];
@@ -76,7 +77,7 @@ const DEFAULT_TIERS: DraftTier[] = [
   { tier_code: 'BASE', label: 'Base', color: '#525252', sort_order: 4, target_weight: 80_000_000 },
 ];
 
-export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudioPageProps) {
+export function PackStudioPage({ locale, operator, perms, sites, activeSite }: PackStudioPageProps) {
   const { confirm, notify, setLeaveGuard } = useAdminFeedback();
   const canWrite = hasPerm(operator, perms, 'pack:studio:write');
   const canPublish = hasPerm(operator, perms, 'pack:studio:publish');
@@ -2829,6 +2830,7 @@ export function PackStudioPage({ operator, perms, sites, activeSite }: PackStudi
 
       {/* S2.4 Unpublish / Emergency Halt Modal (with 2/2 dual-sign) */}
       <PackUnpublishModal
+        locale={locale}
         open={unpublishOpen}
         pack={selectedPack}
         operator={operator}

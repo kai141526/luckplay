@@ -15,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"luckplay-external-hub/internal/oracle"
+	"luckplay-external-hub/internal/otp"
 	"luckplay-external-hub/internal/payment"
 	"luckplay-external-hub/internal/s2s"
 )
@@ -83,15 +84,21 @@ func main() {
 	}
 
 	cfg := HubConfig{
-		PublicAddr:      envOrDefault("HUB_PUBLIC_ADDR", ":18711"),
-		PublicBaseURL:   envOrDefault("HUB_PUBLIC_BASE_URL", "http://127.0.0.1:18711"),
-		InternalAddr:    envOrDefault("HUB_INTERNAL_ADDR", ":18712"),
-		LogisticsAddr:   envOrDefault("HUB_LOGISTICS_ADDR", ":8444"),
-		Env:             appEnv,
-		DevMock:         envBool("DEV_MOCK", appEnv == "local"),
-		CaptchaProvider: envOrDefault("CAPTCHA_PROVIDER", "MOCK"),
-		S2SKeyID:        envOrDefault("S2S_KEY_ID", "hub-local-v1"),
-		S2SSecret:       envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
+		PublicAddr:    envOrDefault("HUB_PUBLIC_ADDR", ":18711"),
+		PublicBaseURL: envOrDefault("HUB_PUBLIC_BASE_URL", "http://127.0.0.1:18711"),
+		InternalAddr:  envOrDefault("HUB_INTERNAL_ADDR", ":18712"),
+		LogisticsAddr: envOrDefault("HUB_LOGISTICS_ADDR", ":8444"),
+		Env:           appEnv,
+		DevMock:       envBool("DEV_MOCK", appEnv == "local"),
+		SMS: otp.SMSConfig{
+			Provider: os.Getenv("OTP_SMS_PROVIDER"), Enabled: envBool("OTP_SMS_ENABLED", false),
+			BaseURL: os.Getenv("UEASYTEL_API_BASE_URL"), AccessKey: os.Getenv("UEASYTEL_ACCESS_KEY"),
+			AccessSecret: os.Getenv("UEASYTEL_ACCESS_SECRET"), AppKey: os.Getenv("UEASYTEL_APP_KEY"),
+			SourceAddress: os.Getenv("UEASYTEL_SENDER_ID"),
+		},
+		CaptchaProvider:    envOrDefault("CAPTCHA_PROVIDER", "MOCK"),
+		S2SKeyID:           envOrDefault("S2S_KEY_ID", "hub-local-v1"),
+		S2SSecret:          envOrDefault("S2S_SHARED_SECRET", "local-dev-s2s-hmac-secret-32bytes-minimum"),
 		NonceStore:         nonceStore,
 		PayinPublisher:     payinPub,
 		OraclePublisher:    oraclePub,

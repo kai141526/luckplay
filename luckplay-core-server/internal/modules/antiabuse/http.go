@@ -15,8 +15,8 @@ import (
 )
 
 type HTTPHandler struct {
-	svc        *Service
-	sites      *siteconfig.Service
+	svc         *Service
+	sites       *siteconfig.Service
 	defaultSite string
 }
 
@@ -35,6 +35,12 @@ func (h *HTTPHandler) RegisterPublicRoutes(pr *httpx.PublicRouter) {
 }
 
 func (h *HTTPHandler) RegisterAdminRoutes(ar *httpx.AdminRouter) {
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/otp/providers/email", "risk:anti_abuse:read", h.handleEmailProvider)
+	ar.RegisterAdminRoute(http.MethodPut, "/api/v1/admin/otp/providers/email", "risk:policy:write", h.handleEmailProvider)
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/otp/providers/ueasytel", "risk:anti_abuse:read", h.handleProvider)
+	ar.RegisterAdminRoute(http.MethodPut, "/api/v1/admin/otp/providers/ueasytel", "risk:policy:write", h.handleProvider)
+	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/otp/providers/ueasytel/test", "risk:policy:write", h.handleProviderTest)
+	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/otp/records", "risk:anti_abuse:read", h.handleOTPPage)
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/risk/anti-abuse/flagged", "risk:anti_abuse:read", h.handleAdminListFlagged)
 	ar.RegisterAdminRoute(http.MethodGet, "/api/v1/admin/risk/anti-abuse/users/{user_id}/signals", "risk:anti_abuse:read", h.handleAdminUserSignals)
 	ar.RegisterAdminRoute(http.MethodPost, "/api/v1/admin/risk/anti-abuse/users/{user_id}/review", "risk:anti_abuse:write", h.handleAdminReviewUser)
@@ -79,6 +85,7 @@ func (h *HTTPHandler) handlePlayerRequestPhoneOTP(w http.ResponseWriter, r *http
 		p.User.PublicUID,
 		req.Phone,
 		req.Locale,
+		p.Session.DeviceID,
 		strings.TrimSpace(r.Header.Get(auth.HeaderRiskIPHashCurr)),
 	)
 	if err != nil {
@@ -123,6 +130,8 @@ func (h *HTTPHandler) writePlayerError(w http.ResponseWriter, r *http.Request, e
 			w.Header().Set("Retry-After", strconv.Itoa(retryAfterSec))
 		}
 		httpx.WriteError(w, r, http.StatusTooManyRequests, "PHONE_OTP_COOLDOWN", "please wait before requesting another verification code")
+	case errors.Is(err, ErrSMSPaused):
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "SMS_PAUSED", "sms paused")
 	case errors.Is(err, ErrPhoneDailyLimit):
 		httpx.WriteError(w, r, http.StatusTooManyRequests, "PHONE_OTP_DAILY_LIMIT", "daily phone verification code limit reached")
 	case errors.Is(err, ErrOTPInvalid):
@@ -248,20 +257,27 @@ func (h *HTTPHandler) handleAdminGetPolicy(w http.ResponseWriter, r *http.Reques
 		h.writeAdminError(w, r, err)
 		return
 	}
-	effectiveCfg, hasPol, _ := h.svc.GetAntiAbusePolicy(r.Context(), sc)
+	effectiveCfg, hasPol := siteconfig.DefaultAntiAbusePolicy(), active != nil
+	if active != nil {
+		effectiveCfg, err = siteconfig.ParseAndValidateAntiAbusePolicy(active.ConfigJSON)
+		if err != nil {
+			h.writeAdminError(w, r, err)
+			return
+		}
+	}
 	httpx.WriteOK(w, r, map[string]any{
-		"site_code":      sc,
-		"has_policy":     hasPol,
-		"effective":      effectiveCfg,
-		"active_policy":  active,
-		"history":        hist,
+		"site_code":     sc,
+		"has_policy":    hasPol,
+		"effective":     effectiveCfg,
+		"active_policy": active,
+		"history":       hist,
 		"recommended_th": siteconfig.AntiAbusePolicyConfig{
 			PhoneVerifyGateEnabled:   true,
 			PhoneOTPChannel:          "WHATSAPP_OTP",
 			AllowedCallingCodes:      []string{"+66"},
 			PhoneReauthPayoutMinutes: 30,
 			PhoneCooldownSec:         60,
-			PhoneDailyUserCap:        3,
+			PhoneDailyUserCap:        5, PhoneDailyDeviceCap: 5, PhoneDailyChannelCap: 300,
 			PhoneDailyTargetCap:      5,
 			BlockDisposableEmail:     true,
 			BlockedEmailDomains:      []string{},

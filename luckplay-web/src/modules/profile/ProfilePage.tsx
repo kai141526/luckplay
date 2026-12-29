@@ -1,5 +1,6 @@
+import { toFriendlyErrorMessage } from '../../shared/errorHandler';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ApiError, webApi, type PlayerProfileDTO } from '../../app/api';
+import { webApi, type PlayerProfileDTO } from '../../app/api';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
 import { PIXEL_AVATAR_PRESETS, renderPixelAvatarDataURI } from './pixelAvatars';
@@ -88,7 +89,7 @@ export function ProfilePage() {
       setNotice({ kind: 'ok', text: t(locale, 'profile.savedNotice') });
       void refreshProfile();
     } catch (err) {
-      setNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+      setNotice({ kind: 'err', text: toFriendlyErrorMessage(err, locale) });
     } finally {
       setSaving(false);
     }
@@ -106,7 +107,7 @@ export function ProfilePage() {
       setNotice({ kind: 'ok', text: t(locale, 'profile.savedNotice') });
       void refreshProfile();
     } catch (err) {
-      setNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+      setNotice({ kind: 'err', text: toFriendlyErrorMessage(err, locale) });
     } finally {
       setUploading(false);
       e.target.value = '';
@@ -122,7 +123,7 @@ export function ProfilePage() {
       await webApi.startEmailChange(currentEmail.trim(), locale);
       setStep(2);
     } catch (err) {
-      setEmailNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+      setEmailNotice({ kind: 'err', text: toFriendlyErrorMessage(err, locale) });
     } finally {
       setEmailBusy(false);
     }
@@ -143,7 +144,7 @@ export function ProfilePage() {
       setChangeToken(res.change_token);
       setStep(3);
     } catch (err) {
-      setEmailNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+      setEmailNotice({ kind: 'err', text: toFriendlyErrorMessage(err, locale) });
     } finally {
       setEmailBusy(false);
     }
@@ -168,7 +169,7 @@ export function ProfilePage() {
       setNewCode('');
       setChangeToken('');
     } catch (err) {
-      setEmailNotice({ kind: 'err', text: err instanceof ApiError ? err.message : t(locale, 'err.generic') });
+      setEmailNotice({ kind: 'err', text: toFriendlyErrorMessage(err, locale) });
     } finally {
       setEmailBusy(false);
     }

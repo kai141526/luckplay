@@ -24,6 +24,7 @@ import (
 
 	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/auth"
+	"luckplay-core-server/internal/platform/i18n"
 	"luckplay-core-server/internal/platform/idgen"
 	"luckplay-core-server/internal/platform/mediastore"
 )
@@ -48,6 +49,7 @@ var (
 )
 
 type ProfileDTO struct {
+	PreferredLocale      string   `json:"preferred_locale"`
 	UserID               idgen.ID `json:"user_id"`
 	PublicUID            string   `json:"public_uid"`
 	SiteCode             string   `json:"site_code"`
@@ -64,13 +66,17 @@ type ProfileDTO struct {
 }
 
 type UpdateProfileInput struct {
-	Nickname       *string `json:"nickname,omitempty"`
-	AvatarKind     string  `json:"avatar_kind,omitempty"`     // PRESET | UPLOAD
-	AvatarPresetID string  `json:"avatar_preset_id,omitempty"` // px-01..px-20
-	AvatarMediaKey string  `json:"avatar_media_key,omitempty"`
+	PreferredLocale *string `json:"preferred_locale,omitempty"`
+	Nickname        *string `json:"nickname,omitempty"`
+	AvatarKind      string  `json:"avatar_kind,omitempty"`      // PRESET | UPLOAD
+	AvatarPresetID  string  `json:"avatar_preset_id,omitempty"` // px-01..px-20
+	AvatarMediaKey  string  `json:"avatar_media_key,omitempty"`
 }
 
+func (s *Service) SetEmailDelivery(d auth.EmailDelivery) { s.delivery = d }
+
 type Service struct {
+	delivery           auth.EmailDelivery
 	db                 *sql.DB
 	idGen              *idgen.Generator
 	adminAuth          *adminauth.Service
@@ -228,12 +234,13 @@ func (s *Service) GetProfile(ctx context.Context, siteCode string, userID idgen.
 	}
 	var hiddenInt int
 	err := s.db.QueryRowContext(ctx, `
-		SELECT nickname, nickname_hidden, nickname_hidden_reason, avatar_kind, avatar_preset_id, avatar_media_key, version
+		SELECT nickname, nickname_hidden, nickname_hidden_reason, avatar_kind, avatar_preset_id, avatar_media_key, version, COALESCE(preferred_locale, 'en')
 		FROM bd_user_profiles WHERE user_id = ? AND is_delete = 0`, userID).
-		Scan(&out.Nickname, &hiddenInt, &out.NicknameHiddenReason, &out.AvatarKind, &out.AvatarPresetID, &out.AvatarMediaKey, &out.Version)
+		Scan(&out.Nickname, &hiddenInt, &out.NicknameHiddenReason, &out.AvatarKind, &out.AvatarPresetID, &out.AvatarMediaKey, &out.Version, &out.PreferredLocale)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ProfileDTO{}, err
 	}
+	out.PreferredLocale = i18n.Locale(out.PreferredLocale)
 	out.NicknameHidden = hiddenInt == 1
 	out.DisplayName = formatDisplayName(publicUID, out.Nickname, out.NicknameHidden)
 	if out.AvatarKind == "UPLOAD" && out.AvatarMediaKey != "" {
@@ -289,6 +296,11 @@ func (s *Service) UpdateProfile(ctx context.Context, siteCode string, userID idg
 		return ProfileDTO{}, err
 	}
 
+	var locale *string
+	if in.PreferredLocale != nil {
+		resolved := i18n.Locale(*in.PreferredLocale)
+		locale = &resolved
+	}
 	nextNick := curNick
 	nextHidden := curHiddenInt
 	nextReason := curReason
@@ -334,11 +346,11 @@ func (s *Service) UpdateProfile(ctx context.Context, siteCode string, userID idg
 
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE bd_user_profiles
-		SET nickname = ?, nickname_hidden = ?, nickname_hidden_reason = ?,
+		SET preferred_locale = COALESCE(?, preferred_locale), nickname = ?, nickname_hidden = ?, nickname_hidden_reason = ?,
 		    avatar_kind = ?, avatar_preset_id = ?, avatar_media_key = ?,
 		    version = version + 1, update_by = ?, updated_at = ?
 		WHERE user_id = ?`,
-		nextNick, nextHidden, nextReason, nextKind, nextPreset, nextMedia, actor, now, userID); err != nil {
+		locale, nextNick, nextHidden, nextReason, nextKind, nextPreset, nextMedia, actor, now, userID); err != nil {
 		return ProfileDTO{}, err
 	}
 
@@ -436,21 +448,15 @@ func (s *Service) StartEmailChange(ctx context.Context, siteCode string, userID 
 		return 0, err
 	}
 	key := fmt.Sprintf("chgemail:old:%d:%s", userID, oldSubject)
-	if err := s.otps.Save(ctx, key, code, auth.OTPTTL, auth.OTPMaxAttempts); err != nil {
-		return 0, err
-	}
-	if s.hub != nil {
-		if err := s.hub.SendOTP(ctx, auth.OTPSendRequest{
-			Channel:     auth.ProviderEmailOTP,
-			Destination: normOld,
-			Code:        code,
-			SiteCode:    strings.ToUpper(strings.TrimSpace(siteCode)),
-			Locale:      strings.TrimSpace(locale),
-			TTLSeconds:  int(auth.OTPTTL.Seconds()),
-		}); err != nil {
-			_ = s.otps.Delete(ctx, key)
-			return 0, ErrOTPDeliveryFailed
-		}
+	if err := auth.SendEmailChallenge(ctx, s.delivery, s.otps, s.hub, key, "EMAIL_CHANGE_OLD", userID, auth.OTPSendRequest{
+		Channel:     auth.ProviderEmailOTP,
+		Destination: normOld,
+		Code:        code,
+		SiteCode:    strings.ToUpper(strings.TrimSpace(siteCode)),
+		Locale:      strings.TrimSpace(locale),
+		TTLSeconds:  int(auth.OTPTTL.Seconds()),
+	}); err != nil {
+		return 0, ErrOTPDeliveryFailed
 	}
 	return int(auth.OTPTTL.Seconds()), nil
 }
@@ -483,7 +489,7 @@ func (s *Service) VerifyOldAndSendNewOTP(ctx context.Context, siteCode string, u
 	// Verify ownership of current email via old OTP BEFORE probing new email availability (prevents registration oracle)
 	oldSubject := auth.ComputeSubjectKey(s.piiHMACKey, normOld)
 	oldKey := fmt.Sprintf("chgemail:old:%d:%s", userID, oldSubject)
-	if err := s.otps.VerifyAndConsume(ctx, oldKey, strings.TrimSpace(oldCode)); err != nil {
+	if err := auth.ConsumeChallenge(ctx, s.delivery, s.otps, oldKey, strings.TrimSpace(oldCode)); err != nil {
 		return "", 0, err
 	}
 
@@ -509,21 +515,15 @@ func (s *Service) VerifyOldAndSendNewOTP(ctx context.Context, siteCode string, u
 		return "", 0, err
 	}
 	newKey := fmt.Sprintf("chgemail:new:%d:%s:%s", userID, changeToken, newSubject)
-	if err := s.otps.Save(ctx, newKey, newCode, auth.OTPTTL, auth.OTPMaxAttempts); err != nil {
-		return "", 0, err
-	}
-	if s.hub != nil {
-		if err := s.hub.SendOTP(ctx, auth.OTPSendRequest{
-			Channel:     auth.ProviderEmailOTP,
-			Destination: normNew,
-			Code:        newCode,
-			SiteCode:    strings.ToUpper(strings.TrimSpace(siteCode)),
-			Locale:      strings.TrimSpace(locale),
-			TTLSeconds:  int(auth.OTPTTL.Seconds()),
-		}); err != nil {
-			_ = s.otps.Delete(ctx, newKey)
-			return "", 0, ErrOTPDeliveryFailed
-		}
+	if err := auth.SendEmailChallenge(ctx, s.delivery, s.otps, s.hub, newKey, "EMAIL_CHANGE_NEW", userID, auth.OTPSendRequest{
+		Channel:     auth.ProviderEmailOTP,
+		Destination: normNew,
+		Code:        newCode,
+		SiteCode:    strings.ToUpper(strings.TrimSpace(siteCode)),
+		Locale:      strings.TrimSpace(locale),
+		TTLSeconds:  int(auth.OTPTTL.Seconds()),
+	}); err != nil {
+		return "", 0, ErrOTPDeliveryFailed
 	}
 	return changeToken, int(auth.OTPTTL.Seconds()), nil
 }
@@ -535,7 +535,7 @@ func (s *Service) CompleteEmailChange(ctx context.Context, userID, currentSessio
 	}
 	newSubject := auth.ComputeSubjectKey(s.piiHMACKey, normNew)
 	newKey := fmt.Sprintf("chgemail:new:%d:%s:%s", userID, strings.TrimSpace(changeToken), newSubject)
-	if err := s.otps.VerifyAndConsume(ctx, newKey, strings.TrimSpace(newCode)); err != nil {
+	if err := auth.ConsumeChallenge(ctx, s.delivery, s.otps, newKey, strings.TrimSpace(newCode)); err != nil {
 		return err
 	}
 

@@ -32,6 +32,7 @@ var (
 	ErrDevCoSignDisabled    = errors.New("adminauth: dev dual-operator co-sign mode is disabled")
 	ErrSameOperatorCoSign   = errors.New("adminauth: checker operator MUST be different from maker operator")
 	ErrApprovalInvalid      = errors.New("adminauth: approval not found, expired, already consumed, or target_digest mismatch")
+	ErrApprovalExpired      = errors.New("adminauth: approval expired")
 	ErrWeakPassword         = errors.New("adminauth: password does not meet strength policy")
 	ErrSuperAdminRequired   = errors.New("adminauth: super admin privilege is required")
 	ErrCannotDisableSelf    = errors.New("adminauth: cannot disable or demote currently logged-in operator")
@@ -229,7 +230,7 @@ type Repository interface {
 	RevokeSession(ctx context.Context, sessionID idgen.ID, reason string, revokedAt time.Time, actor string) error
 	RevokeAllOperatorSessions(ctx context.Context, operatorID idgen.ID, reason string, revokedAt time.Time, actor string) error
 
-	CreateApproval(ctx context.Context, appr Approval, actor string) error
+	CreateApproval(ctx context.Context, appr Approval, actor string, gen *idgen.Generator) error
 	GetApprovalByID(ctx context.Context, id idgen.ID) (Approval, error)
 	ListApprovals(ctx context.Context, siteCode string, limit int) ([]Approval, error)
 	ConfirmApprovalChecker(ctx context.Context, id idgen.ID, checkerID idgen.ID, signedAt time.Time, actor string) (Approval, error)

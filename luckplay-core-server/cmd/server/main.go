@@ -18,6 +18,7 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/redis/go-redis/v9"
 
+	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/modules/adminnotif"
 	"luckplay-core-server/internal/modules/cashier"
 	"luckplay-core-server/internal/modules/cashout"
@@ -293,7 +294,8 @@ func main() {
 	// One durable scheduler replaces the legacy 30s shipping-only loop.
 	if (cfg.Role == "all" || cfg.Role == "worker") && dbConn != nil && deps.Shipping != nil {
 		worker := deadline.Worker{DB: dbConn, Gen: deps.IDGen, Handlers: map[deadline.Kind]deadline.Handler{
-			deadline.Topup: deps.Cashier.ExpireTopup, deadline.Shipping: deps.Shipping.ExpirePayment, deadline.Vault: deps.VaultDisp.ExpiryHandler(dbConn),
+			deadline.Approval: adminauth.ExpiryHandler(dbConn),
+			deadline.Topup:    deps.Cashier.ExpireTopup, deadline.Shipping: deps.Shipping.ExpirePayment, deadline.Vault: deps.VaultDisp.ExpiryHandler(dbConn),
 		}}
 		go worker.Run(workerCtx)
 		if deps.AdminNotif != nil {

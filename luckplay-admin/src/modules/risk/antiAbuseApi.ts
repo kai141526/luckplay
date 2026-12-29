@@ -62,6 +62,9 @@ export interface AntiAbusePolicyConfig {
   phone_cooldown_sec: number;
   phone_daily_user_cap: number;
   phone_daily_target_cap: number;
+  phone_daily_device_cap: number;
+  phone_daily_channel_cap: number;
+  sms_paused: boolean;
   block_disposable_email: boolean;
   blocked_email_domains: string[];
   sybil_flag_threshold: number;
@@ -116,7 +119,9 @@ export function validateAntiAbusePolicyForm(cfg: AntiAbusePolicyConfig): string 
   if (cfg.phone_reauth_payout_minutes < 0 || cfg.phone_reauth_payout_minutes > 1440) {
     return '绑卡二次验证窗口必须在 0 ~ 1440 分钟之间';
   }
-  if (cfg.phone_cooldown_sec < 5 || cfg.phone_cooldown_sec > 3600) {
+  if ([cfg.phone_daily_user_cap, cfg.phone_daily_target_cap, cfg.phone_daily_device_cap].some(v => !Number.isInteger(v) || v < 1 || v > 50)) return '账号、号码、设备日上限均须为 1–50 的整数';
+  if (!Number.isInteger(cfg.phone_daily_channel_cap) || cfg.phone_daily_channel_cap < 1 || cfg.phone_daily_channel_cap > 1000000) return '通道日上限须为 1–1000000 的整数';
+  if (!Number.isInteger(cfg.phone_cooldown_sec) || cfg.phone_cooldown_sec < 5 || cfg.phone_cooldown_sec > 3600) {
     return '发码冷却必须在 5 ~ 3600 秒之间';
   }
   if (cfg.sybil_flag_threshold < 10 || cfg.sybil_flag_threshold > 500) {

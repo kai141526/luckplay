@@ -20,6 +20,7 @@ import {
   type OperatorSummaryDTO,
   type RoleSummaryDTO,
 } from './sysRbacApi';
+import { collectCollapsibleParentIds, filterMenusByKeyword, groupMenuChildren } from './roleMenuTree';
 
 interface SysRbacPageProps {
   operator: Operator;
@@ -74,6 +75,8 @@ export function SysRbacPage({ operator, perms, sites, locale }: SysRbacPageProps
   // Role menu assignment modal
   const [permRole, setPermRole] = useState<RoleSummaryDTO | null>(null);
   const [permSelectedIds, setPermSelectedIds] = useState<string[]>([]);
+  const [permKeyword, setPermKeyword] = useState('');
+  const [permCollapsed, setPermCollapsed] = useState<Record<string, boolean>>({});
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -316,13 +319,74 @@ export function SysRbacPage({ operator, perms, sites, locale }: SysRbacPageProps
     }
   }
 
+  function closePermModal() {
+    setPermRole(null);
+    setPermKeyword('');
+    setPermCollapsed({});
+  }
+
+  // 授权树：真实 parent_id 层级 + 折叠 + 前端关键字过滤
+  const permChildrenMap = useMemo(() => groupMenuChildren(menus), [menus]);
+  const permFiltered = useMemo(() => filterMenusByKeyword(menus, permKeyword), [menus, permKeyword]);
+  const permCollapsible = useMemo(() => collectCollapsibleParentIds(menus), [menus]);
+  const permSearching = permKeyword.trim() !== '';
+
+  function renderMenuRow(m: MenuAdminItemDTO, depth: number): React.ReactNode {
+    const kids = permChildrenMap.get(m.id) ?? [];
+    const hasKids = kids.length > 0;
+    const collapsed = !permSearching && !!permCollapsed[m.id];
+    const checked = permSelectedIds.includes(m.id);
+    const bCls = m.menu_type === 'DIR' ? 'blue' : m.menu_type === 'MENU' ? 'green' : 'amber';
+    return (
+      <div key={m.id}>
+        <label
+          className="luka-rp-tree-row"
+          style={{ paddingLeft: 6 + depth * 18, cursor: permRole?.builtin || !canWriteRole ? 'default' : 'pointer' }}
+        >
+          {hasKids ? (
+            <button
+              type="button"
+              className={`luka-tree-toggle${collapsed ? '' : ' open'}`}
+              aria-expanded={!collapsed}
+              title={collapsed ? '展开' : '折叠'}
+              onClick={(e) => {
+                e.preventDefault();
+                setPermCollapsed((prev) => ({ ...prev, [m.id]: !prev[m.id] }));
+              }}
+            >
+              ▸
+            </button>
+          ) : (
+            <span className="luka-tree-toggle is-spacer" />
+          )}
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={permRole?.builtin || !canWriteRole}
+            onChange={() =>
+              setPermSelectedIds((prev) =>
+                prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id],
+              )
+            }
+          />
+          <span className={`l-badge ${bCls}`}>{m.menu_type}</span>
+          <strong>{formatMenuTitle(m.title_i18n, locale)}</strong>
+          <span className="mono" style={{ color: '#64748b', fontSize: 11.5, marginLeft: 'auto' }}>
+            {m.perm_code}
+          </span>
+        </label>
+        {hasKids && !collapsed && kids.map((k) => renderMenuRow(k, depth + 1))}
+      </div>
+    );
+  }
+
   async function handleSaveRoleMenus() {
     if (!permRole || permRole.builtin) return;
     setSaving(true);
     try {
       await replaceRoleMenusApi(permRole.id, permSelectedIds);
       notify('ok', `已保存「${permRole.role_code}」的 ${permSelectedIds.length} 项权限授权（实时生效）`);
-      setPermRole(null);
+      closePermModal();
       await loadAll();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : '保存角色菜单授权失败');
@@ -639,6 +703,8 @@ export function SysRbacPage({ operator, perms, sites, locale }: SysRbacPageProps
                           onClick={() => {
                             setPermRole(role);
                             setPermSelectedIds([...role.menu_ids]);
+                            setPermKeyword('');
+                            setPermCollapsed({});
                           }}
                         >
                           {role.builtin ? '查看权限' : '分配菜单/权限'}
@@ -1187,12 +1253,12 @@ export function SysRbacPage({ operator, perms, sites, locale }: SysRbacPageProps
       {/* Modal: Assign Role Menus */}
       {permRole && (
         <div className="luka-dialog-backdrop" role="dialog" aria-modal="true">
-          <div className="luka-dialog" style={{ maxWidth: 640, width: '96%' }}>
+          <div className="luka-dialog" style={{ maxWidth: 720, width: '96%' }}>
             <div className="luka-modal-head">
               <h3>
                 {permRole.builtin ? '查看内置角色权限' : '分配菜单与权限点'} · {permRole.role_name} ({permRole.role_code})
               </h3>
-              <button type="button" className="luka-icon-btn" onClick={() => setPermRole(null)}>
+              <button type="button" className="luka-icon-btn" onClick={closePermModal}>
                 ✕
               </button>
             </div>
@@ -1202,6 +1268,41 @@ export function SysRbacPage({ operator, perms, sites, locale }: SysRbacPageProps
                   内置 <strong>SUPER_ADMIN</strong> 角色默认拥有全部权限且不可修改，防止系统失去最高管理入口。
                 </div>
               )}
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                <input
+                  type="search"
+                  className="luka-input"
+                  style={{ flex: 1 }}
+                  placeholder="前端过滤：标题 / 权限码 / 节点编码..."
+                  value={permKeyword}
+                  onChange={(e) => setPermKeyword(e.target.value)}
+                />
+                <button type="button" className="luka-btn sm" onClick={() => setPermCollapsed({})}>
+                  全部展开
+                </button>
+                <button
+                  type="button"
+                  className="luka-btn sm"
+                  onClick={() => {
+                    const next: Record<string, boolean> = {};
+                    permCollapsible.forEach((id) => {
+                      next[id] = true;
+                    });
+                    setPermCollapsed(next);
+                  }}
+                >
+                  全部收起
+                </button>
+              </div>
+              <div style={{ fontSize: 12, color: '#64748b', marginBottom: 6 }}>
+                已选 <strong>{permSelectedIds.length}</strong> 项 · 共 {menus.length} 个节点
+                {permSearching && (
+                  <>
+                    {' '}
+                    · 命中 <strong>{permFiltered.length}</strong> 个
+                  </>
+                )}
+              </div>
               <div
                 style={{
                   maxHeight: 380,
@@ -1212,47 +1313,16 @@ export function SysRbacPage({ operator, perms, sites, locale }: SysRbacPageProps
                   background: '#fafafa',
                   display: 'grid',
                   gap: 6,
+                  alignContent: 'start',
                 }}
               >
-                {menus.map((m) => {
-                  const indent = m.menu_type === 'DIR' ? 0 : m.menu_type === 'MENU' ? 20 : 40;
-                  const checked = permSelectedIds.includes(m.id);
-                  const bCls = m.menu_type === 'DIR' ? 'blue' : m.menu_type === 'MENU' ? 'green' : 'amber';
-                  return (
-                    <label
-                      key={m.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        fontSize: 12.5,
-                        padding: `4px 6px 4px ${6 + indent}px`,
-                        borderRadius: 6,
-                        cursor: permRole.builtin ? 'default' : 'pointer',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={permRole.builtin || !canWriteRole}
-                        onChange={() =>
-                          setPermSelectedIds((prev) =>
-                            prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id],
-                          )
-                        }
-                      />
-                      <span className={`l-badge ${bCls}`}>{m.menu_type}</span>
-                      <strong>{formatMenuTitle(m.title_i18n, locale)}</strong>
-                      <span className="mono" style={{ color: '#64748b', fontSize: 11.5, marginLeft: 'auto' }}>
-                        {m.perm_code}
-                      </span>
-                    </label>
-                  );
-                })}
+                {permSearching
+                  ? permFiltered.map((m) => renderMenuRow(m, 0))
+                  : (permChildrenMap.get('0') ?? []).map((m) => renderMenuRow(m, 0))}
               </div>
             </div>
             <div className="luka-modal-foot">
-              <button type="button" className="luka-btn" onClick={() => setPermRole(null)}>
+              <button type="button" className="luka-btn" onClick={closePermModal}>
                 {permRole.builtin ? '关闭' : '取消'}
               </button>
               {!permRole.builtin && canWriteRole && (

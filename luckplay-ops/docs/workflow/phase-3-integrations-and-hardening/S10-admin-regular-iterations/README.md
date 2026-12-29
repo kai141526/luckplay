@@ -8,6 +8,10 @@
 ## 子切片顺序
 1. [S10.1 管理员、角色、菜单与授权站点管理页](S10.1-admin-rbac-operators-roles-menus.md)（`HIGH`）
 
-2. [S10.2 统一到期任务、订单过期与调度中心](S10.2-scheduled-tasks-and-expiry.md)（HIGH，迁移 0024，含 Web、Admin 与双端原型）
+2. [S10.2 统一到期任务、订单过期与调度中心](S10.2-scheduled-tasks-and-expiry.md)（HIGH，迁移 0024、0027，含 Web、Admin 与双端原型）
 
 3. [S10.3 邀请链接、受邀人首充礼与赠金解锁提示](S10.3-invite-and-first-deposit.md)（HIGH，迁移 0025，含营销预算汇率修正）
+
+4. [S10.4 玩家语言偏好与公共消息翻译](S10.4-player-i18n.md)（HIGH，迁移 0026，Core、Web 与 C 端原型）
+
+5. [S10.5 拆卡编号验真与服务器种子历史](S10.5-draw-fairness.md)（NORMAL，无迁移，Core、Web 与 C 端原型）

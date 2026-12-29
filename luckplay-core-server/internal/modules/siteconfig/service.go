@@ -7,16 +7,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"luckplay-core-server/internal/modules/adminauth"
 	"luckplay-core-server/internal/platform/idgen"
 	"luckplay-core-server/internal/platform/tz"
 )
 
 type Service struct {
-	repo  Repository
-	idgen *idgen.Generator
-	auth  *adminauth.Service
-	clock func() time.Time
+	phoneRedis *redis.Client
+	repo       Repository
+	idgen      *idgen.Generator
+	auth       *adminauth.Service
+	clock      func() time.Time
 }
 
 func NewService(repo Repository, gen *idgen.Generator, authSvc *adminauth.Service, clock func() time.Time) *Service {
@@ -129,7 +132,19 @@ func (s *Service) CreateSite(ctx context.Context, op adminauth.Operator, req Ups
 	}
 	site.Version = 1
 	site.UpdatedAt = s.clock().UTC().Truncate(time.Microsecond)
+	var release func() error
+	if s.phoneRedis != nil {
+		release, err = s.beginSiteChange(ctx, site.SiteCode)
+		if err != nil {
+			return Site{}, err
+		}
+	}
 	created, err := s.repo.CreateSite(ctx, site, op.ActorTag())
+	if release != nil {
+		if e := release(); e != nil {
+			return Site{}, e
+		}
+	}
 	if err != nil {
 		return Site{}, err
 	}
@@ -155,7 +170,19 @@ func (s *Service) UpdateSite(ctx context.Context, op adminauth.Operator, req Ups
 		return Site{}, err
 	}
 	site.UpdatedAt = s.clock().UTC().Truncate(time.Microsecond)
+	var release func() error
+	if s.phoneRedis != nil {
+		release, err = s.beginSiteChange(ctx, site.SiteCode)
+		if err != nil {
+			return Site{}, err
+		}
+	}
 	updated, err := s.repo.UpdateSite(ctx, site, req.ExpectedVersion, op.ActorTag())
+	if release != nil {
+		if e := release(); e != nil {
+			return Site{}, e
+		}
+	}
 	if err != nil {
 		return Site{}, err
 	}
@@ -261,7 +288,19 @@ func (s *Service) PublishPolicy(ctx context.Context, op adminauth.Operator, site
 		CreateBy:    op.ActorTag(),
 		CreatedAt:   now,
 	}
+	var refresh func() error
+	if purpose == PurposeAntiAbuse && s.phoneRedis != nil {
+		refresh, err = s.beginSiteChange(ctx, code)
+		if err != nil {
+			return SitePolicy{}, fmt.Errorf("phone policy cache unavailable: %w", err)
+		}
+	}
 	published, err := s.repo.PublishPolicy(ctx, pol, req.ExpectedVersion, op.ActorTag())
+	if refresh != nil {
+		if cacheErr := refresh(); cacheErr != nil {
+			return SitePolicy{}, fmt.Errorf("phone policy sync pending: %w", cacheErr)
+		}
+	}
 	if err != nil {
 		return SitePolicy{}, err
 	}

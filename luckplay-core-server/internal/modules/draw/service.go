@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -122,7 +123,7 @@ func (s *Service) UpdateClientSeed(ctx context.Context, userID idgen.ID, userPub
 }
 
 // RotateSeed atomically reveals the previous ACTIVE seed's server_seed_plain and activates a fresh seed (next_nonce=0).
-func (s *Service) RotateSeed(ctx context.Context, userID idgen.ID, userPublicUID, siteCode string) (RotateSeedResponse, error) {
+func (s *Service) RotateSeed(ctx context.Context, userID idgen.ID, userPublicUID, siteCode string, expectedID idgen.ID) (RotateSeedResponse, error) {
 	if _, err := s.GetSeeds(ctx, userID, userPublicUID, siteCode); err != nil {
 		return RotateSeedResponse{}, err
 	}
@@ -130,7 +131,7 @@ func (s *Service) RotateSeed(ctx context.Context, userID idgen.ID, userPublicUID
 	if err != nil {
 		return RotateSeedResponse{}, err
 	}
-	revealed, active, err := s.repo.RotateSeed(ctx, userID, siteCode, "usr:"+userPublicUID, s.cipher, sid, cipherBytes, hash, defClient, s.clock().UTC())
+	revealed, active, err := s.repo.RotateSeed(ctx, userID, siteCode, "usr:"+userPublicUID, s.cipher, expectedID, sid, cipherBytes, hash, defClient, s.clock().UTC())
 	if err != nil {
 		return RotateSeedResponse{}, err
 	}
@@ -284,7 +285,24 @@ func (s *Service) GetDrawFairness(ctx context.Context, userID, drawID idgen.ID) 
 	if userID == 0 || drawID == 0 {
 		return DrawFairnessDTO{}, ErrInvalidInput
 	}
-	data, err := s.repo.GetDrawFairnessData(ctx, userID, drawID)
+	return s.drawProof(ctx, userID, drawID, "")
+}
+
+var drawNoPattern = regexp.MustCompile("^DRW[0-9]{8}[A-F0-9]{12}$")
+
+func (s *Service) GetDrawFairnessByRef(ctx context.Context, userID idgen.ID, ref string) (DrawFairnessDTO, error) {
+	ref = strings.ToUpper(strings.TrimSpace(ref))
+	if userID != 0 && drawNoPattern.MatchString(ref) {
+		return s.drawProof(ctx, userID, 0, ref)
+	}
+	id, err := idgen.ParseID(ref)
+	if err != nil {
+		return DrawFairnessDTO{}, ErrInvalidInput
+	}
+	return s.GetDrawFairness(ctx, userID, id)
+}
+func (s *Service) drawProof(ctx context.Context, userID, drawID idgen.ID, orderNo string) (DrawFairnessDTO, error) {
+	data, err := s.repo.GetDrawFairnessData(ctx, userID, drawID, orderNo)
 	if err != nil {
 		return DrawFairnessDTO{}, err
 	}
@@ -306,15 +324,19 @@ func (s *Service) GetDrawFairness(ctx context.Context, userID, drawID idgen.ID) 
 	}
 	hits := make([]FairnessDrawHit, 0, len(data.VaultItems))
 	for _, vi := range data.VaultItems {
+		display := vaultdisp.ToPlayerDTO(vi, s.resolveMediaURL)
 		hits = append(hits, FairnessDrawHit{
-			VaultItemID: vi.ID,
-			ItemNo:      vi.ItemNo,
-			DrawNonce:   vi.DrawNonce,
-			TicketNo:    vi.TicketNo,
-			TierCode:    vi.TierCode,
-			SKUID:       vi.SKUID,
-			SKUCode:     vi.SKUCode,
-			SKUName:     vi.SKUName,
+			FrontImageURL:  display.Snapshot.FrontImageURL,
+			FrozenFMVMinor: vi.FrozenFMVMinor,
+			Currency:       vi.Currency,
+			VaultItemID:    vi.ID,
+			ItemNo:         vi.ItemNo,
+			DrawNonce:      vi.DrawNonce,
+			TicketNo:       vi.TicketNo,
+			TierCode:       vi.TierCode,
+			SKUID:          vi.SKUID,
+			SKUCode:        vi.SKUCode,
+			SKUName:        vi.SKUName,
 		})
 	}
 	return DrawFairnessDTO{

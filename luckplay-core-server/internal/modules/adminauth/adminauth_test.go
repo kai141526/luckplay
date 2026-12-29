@@ -2,7 +2,9 @@ package adminauth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -129,5 +131,87 @@ func TestDevDualCoSignDistinctOperatorAndSingleConsume(t *testing.T) {
 	// Second consume attempt fails (strict one-time consumption)
 	if _, err := svc.ConsumeApproval(context.Background(), appr.ID, target, maker); !errors.Is(err, ErrApprovalInvalid) {
 		t.Fatalf("expected ErrApprovalInvalid on replay consume, got %v", err)
+	}
+}
+
+func TestCreateDevApprovalRejectsDuplicateOpenApproval(t *testing.T) {
+	start := time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)
+	clock := start
+	gen, _ := idgen.NewGenerator(1)
+	repo := NewMemoryRepository()
+	svc := NewService(repo, gen, ServiceConfig{
+		AllowDevDualCoSign: true,
+		Clock:              func() time.Time { return clock },
+	})
+
+	maker, _ := svc.BootstrapOperator(context.Background(), "dup-maker", "Dup Maker", "MakerPass123!", false, []string{"TH"}, []string{"SITE_OPS"})
+	checker, _ := svc.BootstrapOperator(context.Background(), "dup-checker", "Dup Checker", "CheckerPass123!", false, []string{"TH"}, []string{"RISK_APPROVER"})
+
+	req := CreateApprovalRequest{
+		SiteCode:      "TH",
+		ActionType:    "PACK_UNPUBLISH",
+		TargetOrderID: "pack-dup-1",
+		AmountMinor:   1,
+		Currency:      "USD",
+		DestHash:      strings.Repeat("a", 64),
+	}
+	if _, err := svc.CreateDevApproval(context.Background(), maker, req, "req-dup-1"); err != nil {
+		t.Fatalf("first maker approval failed: %v", err)
+	}
+
+	// 同目标同参数，即使换人重复发起 1签也必须被拦截（ErrConflict → HTTP 409 APPROVAL_CONFLICT）
+	if _, err := svc.CreateDevApproval(context.Background(), checker, req, "req-dup-2"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict for duplicate open approval by another operator, got %v", err)
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/api/v1/admin/approvals", strings.NewReader(string(payload)))
+	w := httptest.NewRecorder()
+	(&HTTPHandler{svc: svc}).handleCreateApproval(w, r.WithContext(WithAuthContext(r.Context(), AuthContext{Operator: checker})))
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "APPROVAL_CONFLICT") || strings.Contains(w.Body.String(), "adminauth:") || !strings.Contains(w.Body.String(), "审批单") {
+		t.Fatalf("unexpected conflict response: %s", w.Body.String())
+	}
+
+	// 修改请求参数（dest_hash 变化 → target_digest 不同）允许重新发起
+	req2 := req
+	req2.DestHash = strings.Repeat("b", 64)
+	if _, err := svc.CreateDevApproval(context.Background(), checker, req2, "req-dup-3"); err != nil {
+		t.Fatalf("approval with different digest should be allowed: %v", err)
+	}
+
+	// 原单过期后，同参数可以重新发起
+	clock = start.Add(ApprovalDefaultTTL + time.Minute)
+	if _, err := svc.CreateDevApproval(context.Background(), maker, req, "req-dup-4"); err != nil {
+		t.Fatalf("approval after expiry of the open one should be allowed: %v", err)
+	}
+}
+
+func TestConfirmDevApprovalRejectsExpired(t *testing.T) {
+	start := time.Date(2026, 12, 28, 2, 0, 0, 0, time.UTC)
+	clock := start
+	gen, _ := idgen.NewGenerator(1)
+	repo := NewMemoryRepository()
+	svc := NewService(repo, gen, ServiceConfig{
+		AllowDevDualCoSign: true,
+		Clock:              func() time.Time { return clock },
+	})
+
+	maker, _ := svc.BootstrapOperator(context.Background(), "exp-maker", "Exp Maker", "MakerPass123!", false, []string{"TH"}, []string{"SITE_OPS"})
+	checker, _ := svc.BootstrapOperator(context.Background(), "exp-checker", "Exp Checker", "CheckerPass123!", false, []string{"TH"}, []string{"RISK_APPROVER"})
+
+	appr, err := svc.CreateDevApproval(context.Background(), maker, CreateApprovalRequest{
+		SiteCode: "TH", ActionType: "PACK_UNPUBLISH", TargetOrderID: "pack-exp-1",
+		AmountMinor: 1, Currency: "USD", DestHash: strings.Repeat("e", 64),
+	}, "req-exp-1")
+	if err != nil {
+		t.Fatalf("CreateDevApproval failed: %v", err)
+	}
+
+	// 过期后 2签必须返回专门的 ErrApprovalExpired（而非笼统的 ErrApprovalInvalid）
+	clock = start.Add(ApprovalDefaultTTL + time.Second)
+	if _, err := svc.ConfirmDevApproval(context.Background(), checker, appr.ID, "req-exp-2"); !errors.Is(err, ErrApprovalExpired) {
+		t.Fatalf("expected ErrApprovalExpired, got %v", err)
 	}
 }

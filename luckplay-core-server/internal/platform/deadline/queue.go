@@ -18,6 +18,7 @@ const Actor = "sys:deadline"
 type Kind struct{ Domain, Action string }
 
 var (
+	Approval = Kind{"ADMINAUTH", "APPROVAL_EXPIRE"}
 	Topup    = Kind{"PAYMENTS", "TOPUP_EXPIRE"}
 	Shipping = Kind{"SHIPPING", "SHIPPING_EXPIRE"}
 	Vault    = Kind{"VAULT", "SHIP_DEADLINE"}

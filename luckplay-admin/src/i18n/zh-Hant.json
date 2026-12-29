@@ -8,5 +8,17 @@
   "top.noSite": "暫無授權站點",
   "status.enabled": "已啟用",
   "status.disabled": "已停用",
-  "status.verifying": "正在驗證 Zone 5 管理會話..."
+  "status.verifying": "正在驗證 Zone 5 管理會話...",
+  "unpublish.APPROVAL_CONFLICT": "審批單狀態衝突，已重新查詢。待複核的單請由另一人二簽，已通過的單可直接選用。",
+  "unpublish.APPROVAL_EXPIRED": "審批單已過期，請重新發起一簽。",
+  "unpublish.APPROVAL_INVALID": "審批單無效或狀態已變更，請重新整理後重試。",
+  "unpublish.COSIGN_DISTINCT_OPERATOR_REQUIRED": "請由另一名管理員完成二簽。",
+  "unpublish.PACK_UNPUBLISH_INVALID_COSIGN": "審批單無效或與目前下架參數不符，請核對站點、版本和下架模式。",
+  "unpublish.PACK_UNPUBLISH_COSIGN_REQUIRED": "請先完成雙簽並選擇審批單。",
+  "unpublish.VERSION_CONFLICT": "卡包版本已更新，請重新整理後重試。",
+  "unpublish.FORBIDDEN": "沒有權限執行此審批操作，請檢查站點及角色授權。",
+  "unpublish.DEV_COSIGN_DISABLED": "目前環境未啟用雙人審批。",
+  "unpublish.CONFLICT": "卡包或審批狀態已變更，請重新整理後重試。",
+  "unpublish.FAILED": "下架操作未完成，請檢查網路及審批狀態後重試。",
+  "unpublish.DUPLICATE": "請求處理中，請勿重複提交。"
 }

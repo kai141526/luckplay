@@ -1,3 +1,4 @@
+import { LpSelect } from '../../shared/LpSelect';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
@@ -336,7 +337,7 @@ export function AccountDrawer({
                 <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
                 <path d="M2 12h20" />
               </svg>
-              <select
+              <LpSelect
                 aria-label="Language"
                 className="lp-lang-select"
                 value={locale}
@@ -347,7 +348,7 @@ export function AccountDrawer({
                     {LOCALE_LABELS[loc]}
                   </option>
                 ))}
-              </select>
+              </LpSelect>
             </div>
           </div>
 

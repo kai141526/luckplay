@@ -1,9 +1,9 @@
+import { LpSelect } from '../../shared/LpSelect';
 import { effectiveStatus } from '../cashier/effectiveStatus';
 import { serverNowMs } from '../../app/serverClock';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
-  ApiError,
   formatMinorAmount,
   webApi,
   type BuybackOrderDTO,
@@ -83,7 +83,8 @@ export function OrdersPage() {
 
   // Readonly 3D inspection from history (ZERO sellback/ship actions!)
   const [inspectHistItem, setInspectHistItem] = useState<SellbackOrderItemDTO | null>(null);
-  const [verifyDrawId, setVerifyDrawId] = useState<string | null>(null);
+  const [copiedNo, setCopiedNo] = useState('');
+  const [verifyOrderNo, setVerifyOrderNo] = useState<string | null>(null);
 
   // S4 Cashout order detail, cancel & failed-leg change-destination
   const [cashoutDetail, setCashoutDetail] = useState<BuybackOrderDTO | null>(null);
@@ -213,7 +214,7 @@ export function OrdersPage() {
       setDetailHasMore(Boolean(res.has_more));
       setDetailItems((prev) => (append ? [...prev, ...(res.items ?? [])] : (res.items ?? [])));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setDetailLoading(false);
     }
@@ -231,7 +232,7 @@ export function OrdersPage() {
       setCashoutDetail(detail);
       setCashoutAccounts(accRes.items ?? []);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     }
   };
 
@@ -244,7 +245,7 @@ export function OrdersPage() {
       if (cashoutDetail?.id === orderId) setCashoutDetail(updated);
       await loadTab('cashout', false);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setCashoutBusy(false);
     }
@@ -264,7 +265,7 @@ export function OrdersPage() {
       await openCashoutDetail(cashoutDetail.id);
       await loadTab('cashout', false);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setCashoutBusy(false);
     }
@@ -277,7 +278,7 @@ export function OrdersPage() {
       const res = await webApi.listParcelItems(p.id);
       setParcelItems(res.items ?? []);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(toFriendlyErrorMessage(err, locale));
     } finally {
       setParcelLoading(false);
     }
@@ -563,8 +564,10 @@ export function OrdersPage() {
                   </div>
                   <div className="lp-order-sub mono">
                     <span>{o.order_no}</span>
-                    <span>·</span>
-                    <span>nonce={o.nonce_start}</span>
+                    <button type="button" className="fv-link" onClick={async () => {
+                      try { await navigator.clipboard.writeText(o.order_no); setCopiedNo(o.order_no); }
+                      catch { window.prompt(t(locale,'fairness.copy'),o.order_no); }
+                    }}>{t(locale,copiedNo===o.order_no?'invite.copied':'fairness.copy')}</button>
                     <span>·</span>
                     <span>{new Date(o.created_at).toLocaleString()}</span>
                   </div>
@@ -579,7 +582,7 @@ export function OrdersPage() {
                   <button
                     type="button"
                     className="lp-btn lp-btn-secondary lp-btn-sm"
-                    onClick={() => setVerifyDrawId(o.id)}
+                    onClick={() => setVerifyOrderNo(o.order_no)}
                   >
                     {t(locale, 'reveal.verifyFairness')}
                   </button>
@@ -842,8 +845,7 @@ export function OrdersPage() {
                       <div style={{ marginTop: 8 }}>
                         {changeDestLeg?.id === leg.id ? (
                           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                            <select
-                              className="lp-select"
+                            <LpSelect
                               value={changeDestAccountId}
                               onChange={(e) => setChangeDestAccountId(e.target.value)}
                             >
@@ -853,7 +855,7 @@ export function OrdersPage() {
                                   [{a.rail}] {a.masked_label} ({a.channel_code})
                                 </option>
                               ))}
-                            </select>
+                            </LpSelect>
                             <button
                               type="button"
                               className="lp-btn lp-btn-primary lp-btn-sm"
@@ -923,9 +925,9 @@ export function OrdersPage() {
       )}
 
       <FairnessModal
-        open={Boolean(verifyDrawId)}
-        initialDrawId={verifyDrawId ?? undefined}
-        onClose={() => setVerifyDrawId(null)}
+        open={Boolean(verifyOrderNo)}
+        initialOrderNo={verifyOrderNo ?? undefined}
+        onClose={() => setVerifyOrderNo(null)}
       />
     </div>
   );

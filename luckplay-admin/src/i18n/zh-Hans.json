@@ -8,5 +8,17 @@
   "top.noSite": "暂无授权站点",
   "status.enabled": "已启用",
   "status.disabled": "已停用",
-  "status.verifying": "正在验证 Zone 5 管理会话..."
+  "status.verifying": "正在验证 Zone 5 管理会话...",
+  "unpublish.APPROVAL_CONFLICT": "审批单状态冲突，已重新查询。待复核的单请由另一人二签，已通过的单可直接选用。",
+  "unpublish.APPROVAL_EXPIRED": "审批单已过期，请重新发起一签。",
+  "unpublish.APPROVAL_INVALID": "审批单无效或状态已变更，请刷新后重试。",
+  "unpublish.COSIGN_DISTINCT_OPERATOR_REQUIRED": "请由另一名管理员完成二签。",
+  "unpublish.PACK_UNPUBLISH_INVALID_COSIGN": "审批单无效或与当前下架参数不符，请核对站点、版本和下架模式。",
+  "unpublish.PACK_UNPUBLISH_COSIGN_REQUIRED": "请先完成双签并选择审批单。",
+  "unpublish.VERSION_CONFLICT": "卡包版本已更新，请刷新卡包后重试。",
+  "unpublish.FORBIDDEN": "没有权限执行此审批操作，请检查站点及角色授权。",
+  "unpublish.DEV_COSIGN_DISABLED": "当前环境未启用双人审批。",
+  "unpublish.CONFLICT": "卡包或审批状态已变更，请刷新后重试。",
+  "unpublish.FAILED": "下架操作未完成，请检查网络及审批状态后重试。",
+  "unpublish.DUPLICATE": "请求处理中，请勿重复提交。"
 }

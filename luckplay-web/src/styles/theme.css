@@ -6555,3 +6555,115 @@ body.lp-theater-open {
     animation: none;
   }
 }
+
+/* Shared native picker. Keep OS keyboard and touch controls on older browsers. */
+:root { --picker-bg: #191c28; --picker-fg: #f5f6ff; --picker-hover: #30354a; }
+[data-theme="light"] { --picker-bg: #fff; --picker-fg: #141827; --picker-hover: #edf0ff; }
+select:is(.lp-select,.lp-select-pill,.lp-lang-select) {
+  min-width: 0;
+  max-width: 100%;
+  background-color: var(--picker-bg);
+  color: var(--picker-fg);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+select.lp-lang-select { border-radius: 8px; }
+select.lp-select:hover { background-color: var(--picker-hover); }
+select:is(.lp-select,.lp-select-pill,.lp-lang-select):focus-visible {
+  outline: 2px solid #8985ff;
+  outline-offset: 2px;
+}
+select:disabled { opacity: .6; cursor: not-allowed; }
+select:is(.lp-select,.lp-select-pill,.lp-lang-select) option {
+  background: var(--picker-bg);
+  color: var(--picker-fg);
+}
+@supports (appearance: base-select) {
+  select:is(.lp-select,.lp-select-pill,.lp-lang-select), select::picker(select) { appearance: base-select; }
+  select::picker(select) {
+    background: var(--picker-bg);
+    color: var(--picker-fg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 4px;
+    box-shadow: 0 10px 32px #0003;
+    max-height: min(50dvh, 360px);
+    max-width: calc(100vw - 16px);
+    overflow: auto;
+  }
+  select option { padding: 9px 12px; border-radius: 8px; overflow-wrap: anywhere; }
+  select:is(.lp-select,.lp-select-pill,.lp-lang-select) option:is(:hover,:focus,:checked) { background: var(--picker-hover); }
+  select::picker-icon { margin-inline-start: auto; }
+}
+
+/* Fairness and historical draw verification */
+.lp-proof-backdrop { z-index:180; }
+body:has(.lp-proof-backdrop) { overflow:hidden; }
+.fv { max-width:548px; padding:24px; font-size:14px; line-height:1.55; overscroll-behavior:contain; }
+.fv header,.fv-row,.fv-label,.fv-form,.fv-numbers {display:flex;align-items:center;gap:12px}
+.fv header {margin-bottom:18px}
+.fv header>span {display:grid;place-items:center;width:38px;height:38px;border-radius:13px;color:var(--vg-ice);background:var(--vg-positive-bg)}
+.fv header svg {width:22px;height:22px}
+.fv h3 {font-size:21px;margin:0}
+.fv header small {background:var(--vg-cloud);border-radius:6px;padding:2px 7px;font-size:11px}
+.fv header button {margin-left:auto}
+.fv p,.fv small {color:var(--ink-muted)}
+.fv small {display:block;font-size:12px;font-weight:400;line-height:1.6}
+.fv-lead {margin:0 0 20px}
+.fv-label,.fv-numbers {justify-content:space-between}
+.fv-label {margin:16px 0 10px;font-weight:650}
+.fv-label small {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fv-row,.fv-card {width:100%;text-align:left;border:1px solid var(--vg-line);border-radius:15px;padding:13px;background:var(--vg-cloud);color:inherit;margin:0 0 10px}
+.fv-card .fv-row {border:0;padding:0;background:none;margin:0}
+button.fv-row {cursor:pointer;font:inherit;transition:background .16s,border-color .16s}
+button.fv-row:hover {background:var(--vg-hover);border-color:var(--vg-ice)}
+.fv-row img {width:54px;height:75px;object-fit:contain;border-radius:6px}
+.fv-info {flex:1;min-width:0;overflow-wrap:anywhere}
+.fv-info strong {display:block;margin-bottom:4px;line-height:1.35}
+.fv-row>b,.fv-link,.fv-form button {color:var(--accent-link);font-size:13px;white-space:nowrap}
+.fv-link,.fv-form button {cursor:pointer;border:none;background:transparent;padding:3px 0;font-weight:600}
+.fv-link:hover,.fv-form button:hover {text-decoration:underline}
+.fv-fold,.fv-tech {border-top:1px solid var(--vg-line);margin-top:16px;padding-top:14px}
+.fv summary {cursor:pointer;font-weight:600;list-style:none}
+.fv summary::-webkit-details-marker {display:none}
+.fv summary:after {content:'›';float:right;font-size:20px;line-height:1;color:var(--ink-muted)}
+.fv details[open]>summary:after {transform:rotate(90deg)}
+.fv details p,.fv-note,.fv-tech {font-size:13px;line-height:1.75;overflow-wrap:anywhere}
+.fv code {display:block;overflow-wrap:anywhere;font-size:12px;background:var(--bg-input);padding:10px;border-radius:8px;margin:5px 0 12px}
+.fv-form {margin:8px 0 12px}
+.fv input {flex:1;min-width:0;background:var(--bg-input);border:1px solid var(--vg-line);color:inherit;border-radius:9px;padding:11px}
+.fv-main {width:100%;min-height:46px;margin:6px 0}
+.fv-status {margin-top:14px;padding:18px 12px;text-align:center;background:rgba(39,193,146,.1);border-radius:14px;color:#4dd9ac}
+[data-theme=light] .fv-status {color:#087957}
+.fv-status strong {font-size:19px}
+.fv-status small {margin-top:4px;color:var(--ink-secondary)}
+.fv-status.fv-bad {color:#ef715f;background:rgba(239,113,95,.12)}
+.fv-numbers {margin-top:15px;border-radius:10px;background:var(--bg-input);padding:12px 0;text-align:center;gap:0}
+.fv-numbers span {width:50%;font-size:12px;color:var(--ink-muted)}
+.fv-numbers span+span {border-left:1px solid var(--vg-line)}
+.fv-numbers b {display:block;font-size:17px;color:var(--ink-primary);font-variant-numeric:tabular-nums}
+@media(max-width:520px){
+  .lp-proof-backdrop {padding:8px}
+  .fv {padding:16px;max-height:94dvh}
+  .fv header,.fv-row {gap:8px}
+  .fv-row {padding:10px}
+  .fv-row img {width:42px;height:60px}
+  .fv-info strong {font-size:13px}
+  .fv-info small {font-size:11px}
+  .fv h3 {font-size:18px}
+}
+.fv-fold summary small,.fv-past summary small {display:inline-block;margin-left:8px;color:var(--accent-link)}
+.fv-seed-box,.fv-past {background:var(--bg-input);border-radius:12px;padding:13px;margin-top:10px}
+.fv-seed-box .fv-label {margin:0 0 6px}
+.fv-seed-box b,#fv-feedback {color:var(--accent-link)}
+.fv-past summary {font-size:13px}
+.fv-past[open] summary {margin-bottom:12px}
+#fv-order {font:14px ui-monospace,monospace;padding:13px 11px}
+#fv-order:focus {outline:2px solid var(--accent)}
+.fv-main:disabled {opacity:.55;cursor:default}
+#fv-feedback:not(:empty) {margin-top:8px}
+
+.lp-vault-proof-actions {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.fv .lp-btn {white-space:normal;height:auto;min-height:42px}
+.fv code,.fv small,.fv-label {overflow-wrap:anywhere}
+.fv header button {flex-shrink:0}

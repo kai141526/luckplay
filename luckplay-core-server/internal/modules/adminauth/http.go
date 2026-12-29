@@ -120,10 +120,10 @@ func (h *HTTPHandler) handleMe(w http.ResponseWriter, r *http.Request) {
 		perms = append(perms, p)
 	}
 	httpx.WriteOK(w, r, map[string]any{
-		"operator":          ac.Operator,
-		"perms":             perms,
-		"menus":             ac.Menus,
-		"idle_expires_at":   ac.Session.IdleExpiresAt,
+		"operator":            ac.Operator,
+		"perms":               perms,
+		"menus":               ac.Menus,
+		"idle_expires_at":     ac.Session.IdleExpiresAt,
 		"absolute_expires_at": ac.Session.AbsoluteExpiresAt,
 	})
 }
@@ -170,10 +170,12 @@ func (h *HTTPHandler) handleCreateApproval(w http.ResponseWriter, r *http.Reques
 			httpx.WriteError(w, r, http.StatusForbidden, "DEV_COSIGN_DISABLED", err.Error())
 		case errors.Is(err, ErrSiteForbidden):
 			httpx.WriteError(w, r, http.StatusForbidden, "SITE_FORBIDDEN", err.Error())
+		case errors.Is(err, errOpenApprovalExists):
+			httpx.WriteError(w, r, http.StatusConflict, "APPROVAL_CONFLICT", "已有同参数审批单，请由另一名管理员复核，或选用已通过的审批单。")
 		case errors.Is(err, ErrConflict):
-			httpx.WriteError(w, r, http.StatusConflict, "APPROVAL_CONFLICT", err.Error())
+			httpx.WriteError(w, r, http.StatusConflict, "APPROVAL_CONFLICT", "审批单状态冲突，请刷新审批列表后重试。")
 		default:
-			httpx.WriteError(w, r, http.StatusBadRequest, "APPROVAL_INVALID", err.Error())
+			httpx.WriteError(w, r, http.StatusBadRequest, "APPROVAL_INVALID", "审批单无效或状态已变更，请刷新后重试。")
 		}
 		return
 	}
@@ -195,9 +197,11 @@ func (h *HTTPHandler) handleConfirmApproval(w http.ResponseWriter, r *http.Reque
 		case errors.Is(err, ErrSiteForbidden):
 			httpx.WriteError(w, r, http.StatusForbidden, "SITE_FORBIDDEN", err.Error())
 		case errors.Is(err, ErrSameOperatorCoSign):
-			httpx.WriteError(w, r, http.StatusForbidden, "COSIGN_DISTINCT_OPERATOR_REQUIRED", err.Error())
+			httpx.WriteError(w, r, http.StatusForbidden, "COSIGN_DISTINCT_OPERATOR_REQUIRED", "请由另一名管理员完成二签。")
+		case errors.Is(err, ErrApprovalExpired):
+			httpx.WriteError(w, r, http.StatusConflict, "APPROVAL_EXPIRED", "审批单已过期（发起后 30 分钟内有效），请重新发起 1签后再由异员 2签复核")
 		default:
-			httpx.WriteError(w, r, http.StatusConflict, "APPROVAL_INVALID", err.Error())
+			httpx.WriteError(w, r, http.StatusConflict, "APPROVAL_INVALID", "审批单无效或状态已变更，请刷新后重试。")
 		}
 		return
 	}

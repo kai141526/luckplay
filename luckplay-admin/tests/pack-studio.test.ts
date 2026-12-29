@@ -18,6 +18,7 @@ test('S2.5 分页选卡查询参数：锁定 IP、裸卡剔除评级公司、多
   const gradedParams = buildSkuPickerQueryParams({
     siteCode: 'TH',
     warehouseId: '187001',
+    eligibility: 'eligible',
     ipCode: 'PKM',
     keyword: '  Charizard  ',
     fmvMin: '100.5',
@@ -28,6 +29,7 @@ test('S2.5 分页选卡查询参数：锁定 IP、裸卡剔除评级公司、多
     pageSize: 20,
     decimals: 2,
   });
+  assert.equal(gradedParams.get('eligibility'), 'eligible');
   assert.equal(gradedParams.get('site_code'), 'TH');
   assert.equal(gradedParams.get('warehouse_id'), '187001');
   assert.equal(gradedParams.get('ip_code'), 'PKM');
@@ -51,6 +53,7 @@ test('S2.5 分页选卡查询参数：锁定 IP、裸卡剔除评级公司、多
     pageSize: 10,
     decimals: 0,
   });
+  assert.equal(rawParams.has('eligibility'), false); // 入库等单选弹窗不限制入池状态
   assert.equal(rawParams.get('grade_entity'), null);
   assert.equal(rawParams.get('fmv_min_minor'), '0');
   assert.equal(rawParams.get('fmv_max_minor'), '500000');

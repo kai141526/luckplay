@@ -1,8 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   getSessionSignKey,
   setSessionSignKey,
+  setRequestLocale,
   webApi,
   type PaymentAttempt,
   type PlayerProfileDTO,
@@ -16,6 +17,8 @@ import {
 } from './api';
 import {
   getSupportedMenuLocales,
+  normalizeLocale,
+  urlLocale,
   persistLocale,
   resolveInitialLocale,
   t,
@@ -140,10 +143,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', apply);
   }, [themeMode]);
 
-  const setLocale = useCallback((loc: WebLocale) => {
+  const sessionEpoch = useRef(0);
+  const languageEpoch = useRef(0);
+  const guestChoice = useRef<WebLocale | null>(null);
+  const languageWrites = useRef(Promise.resolve());
+  const applyLocale = useCallback((loc: WebLocale) => {
+    setRequestLocale(loc);
     setLocaleState(loc);
-    persistLocale(loc);
+    document.documentElement.lang = loc;
   }, []);
+
+  const saveLanguage = useCallback((loc: WebLocale) => {
+    const epoch = languageEpoch.current;
+    languageWrites.current = languageWrites.current.then(async () => {
+      if (epoch !== languageEpoch.current) return;
+      try {
+        await webApi.updateProfile({ preferred_locale: loc });
+        if (epoch === languageEpoch.current) {
+          setProfile((p) => p && { ...p, preferred_locale: loc });
+        }
+      } catch {
+        if (epoch === languageEpoch.current) appMessage.warning(t(loc, 'msg.localeSaveFailed'));
+      }
+    });
+  }, []);
+
+  const setLocale = useCallback((loc: WebLocale) => {
+    applyLocale(loc);
+    persistLocale(loc);
+    if (user) {
+      languageEpoch.current++;
+      saveLanguage(loc);
+    } else {
+      guestChoice.current = loc;
+    }
+  }, [applyLocale, saveLanguage, user]);
+
+  const restoreLanguage = useCallback((p: PlayerProfileDTO, epoch: number, languages?: string[]) => {
+    if (epoch !== languageEpoch.current) return;
+    const choice = guestChoice.current;
+    guestChoice.current = null;
+    const loc = choice ?? urlLocale() ?? normalizeLocale(p.preferred_locale) ?? 'en';
+    const allowed = getSupportedMenuLocales(languages);
+    applyLocale(allowed.includes(loc) ? loc : 'en');
+    if (choice && allowed.includes(choice)) saveLanguage(choice);
+  }, [applyLocale, saveLanguage]);
 
   const setThemeMode = useCallback((mode: ThemeMode) => {
     setThemeModeState(mode);
@@ -151,6 +195,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Zero-residue account cleanup on logout or account switch (§S1.4)
   const wipeAccountClientState = useCallback(() => {
+    sessionEpoch.current++;
+    languageEpoch.current++;
     clearAccountCaches();
     setSessionSignKey(null);
     setUser(null);
@@ -217,16 +263,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      let languages: string[] | undefined;
       try {
         const [boot, ipsRes] = await Promise.all([
           webApi.getSiteBootstrap(),
           webApi.listPublicIPs().catch(() => ({ items: [] as PublicIPDTO[] })),
         ]);
         if (cancelled) return;
+        languages = boot.languages;
         setBootstrap(boot);
         setPublicIPs(ipsRes.items ?? []);
         setBootstrapError(null);
-        setLocaleState(resolveInitialLocale(boot.languages, boot.default_language));
+        applyLocale(resolveInitialLocale(boot.languages));
       } catch (err) {
         if (cancelled) return;
         setBootstrap(null);
@@ -238,15 +286,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const me = await webApi.getMe();
         if (cancelled) return;
+        const epoch = languageEpoch.current;
+        const session = sessionEpoch.current;
         setUser(me.user);
         const [w, list, hub, prof, vaultRes] = await Promise.all([
           webApi.getWalletSummary(),
           webApi.listTopups(undefined, 20),
           webApi.getPlayerRewardsHub().catch(() => null),
-          webApi.getProfile().catch(() => null),
+          webApi.getProfile().then((p) => {
+            if (!cancelled) restoreLanguage(p, epoch, languages);
+            return p;
+          }).catch(() => null),
           webApi.listVaultItems({ status: 'KEPT', limit: 1 }).catch(() => null),
         ]);
-        if (cancelled) return;
+        if (cancelled || session !== sessionEpoch.current) return;
         setWallet(w);
         setTopups(list.items ?? []);
         setTopupNextCursor(list.next_cursor ?? '');
@@ -278,12 +331,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthModalOpen(false);
       appMessage.success(t(locale, 'msg.loginSuccess'));
       try {
-        await Promise.all([refreshWalletAndTopups(), refreshProfile(), refreshVaultCount(), refreshRewardsHub()]);
+        const epoch = languageEpoch.current;
+        const session = sessionEpoch.current;
+        const loadLanguage = webApi.getProfile().then((p) => {
+          if (session !== sessionEpoch.current) return;
+          setProfile(p);
+          restoreLanguage(p, epoch, bootstrap?.languages);
+        });
+        await Promise.all([refreshWalletAndTopups(), loadLanguage, refreshVaultCount(), refreshRewardsHub()]);
       } catch {
         // wallet summary will still refresh on next interaction
       }
     },
-    [locale, refreshWalletAndTopups, refreshProfile, refreshVaultCount, refreshRewardsHub, wipeAccountClientState],
+    [locale, bootstrap, restoreLanguage, refreshWalletAndTopups, refreshVaultCount, refreshRewardsHub, wipeAccountClientState],
   );
 
   const refreshVerificationStatus = useCallback(async () => {

@@ -341,12 +341,10 @@ func ComputeCashoutPlan(in PlanInput) (PlanResult, error) {
 			return PlanResult{}, ErrAccountChannelDisabled
 		}
 		if lp.GrossMinor < chCfg.MinPayoutMinor {
-			return PlanResult{}, fmt.Errorf("%w: leg %d gross %d below channel %s min_payout_minor %d",
-				ErrSplitUnsatisfiable, lp.LegIndex, lp.GrossMinor, chCfg.ChannelCode, chCfg.MinPayoutMinor)
+			return PlanResult{}, &payoutLimitError{"PAYOUT_BELOW_MINIMUM", lp.GrossMinor, chCfg.MinPayoutMinor, in.Site}
 		}
 		if chCfg.MaxPayoutMinor > 0 && lp.GrossMinor > chCfg.MaxPayoutMinor {
-			return PlanResult{}, fmt.Errorf("%w: leg %d gross %d exceeds channel %s max_payout_minor %d",
-				ErrSplitUnsatisfiable, lp.LegIndex, lp.GrossMinor, chCfg.ChannelCode, chCfg.MaxPayoutMinor)
+			return PlanResult{}, &payoutLimitError{"PAYOUT_ABOVE_MAXIMUM", lp.GrossMinor, chCfg.MaxPayoutMinor, in.Site}
 		}
 		// Recompute exact fee using THIS leg's concrete account network
 		legFee, err := ComputeChannelFeeMinor(lp.Rail, acc.Network, in.FX, in.Site.DisplayDecimals)
@@ -354,7 +352,7 @@ func ComputeCashoutPlan(in PlanInput) (PlanResult, error) {
 			return PlanResult{}, err
 		}
 		if lp.GrossMinor <= legFee {
-			return PlanResult{}, ErrSplitUnsatisfiable
+			return PlanResult{}, &payoutLimitError{"PAYOUT_FEE_TOO_HIGH", lp.GrossMinor, legFee, in.Site}
 		}
 		legNet := lp.GrossMinor - legFee
 		wireCur, wireAmt, err := ComputeWireAmount(lp.Rail, in.Site.Currency, legNet, in.FX, in.Site.DisplayDecimals)

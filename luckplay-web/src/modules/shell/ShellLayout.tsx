@@ -1,3 +1,4 @@
+import { LpSelect } from '../../shared/LpSelect';
 import { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { formatMinorAmount } from '../../app/api';
@@ -125,7 +126,7 @@ export function ShellLayout() {
                 <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
                 <path d="M2 12h20" />
               </svg>
-              <select
+              <LpSelect
                 aria-label="Language"
                 className="lp-lang-select"
                 value={locale}
@@ -136,7 +137,7 @@ export function ShellLayout() {
                     {LOCALE_LABELS[loc]}
                   </option>
                 ))}
-              </select>
+              </LpSelect>
             </div>
 
             {user ? (

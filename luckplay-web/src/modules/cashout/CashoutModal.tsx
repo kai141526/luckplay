@@ -1,3 +1,4 @@
+import { LpSelect } from '../../shared/LpSelect';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
@@ -10,7 +11,7 @@ import {
 } from '../../app/api';
 import { useApp } from '../../app/store';
 import { t } from '../../i18n';
-import { isAuthRequiredError, notifyFriendlyError, toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { isAuthRequiredError, toFriendlyErrorMessage } from '../../shared/errorHandler';
 import { formatMicroUSD, formatWireAmount } from './cashoutUtils';
 
 function newCashoutIdemKey(): string {
@@ -116,8 +117,7 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
         setStaleWarning(t(locale, 'cashout.quoteStaleWarning'));
         await loadAccountsAndQuote(primaryAccId, overflowAccId);
       } else {
-        const msg = notifyFriendlyError(err, locale);
-        if (msg) setError(msg);
+        if (!isAuthRequiredError(err)) setError(toFriendlyErrorMessage(err, locale));
       }
     } finally {
       setSubmitting(false);
@@ -171,8 +171,7 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
                   {t(locale, 'cashout.overflowDestLabel')}
                   <span className="lp-req">*</span>
                 </span>
-                <select
-                  className="lp-select"
+                <LpSelect
                   value={overflowAccId}
                   required
                   onChange={(e) => {
@@ -186,7 +185,7 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
                       [{a.rail}] {a.masked_label} ({a.channel_code})
                     </option>
                   ))}
-                </select>
+                </LpSelect>
               </label>
 
               <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
@@ -194,8 +193,7 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
                   {t(locale, 'cashout.primaryDestLabel')}
                   <span className="lp-req">*</span>
                 </span>
-                <select
-                  className="lp-select"
+                <LpSelect
                   value={primaryAccId}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -209,7 +207,7 @@ export function CashoutModal({ items, onClose, onManageAccounts, onSuccess }: Ca
                       [{a.rail}] {a.masked_label}
                     </option>
                   ))}
-                </select>
+                </LpSelect>
               </label>
             </div>
 

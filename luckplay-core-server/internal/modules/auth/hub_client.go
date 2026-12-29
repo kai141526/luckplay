@@ -35,6 +35,10 @@ type CaptchaVerifyResult struct {
 }
 
 type OTPSendRequest struct {
+	SenderID    string `json:"sender_id,omitempty"`
+	TimeoutMS   int    `json:"timeout_ms,omitempty"`
+	CallingCode string `json:"calling_code,omitempty"`
+	AdminTest   bool   `json:"admin_test,omitempty"`
 	Channel     string `json:"channel"`
 	Destination string `json:"destination"`
 	Code        string `json:"code"`
@@ -87,6 +91,9 @@ func NewHTTPHubClient(baseURL, keyID, secret string, timeout time.Duration, cloc
 
 func (c *HTTPHubClient) postSigned(ctx context.Context, path string, payload any, out any) error {
 	if c.baseURL == "" || c.keyID == "" || len(c.secret) == 0 {
+		if path == "/internal/v1/otp/send" {
+			return ErrOTPNotSubmitted
+		}
 		return errors.New("hub S2S client not configured")
 	}
 	rawBody, err := json.Marshal(payload)
@@ -111,6 +118,19 @@ func (c *HTTPHubClient) postSigned(ctx context.Context, path string, payload any
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
+		if path == "/internal/v1/otp/send" {
+			var info struct {
+				Code string `json:"code"`
+			}
+			if json.Unmarshal(respBytes, &info) == nil {
+				switch info.Code {
+				case "SMS_UNAVAILABLE", "OTP_PROVIDER_UNAVAILABLE", "INVALID_REQUEST", "INVALID_OTP_REQUEST":
+					return ErrOTPNotSubmitted
+				case "SMS_REJECTED":
+					return ErrOTPRejected
+				}
+			}
+		}
 		return fmt.Errorf("hub %s returned status %d", path, resp.StatusCode)
 	}
 	var env struct {
@@ -142,3 +162,17 @@ func (c *HTTPHubClient) VerifyCaptcha(ctx context.Context, req CaptchaVerifyRequ
 func (c *HTTPHubClient) SendOTP(ctx context.Context, req OTPSendRequest) error {
 	return c.postSigned(ctx, "/internal/v1/otp/send", req, nil)
 }
+
+type DeliveryResult struct {
+	Provider  string `json:"provider"`
+	MessageID string `json:"message_id"`
+}
+
+func (c *HTTPHubClient) SendWithReceipt(ctx context.Context, req OTPSendRequest) (DeliveryResult, error) {
+	var result DeliveryResult
+	err := c.postSigned(ctx, "/internal/v1/otp/send", req, &result)
+	return result, err
+}
+
+var ErrOTPNotSubmitted = errors.New("otp not submitted")
+var ErrOTPRejected = errors.New("otp rejected")

@@ -551,6 +551,11 @@ func writeCashoutErr(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrItemUnavailable), errors.Is(err, ErrInvalidOrderTransition), errors.Is(err, ErrUnknownLegOnlyReconcile), errors.Is(err, ErrChangeDestNotAllowed), errors.Is(err, ErrChangeDestUserConfirmFirst):
 		httpx.WriteError(w, r, http.StatusConflict, "INVALID_STATE", err.Error())
 	case errors.Is(err, ErrSplitUnsatisfiable):
+		var limit *payoutLimitError
+		if errors.As(err, &limit) {
+			httpx.WriteTranslatedError(w, r, http.StatusUnprocessableEntity, "CASHOUT_SPLIT_UNSATISFIABLE", limit.reason, map[string]string{"actual": limit.amount(limit.actual), "limit": limit.amount(limit.limit)})
+			return
+		}
 		httpx.WriteError(w, r, http.StatusUnprocessableEntity, "CASHOUT_SPLIT_UNSATISFIABLE", err.Error())
 	case errors.Is(err, ErrAccountLimitReached):
 		httpx.WriteError(w, r, http.StatusUnprocessableEntity, "PAYOUT_ACCOUNT_LIMIT_REACHED", err.Error())

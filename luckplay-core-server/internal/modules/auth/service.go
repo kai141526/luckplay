@@ -11,13 +11,14 @@ import (
 )
 
 type ServiceConfig struct {
-	PIIHMACKey       []byte
-	SignKeyEncKey    []byte
-	CaptchaRequired  bool
-	Clock            func() time.Time
+	PIIHMACKey      []byte
+	SignKeyEncKey   []byte
+	CaptchaRequired bool
+	Clock           func() time.Time
 }
 
 type Service struct {
+	delivery        EmailDelivery
 	repo            Repository
 	sites           SiteLookup
 	hub             HubClient
@@ -89,12 +90,12 @@ type RequestOTPInput struct {
 }
 
 type RequestOTPOutput struct {
-	SiteCode       string
-	Provider       string
-	ExpiresInSec   int
-	CooldownSec    int
-	RetryAfterSec  int
-	DeniedDim      string
+	SiteCode      string
+	Provider      string
+	ExpiresInSec  int
+	CooldownSec   int
+	RetryAfterSec int
+	DeniedDim     string
 }
 
 func otpStorageKey(siteCode, provider, subjectKey string) string {
@@ -108,7 +109,8 @@ func (s *Service) RequestOTP(ctx context.Context, in RequestOTPInput) (RequestOT
 	if siteCode == "" || s.sites == nil {
 		return RequestOTPOutput{}, ErrSiteUnavailable
 	}
-	if _, err := s.sites.GetActiveSite(ctx, siteCode); err != nil {
+	activeSite, err := s.sites.GetActiveSite(ctx, siteCode)
+	if err != nil {
 		return RequestOTPOutput{}, ErrSiteUnavailable
 	}
 
@@ -161,6 +163,9 @@ func (s *Service) RequestOTP(ctx context.Context, in RequestOTPInput) (RequestOT
 		return RequestOTPOutput{}, err
 	}
 	if !rlRes.Allowed {
+		if s.delivery != nil {
+			s.delivery.BlockEmailOTP(ctx, siteCode, activeSite.IANATimezone, normalizedEmail, rlRes.DeniedDimension)
+		}
 		out := RequestOTPOutput{
 			SiteCode:      siteCode,
 			Provider:      ProviderEmailOTP,
@@ -179,16 +184,7 @@ func (s *Service) RequestOTP(ctx context.Context, in RequestOTPInput) (RequestOT
 		return RequestOTPOutput{}, err
 	}
 	storeKey := otpStorageKey(siteCode, ProviderEmailOTP, subjectKey)
-	if err := s.otps.Save(ctx, storeKey, code, OTPTTL, OTPMaxAttempts); err != nil {
-		return RequestOTPOutput{}, err
-	}
-
-	// Step 5: One-way S2S call to Zone 3 (:18712) to deliver OTP (no DB lock held).
-	if s.hub == nil {
-		_ = s.otps.Delete(ctx, storeKey)
-		return RequestOTPOutput{}, ErrOTPDeliveryFailed
-	}
-	if err := s.hub.SendOTP(ctx, OTPSendRequest{
+	if err := SendEmailChallenge(ctx, s.delivery, s.otps, s.hub, storeKey, "EMAIL_LOGIN", 0, OTPSendRequest{
 		Channel:     ProviderEmailOTP,
 		Destination: normalizedEmail,
 		Code:        code,
@@ -196,7 +192,6 @@ func (s *Service) RequestOTP(ctx context.Context, in RequestOTPInput) (RequestOT
 		Locale:      strings.TrimSpace(in.Locale),
 		TTLSeconds:  int(OTPTTL.Seconds()),
 	}); err != nil {
-		_ = s.otps.Delete(ctx, storeKey)
 		return RequestOTPOutput{}, ErrOTPDeliveryFailed
 	}
 
@@ -265,7 +260,7 @@ func (s *Service) VerifyOTP(ctx context.Context, in VerifyOTPInput) (VerifyOTPOu
 
 	subjectKey := ComputeSubjectKey(s.piiHMACKey, normalizedEmail)
 	storeKey := otpStorageKey(siteCode, ProviderEmailOTP, subjectKey)
-	if err := s.otps.VerifyAndConsume(ctx, storeKey, code); err != nil {
+	if err := ConsumeChallenge(ctx, s.delivery, s.otps, storeKey, code); err != nil {
 		return VerifyOTPOutput{}, err
 	}
 

@@ -28,7 +28,7 @@
    - 玩家/商品/卡包/订单等实体在 `id` 紧下方配置**带语义前缀的唯一可读业务编号**（如 `public_uid`、`sku_code`、`pack_code`、`order_no`、`parcel_ref`、`intake_ref`），专门用于前端展示、客服查单、支付/物流外部通道对账与防遍历；
    - **内部表间外键关联一律使用 `BIGINT UNSIGNED` 指向目标表主键 `id`**，列名统一为 `<实体>_id`（如 `user_id`、`sku_id`、`pack_id`、`buyback_order_id`、`parcel_id`），彻底避免二级索引回表膨胀与两套 ID 混淆。
 3. **雪花发号器防撞号与前端防丢精度铁律**：
-   - **节点唯一与防时钟回拨**：每台部署实例配置唯一 `SNOWFLAKE_NODE_ID`（`0~1023`，单机默认 `1`，新加坡双活分别为 `1`/`2`）；`idgen` 内置时钟回拨保护（轻微回拨 `<= 50ms` 短暂等待追平，大回拨直接报错拒发，绝不重复发号）。
+   - **节点唯一与防时钟回拨**：每台部署实例配置唯一 `SNOWFLAKE_NODE_ID`（`0~1023`，单机默认 `1`，泰国双活分别为 `1`/`2`）；`idgen` 内置时钟回拨保护（轻微回拨 `<= 50ms` 短暂等待追平，大回拨直接报错拒发，绝不重复发号）。
    - **编译期防 JS 精度丢失（禁止裸露 `int64/uint64` ID）**：64 位雪花 ID 超过前端 JS 安全整数上限（`2^53 - 1 = 9007199254740991`），`internal/platform/idgen` 定义强类型 **`idgen.ID`**（底层 `uint64`，`MarshalJSON` **强制输出为 JSON 字符串**如 `"1870745238912345601"`，`UnmarshalJSON` 解析字符串并校验边界，同时实现 `driver.Valuer` / `sql.Scanner` 直连 MySQL `BIGINT UNSIGNED`）。所有 HTTP 请求/响应 DTO 的 ID 字段必须使用 `idgen.ID`，前端 TypeScript 一律按 `string` 处理，从类型层根绝漏加 `,string` 导致丢精度的事故。
 
 ---
@@ -105,13 +105,13 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
   - 定价与运费计量：`pricing_mode`, `base_fmv_micro_usd`, `shipping_billing_mode`（`SLOT_BOX` / `PER_PIECE`）, `slot_units`（裸卡/散卡标品 1、评级卡/原封散包 5、原封盒/整箱 0）
 - **低频/品类专属属性统一放 `attributes_json JSON`**：如 `year`、`card_rarity`、`internal_condition`（后台分档，前台统一展示流通品相）、`package_unit`、`contained_qty`、`random_scope`、`show_image_disclaimer`、`extra_note_i18n` 及未来新商类扩展字段。（如后期某 JSON 字段变高频查询，直接用 MySQL 8 虚拟生成列 + 索引即可，零拆表。）
 - **评级证号不进 `bd_skus`**：同一评级 SKU 可对应多张实物，证号严格落在 **`br_inv_stock_lots`** 并建 `UNIQUE(grade_entity, cert_number)`，支持毫秒级证号反查与全生命周期追踪。
-- **全局公开媒体单列相对路径铁律（全库适用：SKU / IP / 卡包封面 / 轮播图 / 活动素材等）**：`bd_public_media` 支持图片/视频/SVG 图标/文档，以 `UNIQUE(storage_key)` 为索引承载归属站点校验、`PENDING → ACTIVE` 转正、`meta_json` 与 `is_manual_priority`；**所有业务表一律仅存 1 列相对路径 `*_url`（如 `bd_skus.front_image_url`、`bd_packs.cover_image_url`、`cnf_catalog_ips.default_back_image_url`，仅存 `perm/...` 不含域名，0 JOIN 直出，严禁再建冗余 `*_media_id` 列）**，后端按 `PUBLIC_MEDIA_BASE_URL` 统一拼域名（本地走 `LocalFSStore`，生产切 Cloudflare R2 CDN）；超时未提交的 `PENDING` 孤儿图随 `tmp/` 文件物理清理。
+- **全局公开媒体单列相对路径铁律（全库适用：SKU / IP / 卡包封面 / 轮播图 / 活动素材等）**：`bd_public_media` 支持图片/视频/SVG 图标/文档，以 `UNIQUE(storage_key)` 为索引承载归属站点校验、`PENDING → ACTIVE` 转正、`meta_json` 与 `is_manual_priority`；**所有业务表一律仅存 1 列相对路径 `*_url`（如 `bd_skus.front_image_url`、`bd_packs.cover_image_url`、`cnf_catalog_ips.default_back_image_url`，仅存 `perm/...` 不含域名，0 JOIN 直出，严禁再建冗余 `*_media_id` 列）**，后端按 `PUBLIC_MEDIA_BASE_URL` 统一拼域名（本地走 `LocalFSStore`，生产切 Amazon S3 + CDN）；超时未提交的 `PENDING` 孤儿图随 `tmp/` 文件物理清理。
 
 ---
 
 ## 5. 多语言存储与兜底方案（一期 `th / en / zh-Hans / zh-Hant`）
 
-1. **系统固定 UI 文案、枚举状态、错误码**：**不存数据库**。后端返回稳定英文 `code/key`，前端查静态语言包 `src/i18n/{en,th,zh-Hans,zh-Hant}.json`，缺失自动回退英文。
+1. **系统固定 UI 文案、枚举状态、错误码**：**不存数据库**。玩家语言偏好存于 `bd_user_profiles.preferred_locale`，首次及未知语言均使用英文。S10.4 后服务端通过 `internal/platform/i18n` 输出稳定 `code/reason` 与翻译后的安全消息，后台任务可复用。前端未知错误只展示通用文案，固定 UI 查静态语言包 `src/i18n/{en,th,zh-Hans,zh-Hant}.json`，缺失自动回退英文。
 2. **后台运营动态内容（IP 名、商品补充说明、活动、FAQ）**：同表存**英文主列 + `*_i18n JSON`**（0 JOIN）。服务端按 `请求语言 → en → 英文主列` 兜底返回，绝不返回空串或裸 key；Admin 编辑接口返回完整 JSON。
 3. **规范卡名与卡包名**：统一使用单一规范英文名（`display_name`）。
 4. **含动态数值文案**：模板存占位符，服务端下发真实生效数值，禁止把金额写死进多语文本。
@@ -150,3 +150,5 @@ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_T
 [完整 DDL 与接入规则](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md)。sys_job_schedules 描述扫描器，poll_interval_seconds 只控制空闲扫描频率。sys_scheduled_tasks 存放每个业务动作的当前排程，业务唯一键为 (site_code, domain_code, task_type, business_id)。主键由 Go 雪花生成器分配，接口用字符串表示。保留 create_by、update_by、created_at、updated_at。仅这张表免 is_delete，取消必须显式写 CANCELLED；成功、死信和取消均保留记录。其他表沿用 §1.4～§1.6。
 
 execute_at 与业务截止时间精确到 UTC 微秒。next_run_at 为可领取时间，重试不会改变业务期限。改期在业务事务中递增 version 并作废旧令牌，同一时刻重复登记不重置完成状态。禁止在该表存储渠道凭据、PII 或原始错误报文。新增到期动作必须接入统一表，复用状态、到期、租约和站点索引。
+
+每次新增或变更到期动作，必须在同一变更中更新 S10.2 §1 业务清单（domain_code、task_type、业务主键、权威截止字段、适用状态、到期副作用和取消条件），同步 §2 DDL、数据库字段中文 COMMENT、调度页三语说明及 Admin 原型。使用新增的可回滚迁移，保留历史迁移。同步注册 Kind、Handler、存量查漏条件，验证同事务排程与取消、截止边界、重复执行和旧租约回滚。

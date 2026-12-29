@@ -35,9 +35,9 @@ import (
 // 3. Deterministic golden vectors match the frontend WebCrypto implementation byte-for-byte.
 func TestDrawProbabilityDistributionAndGoldenVectors(t *testing.T) {
 	items := []packstudio.PoolVersionItem{
-		{SKUID: 1, WarehouseID: 10, TierCode: "GRAIL", Weight: 500_000, TicketStart: 1, TicketEnd: 500_000},               // 0.5%
-		{SKUID: 2, WarehouseID: 10, TierCode: "EPIC", Weight: 4_500_000, TicketStart: 500_001, TicketEnd: 5_000_000},      // 4.5%
-		{SKUID: 3, WarehouseID: 10, TierCode: "RARE", Weight: 25_000_000, TicketStart: 5_000_001, TicketEnd: 30_000_000},  // 25.0%
+		{SKUID: 1, WarehouseID: 10, TierCode: "GRAIL", Weight: 500_000, TicketStart: 1, TicketEnd: 500_000},                // 0.5%
+		{SKUID: 2, WarehouseID: 10, TierCode: "EPIC", Weight: 4_500_000, TicketStart: 500_001, TicketEnd: 5_000_000},       // 4.5%
+		{SKUID: 3, WarehouseID: 10, TierCode: "RARE", Weight: 25_000_000, TicketStart: 5_000_001, TicketEnd: 30_000_000},   // 25.0%
 		{SKUID: 4, WarehouseID: 10, TierCode: "BASE", Weight: 70_000_000, TicketStart: 30_000_001, TicketEnd: 100_000_000}, // 70.0%
 	}
 
@@ -461,8 +461,8 @@ func TestMySQL0007MigrationAndFullDrawInvariants(t *testing.T) {
 	}
 
 	skuGrail := createSpotSKU("SKU-GRAIL", "Umbreon VMAX Alt", 70000, 20_000_000, 50000, 100) // THB 700
-	skuRare := createSpotSKU("SKU-RARE", "Charizard ex SAR", 21000, 6_000_000, 15000, 100)   // THB 210
-	skuBase := createSpotSKU("SKU-BASE", "Pikachu Promo", 7000, 2_000_000, 5000, 100)        // THB 70
+	skuRare := createSpotSKU("SKU-RARE", "Charizard ex SAR", 21000, 6_000_000, 15000, 100)    // THB 210
+	skuBase := createSpotSKU("SKU-BASE", "Pikachu Promo", 7000, 2_000_000, 5000, 100)         // THB 70
 
 	// Create & publish Pack 1 (price THB 350 = 35000 minor = 10 USD -> plenty of margin > 5.5%)
 	createAndPublishPack := func(packCode string, unitPriceMinor uint64, baseMicroUSD uint64) packstudio.PublishReceipt {
@@ -723,14 +723,29 @@ func TestMySQL0007MigrationAndFullDrawInvariants(t *testing.T) {
 	}
 
 	// Rotate seed -> old draw can be 100% verified offline even though pack is halted!
-	rot, err := drawSvc.RotateSeed(ctx, userID, pubUID, "TH")
+	if _, err := drawSvc.GetDrawFairnessByRef(ctx, userID+1, rec1.Order.OrderNo); !errors.Is(err, ErrDrawNotFound) {
+		t.Fatalf("other user lookup: %v", err)
+	}
+	if _, err := drawSvc.GetDrawFairnessByRef(ctx, userID, "SBK123"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("invalid reference: %v", err)
+	}
+	if _, err := drawSvc.UpdateClientSeed(ctx, userID, pubUID, "TH", "test-new-code"); err != nil {
+		t.Fatal(err)
+	}
+	rot, err := drawSvc.RotateSeed(ctx, userID, pubUID, "TH", fairBefore.SeedID)
 	if err != nil {
 		t.Fatalf("RotateSeed: %v", err)
 	}
 	if rot.Revealed.ServerSeedPlain == "" || rot.Active.ServerSeedPlain != "" || rot.Active.NextNonce != 0 {
 		t.Fatalf("unexpected RotateSeed result: %+v", rot)
 	}
-	fairAfter, err := drawSvc.GetDrawFairness(ctx, userID, rec1.Order.ID)
+	if _, err := drawSvc.RotateSeed(ctx, userID, pubUID, "TH", fairBefore.SeedID); !errors.Is(err, ErrSeedChanged) {
+		t.Fatalf("stale rotation: %v", err)
+	}
+	fairAfter, err := drawSvc.GetDrawFairnessByRef(ctx, userID, strings.ToLower(rec1.Order.OrderNo))
+	if fairAfter.ClientSeed != fairBefore.ClientSeed || fairAfter.SeedID != fairBefore.SeedID || fairAfter.DrawID != rec1.Order.ID {
+		t.Fatalf("historical order snapshot mismatch: %v", err)
+	}
 	if err != nil {
 		t.Fatalf("GetDrawFairness after rotate: %v", err)
 	}

@@ -242,7 +242,7 @@ func (s *Service) CreateDevApproval(ctx context.Context, maker Operator, req Cre
 		Status:          ApprovalPendingChecker,
 		ExpiresAt:       now.Add(ApprovalDefaultTTL),
 	}
-	if err := s.repo.CreateApproval(ctx, appr, maker.ActorTag()); err != nil {
+	if err := s.repo.CreateApproval(ctx, appr, maker.ActorTag(), s.idgen); err != nil {
 		return Approval{}, err
 	}
 	_ = s.RecordAudit(ctx, maker, site, "APPROVAL_CREATE", "APPROVAL", appr.ApprovalNo, requestID, nil, appr)
@@ -268,8 +268,15 @@ func (s *Service) ConfirmDevApproval(ctx context.Context, checker Operator, appr
 		return Approval{}, ErrSameOperatorCoSign
 	}
 	now := s.nowUTC()
-	if existing.Status != ApprovalPendingChecker || !now.Before(existing.ExpiresAt) {
+	if existing.Status == ApprovalExpired {
+		return Approval{}, ErrApprovalExpired
+	}
+	if existing.Status != ApprovalPendingChecker {
 		return Approval{}, ErrApprovalInvalid
+	}
+	if !now.Before(existing.ExpiresAt) {
+		// 扫描器尚未落库时也必须按截止时间拒绝。
+		return Approval{}, ErrApprovalExpired
 	}
 	updated, err := s.repo.ConfirmApprovalChecker(ctx, approvalID, checker.ID, now, checker.ActorTag())
 	if err != nil {

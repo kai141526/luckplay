@@ -1,6 +1,8 @@
 # Luckplay 工作流总览与快速检索地图（`INDEX.md`）
 
 > **每次新开会话或修改某个小功能，先看本页 + [PROGRESS.md（当前断点日志）](PROGRESS.md)，3 秒定位进度与唯一小切片。**
+> [工作流总入口](index.html) · [AWS 采购清单与月费](index.html#budget) · [部署与容量规划](05-aws-capacity.md) · **能用托管就用托管，按阶段启用**。数据落地与第三方沙箱提前准备，约 300 / 2,000 日活复盘。到期任务复用 S10.2。
+> **[UEasyTel 短信上线清单](06-ueasytel-sms-runbook.md#release)** · [本地 Mock 发码与取码](06-ueasytel-sms-runbook.md#mock) · [新版限流测试](06-ueasytel-sms-runbook.md#core)
 > 必读常驻文档：[Top-0 红线](00-top0-invariants.md) · [5-Zone 架构与审查规范](01-architecture-and-repos.md) · [DB 与多语言蓝图](02-schema-and-i18n-blueprint.md) · [生产环境变量与第三方配置总目录](03-prod-env-and-third-party-config.md) · [全切片核心测试用例与验收总览](04-test-cases-and-qa-catalog.md)
 > [运营实战操作说明书](luckplay-operations-manual.html) · [前后台业务闭环与到期问题速查](luckplay-operations-manual.html#sec-bridge)
 > 仓库内 UI 原型（Web/Admin 独立 HTML，先改原型再动代码）：[demo-ui/web/index.html](../../demo-ui/web/index.html) · [demo-ui/admin/index.html](../../demo-ui/admin/index.html) · **[生产环境变量与第三方对接配置总目录](03-prod-env-and-third-party-config.md)**
@@ -9,10 +11,10 @@
 
 ## 当前进度断点（一秒捡起）
 
-- **当前进行中**：`无` → **下一片待启动**：[S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md)（`Risk: HIGH` · S9 第 1 批）
-- **最近已完成**：[S10.3 邀请链接、受邀人首充礼与赠金解锁提示](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.3-invite-and-first-deposit.md)（0025，默认关闭受邀人加赠）
+- **当前进行中**：[S9.3 公共验证码通道、限流与监控中心](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.3-shared-otp-controls.md)（HIGH · 0028～0030、三通道记录及供应商配置已实现，独立短信测试待授权联调）。真实 OTP 启用前完成公共限流，S9.1 支付可独立推进。
+- **最近已完成**：[S2.7 五源抓价数据初始化导入](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.7-sku-csv-import.md)（无迁移 · `cmd/skuimport` 数据维护 CLI）
 - **进行中需求变更**：`无`
-- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 24/24` ｜ `Phase 2: 6/6` ｜ `Phase 3: 9/11`（总计 `41/43`）
+- **阶段完成度**：`Phase 0: 2/2` ｜ `Phase 1: 25/25` ｜ `Phase 2: 6/6` ｜ `Phase 3: 11/14`（总计 `44/47`）
 
 ---
 
@@ -43,8 +45,9 @@
 | [S2.2 主仓库位、现货入库与先挂配额](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.2-warehouse-and-intake.md) | `HIGH` | core / admin | `0005`: `bd_warehouses/bins`, `cnf_site_warehouses`, `br_inv_*` | 库位管理、原币成本入库、评级证号防重、五态库存与显式选源 | `✅ 已完成` |
 | [S2.3 Pack Studio 概率组包、5.5% 毛利与发布](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.3-pack-studio-and-publish.md) | `HIGH` | core / admin | `0006`: `bd_packs`, `bd_pack_site_listings`, `bd_pool_versions/items` | 3~6 档 `1e8` 票表、5.5% 地板校验、Steam 式站点上架 | `✅ 已完成` |
 | [S2.4 卡包/商品下架停售、修订与重新上架](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.4-pack-unpublish-relist.md) | `HIGH` | core / admin | 无 | 线上发现问题紧急下架、保留历史快照禁物理删除、修订发新版重上 | `✅ 已完成` |
-| [S2.5 Pack Studio 独立分页表格 SKU 选择弹窗与多条件筛选](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.5-pack-sku-picker-modal.md) | `NORMAL` | core / admin | 无 | 绑定卡包 IP、10~50/页分页表、卡名/FMV 范围/评级/评级公司筛选、翻页清空与选中快捷清空 | `✅ 已完成` |
+| [S2.5 Pack Studio 独立分页表格 SKU 选择弹窗与多条件筛选](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.5-pack-sku-picker-modal.md) | `NORMAL` | core / admin | 无 | 默认仅可组包，可切换不可组包或全部，绑定卡包 IP、10~50/页分页表、卡名/FMV 范围/评级/评级公司筛选、翻页清空与选中快捷清空 | `✅ 已完成` |
 | [S2.6 Pack Studio 草稿规则一键填充助手与建议售价试算](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.6-pack-draft-autofill-and-price-hint.md) | `NORMAL` | core / admin | 无 | 仅回填草稿供人工审查（绝不自动发布、禁动态绑池、空档显式告警）+ 纯整数建议售价 | `✅ 已完成` |
+| [S2.7 五源抓价数据初始化导入](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.7-sku-csv-import.md) | `NORMAL` | core | 无 | luka SKU CSV → 抓价 SKU/五源映射/PriceCharting 历史价基线（`cmd/skuimport` CLI，幂等可重跑，Admin 入口留后续） | `✅ 已完成` |
 | **[S3 总览](workflow/phase-1-core-loop/S3-draw-vault-buyback/README.md)** | — | core / web / admin | `0007`~`0007b` | 选包开包 + 5 步揭晓验真 + 藏品库卖回 + 首页轮播与动态 | `✅ 已完成` |
 | [S3.1 原子抽包引擎、公平算奖与藏品入库](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md) | `HIGH` | core | `0007`: `bd_user_fairness_seeds`, `br_pack_draw_orders`, `br_vault_items` | 锁序扣款、Cover/库存/配额预占、无偏 53-bit `1e8` 算奖、换种揭晓与 Outbox 埋点 | `✅ 已完成` |
 | [S3.2 Web 大厅、奖池、5 步开包动画与验真](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) | `NORMAL` | web | 无 | IP/类型筛选大厅、奖池概率、WebGL2 5 步开包动画、Provably Fair 验真 | `✅ 已完成` |
@@ -82,13 +85,16 @@
 | [S8.4 Admin 固定顶栏与统一通知告警中心（含外部推送预留）](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.4-admin-notification-center.md) | `NORMAL` | core / hub / admin | `0019`: 扩展 `sys_risk_alerts` + `sys_notification_*` | 吸顶顶栏铃铛、个人已读/团队处置、深链跳业务页、超管 9 套三语模板、WhatsApp/TG/Slack 外部通道预留与冷却防刷 | `✅ 已完成` |
 | [S8.5 C 端玩家消息中心与运营公告弹窗（站内信铃铛 + 定向弹窗）](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.5-player-notifications-and-popups.md) | `NORMAL` | core / web / admin | `0020`: `br_user_notifications`, `mkt_cms_popups*`, `mkt_player_message_batches` | Web 顶栏铃铛抽屉（批量已读/删除清空）、7 类异步业务通知、四语全站/定向弹窗与 Admin 单人/批量/全站广播主动发信 | `✅ 已完成` |
 | [S8.6 防羊毛与反作弊风控闭环（手机强验门禁、一次性邮箱拦截与女巫聚类评分）](workflow/phase-3-integrations-and-hardening/S8-oracle-and-media-redaction/S8.6-anti-abuse-phone-gate-and-sybil.md) | `HIGH` | core / hub / web / admin | `0021`: `bd_user_risk_profiles`, `br_user_device_fingerprints`, `br_risk_signal_events` | 按站点开关写前强验唯一手机（WhatsApp/SMS）、30m 绑卡二次验证、一次性邮箱拦截、30m 女巫聚类留主限小与风控审核台 | `✅ 已完成` |
-| **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `⬜ 待开工` |
+| **[S9 总览](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md)** | — | 全部 5 仓 | 无 | 真实外部通道替换与 5-Zone 生产部署 | `🔵 开发中` |
 | [S9.1 真邮件 OTP、Cloudflare Turnstile 与泰国官方零资金充值/代付](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.1-real-otp-and-th-psp.md) | `HIGH` | hub / core / web | 无 | 替换 Mock OTP / Captcha（Turnstile）与 Mock 支付，跑通官方零资金对账闭环 | `⬜ 待开工` |
 | [S9.2 真 YubiKey 双签与 5-Zone 生产硬化部署](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.2-real-yubikey-and-5zone-deploy.md) | `HIGH` | 全部 5 仓 | 无 | 关闭 Dev 开关、拆出 Zone 4 物流节点、气隙防火墙与压测 | `⬜ 待开工` |
-| **[S10 总览](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/README.md)** | — | core / admin / web | `0023～0025` | Admin 常规迭代（后台 RBAC、到期调度、邀请与首充权益） | `✅ 已完成` |
+| [S9.3 公共验证码通道、限流与监控中心](workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/S9.3-shared-otp-controls.md) | `HIGH` | admin / core / hub / web | 0028～0030 · 3 表 | 公共监控、UEasyTel 区号与紧急停发 | `🔵 开发中` |
+| **[S10 总览](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/README.md)** | — | core / admin / web | `0023～0026` | Admin 常规迭代（后台 RBAC、到期调度、邀请与首充权益、玩家语言、拆卡验真） | `✅ 已完成` |
 | [S10.1 管理员、角色、菜单与授权站点管理页](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.1-admin-rbac-operators-roles-menus.md) | `HIGH` | core / admin | `0023`: `sys_menus` 种子 | 菜单/角色/管理员三页签、新建账号分配角色与站点、强密码校验、超管重置密码与离职停用踢会话 | `✅ 已完成` |
-| [S10.2 统一到期任务与调度中心](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md) | HIGH | core / admin / web | 0024 | 充值、运费、藏品发货期限、改期、补偿、秒级调频 | ✅ 已完成 |
+| [S10.2 统一到期任务与调度中心](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md) | HIGH | core / admin / web | 0024、0027 | 充值、运费、藏品发货期限、通用双签 APPROVAL_EXPIRE、改期、补偿、秒级调频 | ✅ 已完成，本机已验证 0027 |
 | [S10.3 邀请链接、受邀人首充礼与赠金解锁提示](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.3-invite-and-first-deposit.md) | HIGH | core / admin / web / demo-ui | 0025 | 受邀首充择优、开关、动态门槛、有效汇率 | ✅ 已完成 |
+| [S10.4 玩家语言偏好与公共消息翻译](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.4-player-i18n.md) | HIGH | core / web / demo-ui | 0026 | 语言偏好、公共翻译与玩家错误提示 | ✅ 已完成 |
+| [S10.5 拆卡编号验真与服务器种子历史](workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.5-draw-fairness.md) | NORMAL | core / web / demo-ui | 无 | 拆卡编号查单、逐抽验真、轮换历史和跨页防重 | ✅ 已完成 |
 
 ---
 
@@ -96,7 +102,7 @@
 
 | 你要改什么业务 / 表 | 直接打开这 1 份小切片 |
 |---|---|
-| **生产上线环境变量 / 密钥示例 / 第三方对接总目录（TopPay 泰国支付、USDT、邮件 OTP、Turnstile、R2 图床、五源行情、WhatsApp/TG/Slack 告警、X25519 盲发）** | **[03-prod-env-and-third-party-config.md](03-prod-env-and-third-party-config.md)** |
+| **生产上线环境变量 / 密钥示例 / 第三方对接总目录（TopPay 泰国支付、USDT、邮件 OTP、Turnstile、S3 图床、五源行情、WhatsApp/TG/Slack 告警、X25519 盲发）** | **[03-prod-env-and-third-party-config.md](03-prod-env-and-third-party-config.md)** |
 | 防死锁锁序 / 5.5% 地板 / Cover 110% | [00-top0-invariants.md](00-top0-invariants.md) |
 | 管理员账号/菜单权限 / 站点开关 / 汇率（`sys_*`, `cnf_sites/policies/fx`） | [S1.1](workflow/phase-1-core-loop/S1-site-auth-topup/S1.1-admin-rbac-and-site-config.md) |
 | 玩家 Mock OTP 登录 / 会话（`bd_users`, `bd_user_identities`） | [S1.2](workflow/phase-1-core-loop/S1-site-auth-topup/S1.2-mock-otp-auth.md) |
@@ -111,6 +117,7 @@
 | 卡包/商品下架停售、修改再重上 | [S2.4](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.4-pack-unpublish-relist.md) |
 | Pack Studio 独立分页表格选 SKU 弹窗（10~50/页、FMV 范围、评级筛选） | [S2.5](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.5-pack-sku-picker-modal.md) |
 | Pack Studio 草稿规则一键填充助手与建议售价试算（仅填草稿不自动发布） | [S2.6](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.6-pack-draft-autofill-and-price-hint.md) |
+| 五源抓价数据初始化导入（luka CSV → 抓价 SKU/映射/历史价基线，`cmd/skuimport` CLI） | [S2.7](workflow/phase-1-core-loop/S2-catalog-inventory-packs/S2.7-sku-csv-import.md) |
 | 抽包扣款 / 公平算奖 / 藏品入库（`br_pack_draw_orders`, `br_vault_items`） | [S3.1](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.1-draw-engine-and-fairness.md) |
 | 首页大厅 / 5 步开包动画 / 离线验真 | [S3.2](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.2-web-lobby-and-5step-reveal.md) |
 | 藏品库 / 一键 93% 卖回 / 订单 5 页签列表 | [S3.3](workflow/phase-1-core-loop/S3-draw-vault-buyback/S3.3-vault-sellback-and-orders.md) |

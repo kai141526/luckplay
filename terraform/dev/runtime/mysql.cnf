@@ -1,0 +1,11 @@
+[mysqld]
+default-time-zone='+00:00'
+character-set-server=utf8mb4
+collation-server=utf8mb4_0900_ai_ci
+sql_mode=STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+innodb_flush_log_at_trx_commit=1
+transaction_isolation=REPEATABLE-READ
+innodb_lock_wait_timeout=10
+innodb_buffer_pool_size=1G
+max_connections=100
+binlog_expire_logs_seconds=259200

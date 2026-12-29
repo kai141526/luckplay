@@ -415,6 +415,33 @@ func (r *MySQLRepository) GetSKUsByIDs(ctx context.Context, ids []idgen.ID) ([]S
 	return out, rows.Err()
 }
 
+// Load only IDs that could pass the catalog gates. Supply is evaluated by the warehouse module.
+func (r *MySQLRepository) ListPickerCandidates(ctx context.Context, f SKUPagedFilter) ([]idgen.ID, error) {
+	query := `SELECT s.id FROM bd_skus s JOIN bd_sku_site_prices p ON p.sku_id=s.id
+ WHERE s.is_delete=0 AND s.disabled_for_gacha=0 AND TRIM(s.front_image_url)<>''
+ AND (s.owner_site_code=? OR s.owner_site_code='GLOBAL')
+ AND p.site_code=? AND p.is_delete=0 AND p.pricing_status='APPROVED' AND p.valid_until>?`
+	args := []any{f.SiteCode, f.SiteCode, f.NowUTC}
+	if f.IPCode != "" {
+		query += " AND s.ip_code=?"
+		args = append(args, f.IPCode)
+	}
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []idgen.ID
+	for rows.Next() {
+		var id idgen.ID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (r *MySQLRepository) ListSKUsPaged(ctx context.Context, f SKUPagedFilter) ([]SKU, int64, error) {
 	page := f.Page
 	if page < 1 {
@@ -490,6 +517,22 @@ func (r *MySQLRepository) ListSKUsPaged(ctx context.Context, f SKUPagedFilter) (
 		}
 	}
 
+	if f.readyIDs != nil {
+		if len(f.readyIDs) == 0 {
+			if f.Eligibility == "eligible" {
+				return []SKU{}, 0, nil
+			}
+		} else {
+			op := " IN "
+			if f.Eligibility == "ineligible" {
+				op = " NOT IN "
+			}
+			where = append(where, "s.id"+op+"("+strings.Repeat("?,", len(f.readyIDs)-1)+"?)")
+			for id := range f.readyIDs {
+				whereArgs = append(whereArgs, id)
+			}
+		}
+	}
 	whereClause := strings.Join(where, " AND ")
 	baseArgs := make([]any, 0, len(joinArgs)+len(whereArgs))
 	baseArgs = append(baseArgs, joinArgs...)

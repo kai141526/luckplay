@@ -231,7 +231,7 @@ func (m *MemoryRepository) RevokeAllOperatorSessions(_ context.Context, operator
 	return nil
 }
 
-func (m *MemoryRepository) CreateApproval(_ context.Context, appr Approval, _ string) error {
+func (m *MemoryRepository) CreateApproval(_ context.Context, appr Approval, _ string, _ *idgen.Generator) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, existing := range m.approvalsByID {
@@ -239,7 +239,7 @@ func (m *MemoryRepository) CreateApproval(_ context.Context, appr Approval, _ st
 			appr.MakerSignedAt.Before(existing.ExpiresAt)
 		if isOpen && existing.SiteCode == appr.SiteCode && existing.ActionType == appr.ActionType &&
 			existing.TargetOrderID == appr.TargetOrderID && existing.TargetDigest == appr.TargetDigest {
-			return ErrConflict
+			return errOpenApprovalExists
 		}
 	}
 	m.approvalsByID[appr.ID] = appr

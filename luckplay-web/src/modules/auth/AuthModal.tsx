@@ -1,3 +1,4 @@
+import { toFriendlyErrorMessage } from '../../shared/errorHandler';
 import { GiftHint, useReferralOffer } from '../invite/OfferHints';
 import { normalizedCode } from '../invite/inviteRules';
 import { appMessage } from '../../shared/message';
@@ -91,7 +92,7 @@ export function AuthModal() {
       const key = `err.${err.code}`;
       const localized = t(locale, key);
       if (localized) return localized;
-      return err.message || t(locale, 'err.generic');
+      return toFriendlyErrorMessage(err, locale);
     }
     return t(locale, 'err.generic');
   };

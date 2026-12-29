@@ -1,0 +1,70 @@
+name: luckplay-dev
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    mem_limit: 2600m
+    environment:
+      MYSQL_DATABASE: luckplay_dev
+      MYSQL_USER: luckplay
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/root
+      MYSQL_PASSWORD_FILE: /run/secrets/app
+      TZ: UTC
+    volumes:
+      - /data/luckplay/mysql:/var/lib/mysql
+      - /data/luckplay/secrets/root:/run/secrets/root:ro
+      - /data/luckplay/secrets/app:/run/secrets/app:ro
+      - ./mysql.cnf:/etc/mysql/conf.d/luckplay.cnf:ro
+    networks: [core]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 448m
+    command: ["redis-server","/run/redis.conf"]
+    volumes:
+      - /data/luckplay/secrets/redis.conf:/run/redis.conf:ro
+    tmpfs: ["/data"]
+    networks: [core]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q NOAUTH"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  nats:
+    image: nats:2-alpine
+    user: "10001:10001"
+    restart: unless-stopped
+    mem_limit: 512m
+    command: ["-c","/run/nats.conf"]
+    volumes:
+      - /data/luckplay/secrets/nats.conf:/run/nats.conf:ro
+      - /data/luckplay/jetstream:/data
+    networks: [bridge]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  edge:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    ports: ["127.0.0.1:8088:8080"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    networks: [edge]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+networks:
+  core: {internal: true}
+  bridge: {internal: true}
+  edge: {}

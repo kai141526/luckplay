@@ -22,17 +22,19 @@ type SKUFilter struct {
 }
 
 type SKUPagedFilter struct {
-	SiteCode      string
-	IPCode        string
-	SKUType       SKUType
-	Keyword       string
-	FMVMinMinor   *uint64
-	FMVMaxMinor   *uint64
-	IsGraded      string // "", "ALL", "true", "false"
-	GradeEntity   string
-	Page          int
-	PageSize      int
-	NowUTC        time.Time
+	Eligibility string
+	readyIDs    map[idgen.ID]bool
+	SiteCode    string
+	IPCode      string
+	SKUType     SKUType
+	Keyword     string
+	FMVMinMinor *uint64
+	FMVMaxMinor *uint64
+	IsGraded    string // "", "ALL", "true", "false"
+	GradeEntity string
+	Page        int
+	PageSize    int
+	NowUTC      time.Time
 }
 
 type DuplicateCheckFilter struct {
@@ -69,6 +71,7 @@ type Repository interface {
 	GetSKUByID(ctx context.Context, id idgen.ID) (SKU, error)
 	GetSKUsByIDs(ctx context.Context, ids []idgen.ID) ([]SKU, error)
 	ListSKUs(ctx context.Context, filter SKUFilter) ([]SKU, idgen.ID, error)
+	ListPickerCandidates(ctx context.Context, filter SKUPagedFilter) ([]idgen.ID, error)
 	ListSKUsPaged(ctx context.Context, filter SKUPagedFilter) ([]SKU, int64, error)
 	FindDuplicateSKUs(ctx context.Context, filter DuplicateCheckFilter) ([]SKU, error)
 

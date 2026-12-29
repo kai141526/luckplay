@@ -45,45 +45,20 @@ export function getSupportedMenuLocales(siteLanguages?: string[]): WebLocale[] {
   if (ordered.length === 0) {
     return ['th', 'en', 'zh-Hans', 'zh-Hant'];
   }
+  if (!ordered.includes('en')) ordered.push('en');
   return ordered;
 }
 
-// Initial locale precedence (§S1.4): URL ?lang= -> localStorage -> browser language -> site default -> 'en'
-export function resolveInitialLocale(siteLanguages?: string[], siteDefault?: string): WebLocale {
-  const allowed = getSupportedMenuLocales(siteLanguages);
-  const pickIfAllowed = (candidate: WebLocale | null): WebLocale | null =>
-    candidate && allowed.includes(candidate) ? candidate : null;
+// Only explicit choices override English. Browser and site defaults are not player preferences.
+export function urlLocale(): WebLocale | null {
+  try { return normalizeLocale(new URLSearchParams(window.location.search).get('lang')); }
+  catch { return null; }
+}
 
-  try {
-    const urlLang = new URLSearchParams(window.location.search).get('lang');
-    const fromUrl = pickIfAllowed(normalizeLocale(urlLang));
-    if (fromUrl) return fromUrl;
-  } catch {
-    // ignore URL parsing issues
-  }
-
-  try {
-    const cached = localStorage.getItem(LANG_STORAGE_KEY);
-    const fromCache = pickIfAllowed(normalizeLocale(cached));
-    if (fromCache) return fromCache;
-  } catch {
-    // ignore storage errors
-  }
-
-  try {
-    const navLangs = navigator.languages?.length ? navigator.languages : [navigator.language];
-    for (const nl of navLangs) {
-      const fromNav = pickIfAllowed(normalizeLocale(nl));
-      if (fromNav) return fromNav;
-    }
-  } catch {
-    // ignore navigator errors
-  }
-
-  const fromSite = pickIfAllowed(normalizeLocale(siteDefault));
-  if (fromSite) return fromSite;
-
-  return allowed.includes('en') ? 'en' : allowed[0];
+export function resolveInitialLocale(siteLanguages?: string[]): WebLocale {
+  let choice = urlLocale();
+  try { choice ??= normalizeLocale(localStorage.getItem(LANG_STORAGE_KEY)); } catch { /* private browsing */ }
+  return choice && getSupportedMenuLocales(siteLanguages).includes(choice) ? choice : 'en';
 }
 
 export function persistLocale(loc: WebLocale): void {

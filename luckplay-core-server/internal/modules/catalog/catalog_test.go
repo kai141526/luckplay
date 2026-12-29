@@ -281,6 +281,18 @@ func TestS21SitePriceApprovalAndExpiryGate(t *testing.T) {
 	}
 }
 
+type pickerSupply bool
+
+func (ready pickerSupply) LookupSKUSupplyBatch(_ context.Context, _ string, _ idgen.ID, ids []idgen.ID) (map[idgen.ID]SKUSupplySnapshot, error) {
+	out := map[idgen.ID]SKUSupplySnapshot{}
+	for _, id := range ids {
+		if ready {
+			out[id] = SKUSupplySnapshot{Ready: true, SelectedSource: "IN_VAULT", AvailableQty: 6}
+		}
+	}
+	return out, nil
+}
+
 func TestS25SKUPickerPaginationAndMultiFilters(t *testing.T) {
 	svc, _, now, op := setupCatalogTest(t)
 	ctx := context.Background()
@@ -399,6 +411,30 @@ func TestS25SKUPickerPaginationAndMultiFilters(t *testing.T) {
 	})
 	if err != nil || rawRes.Total != 2 {
 		t.Fatalf("expected 2 raw SKUs when is_graded=false, got total=%d err=%v", rawRes.Total, err)
+	}
+	// Only the oldest SKU has a photo. It must surface on page one after filtering.
+	svc.SetSupplyLookup(pickerSupply(true))
+	for _, tc := range []struct {
+		mode       string
+		total      int64
+		page, size int
+	}{{"eligible", 1, 1, 1}, {"ineligible", 11, 1, 10}, {"ineligible", 11, 2, 1}, {"all", 12, 2, 2}} {
+		res, err := svc.ListSKUsPaged(ctx, op, "TH", 0, SKUPagedFilter{IPCode: "PKM", Eligibility: tc.mode, Page: tc.page})
+		if err != nil || res.Total != tc.total || len(res.Items) != tc.size {
+			t.Fatalf("filter %+v: got %d/%d err=%v", tc, len(res.Items), res.Total, err)
+		}
+		for _, item := range res.Items {
+			if tc.mode != "all" && *item.GachaEligible != (tc.mode == "eligible") {
+				t.Fatalf("unexpected eligibility %s", item.SKUCode)
+			}
+		}
+	}
+	svc.SetSupplyLookup(pickerSupply(false))
+	if res, err := svc.ListSKUsPaged(ctx, op, "TH", 0, SKUPagedFilter{IPCode: "PKM", Eligibility: "eligible"}); err != nil || res.Total != 0 {
+		t.Fatalf("missing supply: %d %v", res.Total, err)
+	}
+	if _, err := svc.ListSKUsPaged(ctx, op, "TH", 0, SKUPagedFilter{Eligibility: "invalid"}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("bad mode: %v", err)
 	}
 	// Cross-site isolation: MY operator cannot query TH picker
 	myOp := adminauth.Operator{ID: 99, Username: "my_ops", AllowedSites: []string{"MY"}}

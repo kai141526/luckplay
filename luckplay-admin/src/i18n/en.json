@@ -8,5 +8,17 @@
   "top.noSite": "No authorized sites",
   "status.enabled": "Live",
   "status.disabled": "Disabled",
-  "status.verifying": "Verifying Zone 5 admin session..."
+  "status.verifying": "Verifying Zone 5 admin session...",
+  "unpublish.APPROVAL_CONFLICT": "Approval conflict. Check the refreshed list. Ask another operator to confirm a pending request or select an approved one.",
+  "unpublish.APPROVAL_EXPIRED": "Approval expired. Start a new request.",
+  "unpublish.APPROVAL_INVALID": "Invalid approval or changed status. Refresh and try again.",
+  "unpublish.COSIGN_DISTINCT_OPERATOR_REQUIRED": "A different operator must confirm this request.",
+  "unpublish.PACK_UNPUBLISH_INVALID_COSIGN": "Invalid approval. Check the site, version and unpublish mode.",
+  "unpublish.PACK_UNPUBLISH_COSIGN_REQUIRED": "Select a confirmed approval first.",
+  "unpublish.VERSION_CONFLICT": "The pack version changed. Refresh and try again.",
+  "unpublish.FORBIDDEN": "Check your site and role permissions.",
+  "unpublish.DEV_COSIGN_DISABLED": "Dual operator approval is disabled in this environment.",
+  "unpublish.CONFLICT": "Pack or approval status changed. Refresh and try again.",
+  "unpublish.FAILED": "Unable to complete the operation. Check your connection and approval status.",
+  "unpublish.DUPLICATE": "Request in progress. Do not submit twice."
 }

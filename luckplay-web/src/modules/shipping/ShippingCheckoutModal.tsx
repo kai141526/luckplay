@@ -1,3 +1,5 @@
+import { toFriendlyErrorMessage } from '../../shared/errorHandler';
+import { LpSelect } from '../../shared/LpSelect';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
@@ -72,7 +74,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
         if (def) setAddressId(def.id);
         else setAddressId('');
       })
-      .catch((err) => setQuoteErr(err instanceof ApiError ? err.message : String(err)));
+      .catch((err) => setQuoteErr(toFriendlyErrorMessage(err, locale)));
   }, [open, externalChannels, channelCode]);
 
   const fetchQuote = useCallback(async () => {
@@ -99,7 +101,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
         setZoneUnsupported(true);
         setQuoteErr(t(locale, 'shipping.zoneUnavailableMsg'));
       } else {
-        setQuoteErr(err instanceof ApiError ? err.message : String(err));
+        setQuoteErr(toFriendlyErrorMessage(err, locale));
       }
     } finally {
       setLoadingQuote(false);
@@ -145,7 +147,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
         setSubmitErr(t(locale, 'shipping.quoteStaleRefresh'));
         void fetchQuote();
       } else {
-        setSubmitErr(err instanceof ApiError ? err.message : String(err));
+        setSubmitErr(toFriendlyErrorMessage(err, locale));
       }
     } finally {
       setSubmitting(false);
@@ -224,8 +226,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
             </p>
           ) : (
             <>
-              <select
-                className="lp-select"
+              <LpSelect
                 style={{ width: '100%' }}
                 value={addressId}
                 onChange={(e) => setAddressId(e.target.value)}
@@ -236,7 +237,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
                     {a.is_default ? ` [${t(locale, 'shipping.defaultTag')}]` : ''}
                   </option>
                 ))}
-              </select>
+              </LpSelect>
               {selectedAddr && (
                 <div className="lp-muted" style={{ fontSize: '0.82rem', marginTop: 6 }}>
                   {selectedAddr.payload.address_line1}, {selectedAddr.payload.city},{' '}
@@ -262,8 +263,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
               {t(locale, 'shipping.voucherNoEligible')}
             </p>
           ) : (
-            <select
-              className="lp-select"
+            <LpSelect
               style={{ width: '100%' }}
               value={voucherId}
               disabled={loadingQuote || submitting}
@@ -275,7 +275,7 @@ export function ShippingCheckoutModal({ items, onClose, onManageAddresses, onCre
                   {v.title} ({v.voucher_no})
                 </option>
               ))}
-            </select>
+            </LpSelect>
           )}
         </div>
 

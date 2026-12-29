@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,12 +15,16 @@ import (
 // OTPStore persists short-lived 6-digit OTPs (5m TTL, max 5 failed attempts).
 // Production runs on RAM-only Redis (§5.9); MemoryOTPStore is for unit tests.
 type OTPStore interface {
+	DeleteTracked(ctx context.Context, key, delivery string) error
+	SaveTracked(ctx context.Context, key, code string, ttl time.Duration, maxAttempts int, delivery string) error
+	ConsumeTracked(ctx context.Context, key, code string) (string, error)
 	Save(ctx context.Context, key, code string, ttl time.Duration, maxAttempts int) error
 	VerifyAndConsume(ctx context.Context, key, code string) error
 	Delete(ctx context.Context, key string) error
 }
 
 type otpEntry struct {
+	delivery    string
 	code        string
 	attempts    int
 	maxAttempts int
@@ -42,7 +47,10 @@ func NewMemoryOTPStore(clock func() time.Time) *MemoryOTPStore {
 	}
 }
 
-func (s *MemoryOTPStore) Save(_ context.Context, key, code string, ttl time.Duration, maxAttempts int) error {
+func (s *MemoryOTPStore) Save(ctx context.Context, key, code string, ttl time.Duration, maxAttempts int) error {
+	return s.SaveTracked(ctx, key, code, ttl, maxAttempts, "")
+}
+func (s *MemoryOTPStore) SaveTracked(_ context.Context, key, code string, ttl time.Duration, maxAttempts int, delivery string) error {
 	if ttl <= 0 {
 		ttl = OTPTTL
 	}
@@ -52,7 +60,7 @@ func (s *MemoryOTPStore) Save(_ context.Context, key, code string, ttl time.Dura
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entries[key] = &otpEntry{
-		code:        code,
+		code: code, delivery: delivery,
 		attempts:    0,
 		maxAttempts: maxAttempts,
 		expiresAt:   s.clock().UTC().Add(ttl),
@@ -60,29 +68,33 @@ func (s *MemoryOTPStore) Save(_ context.Context, key, code string, ttl time.Dura
 	return nil
 }
 
-func (s *MemoryOTPStore) VerifyAndConsume(_ context.Context, key, code string) error {
+func (s *MemoryOTPStore) VerifyAndConsume(ctx context.Context, key, code string) error {
+	_, err := s.ConsumeTracked(ctx, key, code)
+	return err
+}
+func (s *MemoryOTPStore) ConsumeTracked(_ context.Context, key, code string) (string, error) {
 	now := s.clock().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	entry, ok := s.entries[key]
 	if !ok {
-		return ErrOTPExpired
+		return "", ErrOTPExpired
 	}
 	if !entry.expiresAt.After(now) {
 		delete(s.entries, key)
-		return ErrOTPExpired
+		return "", ErrOTPExpired
 	}
 	if subtle.ConstantTimeCompare([]byte(entry.code), []byte(code)) == 1 {
 		delete(s.entries, key)
-		return nil
+		return entry.delivery, nil
 	}
 	entry.attempts++
 	if entry.attempts >= entry.maxAttempts {
 		delete(s.entries, key)
-		return ErrOTPMaxAttempts
+		return "", ErrOTPMaxAttempts
 	}
-	return ErrOTPInvalid
+	return "", ErrOTPInvalid
 }
 
 func (s *MemoryOTPStore) Delete(_ context.Context, key string) error {
@@ -107,8 +119,9 @@ end
 local expected = redis.call("HGET", k, "code")
 local max_att = tonumber(redis.call("HGET", k, "max") or "5")
 if expected == provided then
+  local delivery = redis.call("HGET",k,"delivery") or ""
   redis.call("DEL", k)
-  return "OK"
+  return "OK:" .. delivery
 end
 local att = redis.call("HINCRBY", k, "attempts", 1)
 if att >= max_att then
@@ -126,6 +139,9 @@ func NewRedisOTPStore(client *redis.Client, prefix string) *RedisOTPStore {
 }
 
 func (s *RedisOTPStore) Save(ctx context.Context, key, code string, ttl time.Duration, maxAttempts int) error {
+	return s.SaveTracked(ctx, key, code, ttl, maxAttempts, "")
+}
+func (s *RedisOTPStore) SaveTracked(ctx context.Context, key, code string, ttl time.Duration, maxAttempts int, delivery string) error {
 	if ttl <= 0 {
 		ttl = OTPTTL
 	}
@@ -134,26 +150,33 @@ func (s *RedisOTPStore) Save(ctx context.Context, key, code string, ttl time.Dur
 	}
 	rk := s.prefix + key
 	pipe := s.client.TxPipeline()
-	pipe.HSet(ctx, rk, "code", code, "attempts", 0, "max", maxAttempts)
+	pipe.HSet(ctx, rk, "code", code, "attempts", 0, "max", maxAttempts, "delivery", delivery)
 	pipe.Expire(ctx, rk, ttl)
 	_, err := pipe.Exec(ctx)
 	return err
 }
 
 func (s *RedisOTPStore) VerifyAndConsume(ctx context.Context, key, code string) error {
+	_, err := s.ConsumeTracked(ctx, key, code)
+	return err
+}
+func (s *RedisOTPStore) ConsumeTracked(ctx context.Context, key, code string) (string, error) {
 	res, err := luaVerifyOTP.Run(ctx, s.client, []string{s.prefix + key}, code).Text()
 	if err != nil {
-		return err
+		return "", err
+	}
+	if strings.HasPrefix(res, "OK:") {
+		return strings.TrimPrefix(res, "OK:"), nil
 	}
 	switch res {
 	case "OK":
-		return nil
+		return "", nil
 	case "EXPIRED":
-		return ErrOTPExpired
+		return "", ErrOTPExpired
 	case "MAX_ATTEMPTS":
-		return ErrOTPMaxAttempts
+		return "", ErrOTPMaxAttempts
 	default:
-		return ErrOTPInvalid
+		return "", ErrOTPInvalid
 	}
 }
 
@@ -199,13 +222,13 @@ type RateLimiter interface {
 }
 
 type MemoryRateLimiter struct {
-	mu           sync.Mutex
-	policy       OTPRateLimitPolicy
-	clock        func() time.Time
-	ipHits       map[string][]time.Time
+	mu            sync.Mutex
+	policy        OTPRateLimitPolicy
+	clock         func() time.Time
+	ipHits        map[string][]time.Time
 	cooldownUntil map[string]time.Time
-	targetDaily  map[string][]time.Time
-	siteHourly   map[string][]time.Time
+	targetDaily   map[string][]time.Time
+	siteHourly    map[string][]time.Time
 }
 
 func NewMemoryRateLimiter(policy OTPRateLimitPolicy, clock func() time.Time) *MemoryRateLimiter {
@@ -389,4 +412,22 @@ func (l *RedisRateLimiter) CheckAndRecordOTPRequest(ctx context.Context, in OTPR
 		DeniedDimension: res[0],
 		RetryAfterSec:   retrySec,
 	}, nil
+}
+
+// A late failed send may only revoke its own challenge, never a successful resend.
+func (s *MemoryOTPStore) DeleteTracked(_ context.Context, key, delivery string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.entries[key]; e != nil && e.delivery == delivery {
+		delete(s.entries, key)
+	}
+	return nil
+}
+
+var deleteTracked = redis.NewScript(`
+if redis.call("HGET",KEYS[1],"delivery")==ARGV[1] then return redis.call("DEL",KEYS[1]) end
+return 0`)
+
+func (s *RedisOTPStore) DeleteTracked(ctx context.Context, key, delivery string) error {
+	return deleteTracked.Run(ctx, s.client, []string{s.prefix + key}, delivery).Err()
 }

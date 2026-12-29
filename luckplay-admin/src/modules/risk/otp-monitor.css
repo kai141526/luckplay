@@ -1,0 +1,109 @@
+﻿.otp-monitor nav,
+.otp-monitor .otp-day,
+.otp-monitor label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+.otp-monitor .otp-metrics,
+.otp-monitor .otp-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px;
+  margin: 16px 0;
+}
+.otp-monitor .otp-panels {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+}
+.otp-monitor section {
+  padding: 18px;
+  min-width: 0;
+  font-size: 13px;
+}
+.otp-monitor .otp-metrics b {
+  display: block;
+  font-size: 26px;
+  margin-top: 10px;
+}
+.otp-monitor label {
+  justify-content: space-between;
+}
+.otp-monitor input,
+.otp-monitor select {
+  width: 110px;
+  border-radius: 6px;
+  border: 1px solid #d7dfea;
+  padding: 7px;
+}
+.otp-monitor progress {
+  accent-color: #3061da;
+  flex: 1;
+}
+.otp-provider .otp-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.otp-provider .otp-row > div {
+  flex: 1;
+  min-width: 180px;
+}
+.otp-provider .otp-codes {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-height: 150px;
+  overflow: auto;
+  margin-top: 8px;
+}
+.otp-provider .otp-codes span {
+  background: #eff5ff;
+  color: #214fb6;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.otp-provider fieldset {
+  margin: 12px 0 0;
+  border: 0;
+  border-top: 1px solid #e2e8f0;
+  min-width: 0;
+}
+.otp-provider input[type='checkbox'] {
+  width: auto;
+}
+.otp-provider input[type='search'] {
+  width: 100%;
+}
+.otp-provider input[type='tel'],
+.otp-provider select {
+  width: min(100%, 240px);
+}
+.otp-provider .otp-code-list {
+  max-height: 320px;
+  overflow: auto;
+}
+.otp-provider .otp-code-list .otp-row {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 6px 0;
+}
+
+.otp-provider .otp-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 14px;
+  margin: 14px 0;
+}
+.otp-provider .otp-settings label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.otp-provider .otp-settings input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}

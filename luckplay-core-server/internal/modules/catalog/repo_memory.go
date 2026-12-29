@@ -245,6 +245,21 @@ func (r *MemoryRepository) GetSKUsByIDs(_ context.Context, ids []idgen.ID) ([]SK
 	return out, nil
 }
 
+func (r *MemoryRepository) ListPickerCandidates(_ context.Context, f SKUPagedFilter) ([]idgen.ID, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var ids []idgen.ID
+	for _, s := range r.skus {
+		if (s.OwnerSiteCode != f.SiteCode && s.OwnerSiteCode != "GLOBAL") || (f.IPCode != "" && s.IPCode != f.IPCode) || s.DisabledForGacha || strings.TrimSpace(s.FrontImageKey) == "" {
+			continue
+		}
+		if p, ok := r.prices[s.ID.String()+":"+f.SiteCode]; ok && EffectivePriceStatus(&p, f.NowUTC) == PricingStatusApproved {
+			ids = append(ids, s.ID)
+		}
+	}
+	return ids, nil
+}
+
 func (r *MemoryRepository) ListSKUsPaged(_ context.Context, f SKUPagedFilter) ([]SKU, int64, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -268,6 +283,9 @@ func (r *MemoryRepository) ListSKUsPaged(_ context.Context, f SKUPagedFilter) ([
 
 	matched := make([]SKU, 0)
 	for _, s := range r.skus {
+		if f.readyIDs != nil && f.readyIDs[s.ID] != (f.Eligibility == "eligible") {
+			continue
+		}
 		if f.SiteCode != "" && s.OwnerSiteCode != f.SiteCode && s.OwnerSiteCode != "GLOBAL" {
 			continue
 		}

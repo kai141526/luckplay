@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { adminFetch, type Site } from '../../app/api';
-import { buildSkuPickerQueryParams } from './helpers';
+import { buildSkuPickerQueryParams, type PickerEligibility } from './helpers';
 import { formatMinor, type PickerSKU, type SKUPagedResponse } from './types';
 
 interface PackSkuPickerModalProps {
@@ -26,6 +26,7 @@ export function PackSkuPickerModal({
   onClose,
   onApply,
 }: PackSkuPickerModalProps) {
+  const [eligibility, setEligibility] = useState<PickerEligibility>('eligible');
   const [keyword, setKeyword] = useState('');
   const [fmvMin, setFmvMin] = useState('');
   const [fmvMax, setFmvMax] = useState('');
@@ -49,6 +50,7 @@ export function PackSkuPickerModal({
   // Reset filters & selection when modal opens or IP changes
   useEffect(() => {
     if (!open) return;
+    setEligibility('eligible');
     setSelectedIds([]);
     setPage(1);
   }, [open, ipCode, site?.site_code, warehouseId]);
@@ -61,6 +63,7 @@ export function PackSkuPickerModal({
     const params = buildSkuPickerQueryParams({
       siteCode: site.site_code,
       warehouseId,
+      eligibility,
       ipCode,
       keyword,
       fmvMin,
@@ -91,7 +94,7 @@ export function PackSkuPickerModal({
     return () => {
       cancelled = true;
     };
-  }, [open, site?.site_code, warehouseId, ipCode, keyword, fmvMin, fmvMax, isGraded, gradeEntity, page, pageSize, decimals]);
+  }, [open, site?.site_code, warehouseId, ipCode, eligibility, keyword, fmvMin, fmvMax, isGraded, gradeEntity, page, pageSize, decimals]);
 
   if (!open) return null;
 
@@ -115,6 +118,7 @@ export function PackSkuPickerModal({
   }
 
   function resetFilters() {
+    setEligibility('eligible');
     setKeyword('');
     setFmvMin('');
     setFmvMax('');
@@ -163,8 +167,12 @@ export function PackSkuPickerModal({
       MISSING_FRONT_IMAGE: '缺少正面图',
       PRICE_UNRESOLVED_OR_EXPIRED: '缺核准价/已过期',
       SUPPLY_SOURCE_NOT_SELECTED: '未显式选源',
-      INSUFFICIENT_POOL_ALLOCATED_STOCK: '现货<=5禁入池',
+      INSUFFICIENT_POOL_ALLOCATED_STOCK: '可抽现货不足（≤5）',
       QUOTA_EXHAUSTED: '先挂配额耗尽',
+      NO_ACTIVE_QUOTA_REVISION: '未启用先挂配额',
+      QUOTA_REVISION_NOT_FOUND: '找不到当前配额版本',
+      SINGLETON_FORBIDDEN_IN_VENDING: '先挂配额仅剩 1 件',
+      INVALID_SUPPLY_SOURCE: '供给来源无效',
       QUOTA_REVISION_CLOSED: '配额修订已关闭',
     };
     const label = map[r.ineligible_reason ?? ''] ?? (r.ineligible_reason || '不可入池');
@@ -277,6 +285,20 @@ export function PackSkuPickerModal({
           </div>
         </div>
 
+        <div className="luka-actions-row" role="group" aria-label="入池状态" style={{ padding: '10px 16px 0' }}>
+          <span>入池状态</span>
+          {(['eligible', 'ineligible', 'all'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={`luka-btn sm${eligibility === value ? ' primary' : ''}`}
+              aria-pressed={eligibility === value}
+              onClick={() => updateFilter(() => setEligibility(value))}
+            >
+              {{ eligible: '可组包', ineligible: '不可组包', all: '全部' }[value]}
+            </button>
+          ))}
+        </div>
         <div className="luka-sku-picker-body">
           <div className={`luka-sku-picker-selbar${selectedIds.length > 0 ? ' has-selection' : ''}`}>
             <div className="luka-actions-row">
@@ -336,7 +358,13 @@ export function PackSkuPickerModal({
                 ) : rows.length === 0 ? (
                   <tr>
                     <td colSpan={7} style={{ textAlign: 'center', padding: 24, color: '#525252' }}>
-                      当前筛选条件下暂无归属「{ipDisplayName || ipCode}」的 SKU
+                      当前条件下「{ipDisplayName || ipCode}」暂无{eligibility === 'eligible' ? '可组包' : eligibility === 'ineligible' ? '不可组包' : ''} SKU
+                      {!error && eligibility !== 'all' && (
+                        <button type="button" className="luka-btn sm" style={{ marginLeft: 10 }}
+                          onClick={() => updateFilter(() => setEligibility('all'))}>
+                          查看全部状态
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ) : (

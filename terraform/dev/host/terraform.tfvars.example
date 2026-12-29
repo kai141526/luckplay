@@ -1,0 +1,2 @@
+# Copy to terraform.tfvars after verifying the official regional Ubuntu image.
+ami_id = "REPLACE_WITH_VERIFIED_THAILAND_UBUNTU_2404_AMI_ID"

@@ -16,6 +16,7 @@ import { CertTagInput } from '../../shared/CertTagInput';
 import { useAdminFeedback } from '../../shared/ConfirmProvider';
 import { HelpTip } from '../../shared/HelpTip';
 import { formatMinorMoney, parseMajorToMinor } from '../../shared/moneyUnits';
+import { SingleSkuPickerModal } from '../../shared/components/SingleSkuPickerModal';
 
 type WMSTab = 'inventory' | 'intake' | 'bins' | 'cert';
 
@@ -101,6 +102,7 @@ export function WarehousePage({ operator, perms, sites, activeSite }: WarehouseP
   // Intake form (idempotency_key is purely internal & auto-generated — never manually typed)
   const [intakeMode, setIntakeMode] = useState<'SPOT' | 'PREORDER_QUOTA'>('SPOT');
   const [intakeSkuId, setIntakeSkuId] = useState('');
+  const [skuPickerOpen, setSkuPickerOpen] = useState(false);
   const [intakeBinId, setIntakeBinId] = useState('');
   const [intakeRef, setIntakeRef] = useState(() => genRef('INT'));
   const [intakeIdemKey, setIntakeIdemKey] = useState(() => genAutoIdemKey('idem-spot'));
@@ -1126,29 +1128,34 @@ export function WarehousePage({ operator, perms, sites, activeSite }: WarehouseP
                     <span className="luka-label-row">
                       <span>商品 SKU</span>
                       <span className="luka-req">*</span>
+                      <HelpTip text="弹窗单选：支持卡名/SKU 模糊搜索、FMV 区间、评级形态/公司筛选与分页，大目录不再下拉卡死。" />
                     </span>
-                    <select
-                      className={`luka-select${intakeErrors.intakeSkuId ? ' is-invalid' : ''}`}
-                      value={intakeSkuId}
-                      onChange={(e) => {
-                        setIntakeSkuId(e.target.value);
-                        setIntakeCerts([]);
-                        setIntakeIdemKey(genAutoIdemKey(intakeMode === 'SPOT' ? 'idem-spot' : 'idem-qta'));
-                        if (intakeErrors.intakeSkuId) setIntakeErrors((p) => ({ ...p, intakeSkuId: '' }));
-                      }}
-                      required
+                    <button
+                      type="button"
+                      className={`luka-sku-pick-trigger${selectedIntakeSKU ? ' is-selected' : ''}${intakeErrors.intakeSkuId ? ' is-invalid' : ''}`}
+                      onClick={() => setSkuPickerOpen(true)}
                     >
-                      {skus.length === 0 ? (
-                        <option value="">暂无可用商品（请先在商品库建档）</option>
+                      {selectedIntakeSKU ? (
+                        <>
+                          {selectedIntakeSKU.front_image_url ? (
+                            <img src={selectedIntakeSKU.front_image_url} alt="" />
+                          ) : null}
+                          <span className="luka-sku-pick-name">
+                            <strong>{selectedIntakeSKU.display_name}</strong>
+                            <span className="luka-mono">
+                              {selectedIntakeSKU.sku_code}
+                              {selectedIntakeSKU.grade_entity ? ` · ${selectedIntakeSKU.grade_entity}` : ''}
+                            </span>
+                          </span>
+                          <span className="l-badge blue">更换</span>
+                        </>
                       ) : (
-                        skus.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            [{s.sku_type}] {s.sku_code} · {s.display_name}
-                            {s.grade_entity ? ` (${s.grade_entity})` : ''}
-                          </option>
-                        ))
+                        <>
+                          <span className="luka-sku-pick-placeholder">点击选择 SKU...</span>
+                          <span className="l-badge blue">选择</span>
+                        </>
                       )}
-                    </select>
+                    </button>
                     {intakeErrors.intakeSkuId && <span className="luka-field-err">{intakeErrors.intakeSkuId}</span>}
                   </label>
 
@@ -2196,6 +2203,22 @@ export function WarehousePage({ operator, perms, sites, activeSite }: WarehouseP
           </form>
         </div>
       )}
+
+      <SingleSkuPickerModal
+        open={skuPickerOpen}
+        site={currentSite}
+        warehouseId={selectedWhId || undefined}
+        selectedId={intakeSkuId || undefined}
+        title="选择入库商品 SKU（单选 · 分页筛选）"
+        onClose={() => setSkuPickerOpen(false)}
+        onApply={(picked) => {
+          setIntakeSkuId(picked.id);
+          setIntakeCerts([]);
+          setIntakeIdemKey(genAutoIdemKey(intakeMode === 'SPOT' ? 'idem-spot' : 'idem-qta'));
+          if (intakeErrors.intakeSkuId) setIntakeErrors((p) => ({ ...p, intakeSkuId: '' }));
+          setSkuPickerOpen(false);
+        }}
+      />
     </div>
   );
 }

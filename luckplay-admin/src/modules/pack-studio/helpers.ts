@@ -1,3 +1,4 @@
+import { t, type AdminLocale } from '../../i18n';
 import type {
   AutofillDraftItem,
   AutofillMode,
@@ -5,12 +6,62 @@ import type {
   DraftTier,
   MarginProofSite,
   PricingMode,
+  UnpublishMode,
   WeightMode,
 } from './types';
 
 export const TOTAL_WEIGHT_1E8 = 100_000_000;
 
+/**
+ * 卡包下架双签的规范化签名串（前端发起 1签 与「同参数待复核单检测」共用）。
+ * 与后端 killswitch.CoSignTarget 的 digest 语义对应：同卡包 + 同停售模式 + 同站点集合 → 同一串；
+ * 任何参数变化都会改变 dest_hash，后端才允许另发起一单。
+ */
+export function buildUnpublishCanonical(packId: string, mode: UnpublishMode, selectedSites: string[]): string {
+  const normSites =
+    mode === 'EMERGENCY_HALT'
+      ? []
+      : Array.from(new Set(selectedSites.map((s) => s.trim().toUpperCase()).filter(Boolean))).sort();
+  return `PACK_UNPUBLISH|${packId}|${mode}|${normSites.join(',')}`;
+}
+
+/**
+ * 审批单过期判定（纯函数）：expires_at 为后端 UTC ISO 串，nowMs 为当前 epoch 毫秒。
+ * 扫描器落库前，前端按校准后的服务端时间判断。
+ */
+export function isApprovalExpired(expiresAt: string, nowMs: number): boolean {
+  const t = new Date(expiresAt).getTime();
+  return Number.isFinite(t) && t <= nowMs;
+}
+
+export function matchesUnpublishApproval(
+  row: { site_code: string; target_order_id: string; amount_minor: number; currency: string; dest_hash: string },
+  site: string, packId: string, version: number, hash: string,
+): boolean {
+  return !!hash && row.site_code === site && row.target_order_id === packId && row.dest_hash === hash &&
+    row.amount_minor === Math.max(1, version) && row.currency === 'USD';
+}
+
+export function approvalStatusAt(a: { status: string; expires_at: string }, nowMs: number): string {
+  if ((a.status === 'PENDING_CHECKER' || a.status === 'APPROVED') && isApprovalExpired(a.expires_at, nowMs)) {
+    return 'EXPIRED';
+  }
+  return a.status;
+}
+
+/**
+ * 审批单 ID 输入归一化：兼容整串审批单号（APR- 前缀，大小写不敏感）与纯数字 ID，
+ * 去除首尾/内部空白；非法输入返回空串，由调用方报错提示。
+ */
+export function normalizeApprovalId(raw: string): string {
+  const trimmed = raw.trim().replace(/^APR[\s-]*/i, '').replace(/\s+/g, '');
+  return /^\d+$/.test(trimmed) ? trimmed : '';
+}
+
+export type PickerEligibility = 'eligible' | 'ineligible' | 'all';
+
 export interface SkuPickerQueryInput {
+  eligibility?: PickerEligibility;
   siteCode: string;
   warehouseId?: string;
   ipCode?: string;
@@ -52,6 +103,7 @@ export interface PoolDraftItemState {
 export function buildSkuPickerQueryParams(input: SkuPickerQueryInput): URLSearchParams {
   const params = new URLSearchParams();
   params.set('site_code', input.siteCode);
+  if (input.eligibility) params.set('eligibility', input.eligibility);
   if (input.warehouseId) params.set('warehouse_id', input.warehouseId);
   if (input.ipCode) params.set('ip_code', input.ipCode);
   if (input.keyword && input.keyword.trim()) params.set('keyword', input.keyword.trim());
@@ -428,4 +480,12 @@ export function rebalanceManualWeightsTo1e8(
     items: next,
     message: `已按比例平账至 ${unlockedIdxs.length} 张未锁定 SKU，总票权严格闭合 100,000,000！`,
   };
+}
+
+export function unpublishErrorMessage(locale: AdminLocale, code: string): string {
+  if (code === 'SITE_FORBIDDEN') code = 'FORBIDDEN';
+  if (code.startsWith('DUPLICATE_SUBMIT_')) code = 'DUPLICATE';
+  const key = 'unpublish.' + code;
+  const message = t(locale, key);
+  return message === key ? t(locale, 'unpublish.FAILED') : message;
 }

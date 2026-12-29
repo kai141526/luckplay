@@ -117,3 +117,22 @@ func TestMiddlewareAndEnvelope(t *testing.T) {
 		}
 	})
 }
+
+func TestUnknownPlayerErrorDoesNotLeak(t *testing.T) {
+	for _, path := range []string{"/api/v1/account/profile", "/api/v1/admin/example"} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", path, nil)
+		WriteError(w, r, 422, "UNEXPECTED", "raw internal details")
+		var env Envelope
+		if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+			t.Fatal(err)
+		}
+		if path == "/api/v1/admin/example" {
+			if env.Message != "raw internal details" {
+				t.Fatal(env)
+			}
+		} else if env.Message != DefaultPublicInternalMsg {
+			t.Fatal(env)
+		}
+	}
+}

@@ -28,7 +28,7 @@
       top24h: '24H 顶级命中', livePulls: '实时开包动态', liveRealOnly: '真实开包',
       howTitle: '如何透明开包与履约',
       s1t: '挑选实体 TCG 卡包', s1d: '每张入池卡牌公开核准 FMV 与单 SKU 精确 1 亿票段概率。',
-      s2t: '100% 离线公平验真', s2d: '开包前锁定服务端种子哈希与卡池 PoolHash，随时复算校验。',
+      s2t: '公平验真', s2d: '通过拆卡编号核对开奖票号和抽到的卡，无需额外设置。',
       s3t: '藏品自由处置', s3d: '抽中即入库，随时 90% 卖回余额、85% 现金折现或合箱包邮寄送。',
       faqTitle: '常见问题 FAQ', backLobby: '返回卡包大厅',
       oddsTitle: '奖池单卡精确概率明细', ticketTable: '查看票段表',
@@ -92,8 +92,8 @@
   };
 
   function tr(key) {
-    var d = I18N[state.locale] || I18N['zh-Hans'];
-    return d[key] || I18N['zh-Hans'][key] || key;
+    var d = I18N[state.locale] || I18N.en;
+    return d[key] || I18N.en[key] || key;
   }
 
   // Matches real GET /api/v1/public/ips (PKM & OP seeded with 4 langs; OTHER has en + zh-Hans -> falls back to EN on Thai)
@@ -197,7 +197,7 @@
 
   var FAQS = [
     { q: '为什么卡包页面只展示每张卡的精确概率？', a: '平台主打透明的单 SKU 概率机制：奖池内每一张入池卡牌都对应唯一的 1 亿票段区间与 4 位小数精确概率，不以模糊的档位汇总混淆视线。' },
-    { q: '如何验证我抽出的卡牌绝对公平、未被篡改？', a: '每次开包前系统已锁定服务端种子哈希（ServerSeed Hash）与当期卡池版本哈希（PoolHash），您可随时在「公平验真」弹窗中导出 JSON 本地复算。' },
+    { q: '如何验证开包结果？', a: '在订单的「拆卡记录」中点击「公平验真」，确认拆卡编号后点击「去验证」。浏览器会核对平台承诺、票号和商品。个人随机码已自动设置，无需手动修改。' },
     { q: '抽中的卡牌支持哪些处置方式？', a: '卡牌进入您的藏品库后，可随时选择：1) 保留收藏；2) 90% FMV 一键卖回游戏余额；3) 85% FMV 折现提现至泰国银行卡/USDT；4) 申请合箱保价寄送实体卡。' },
     { q: '为什么先挂配额卡也能发货？', a: '对于高价值稀缺评级卡，平台支持先挂配额模式并承诺履约 SLA，确认发货后由专业采购团队按评级标准采购并验真合箱寄出。' },
   ];
@@ -214,7 +214,12 @@
 
   var initR = initialRoute();
   var state = {
-    locale: 'zh-Hans',
+    locale: (function () {
+      try {
+        var lang = new URLSearchParams(location.search).get('lang') || localStorage.getItem('luckplay_demo_locale');
+        return Object.hasOwn(I18N, lang) ? lang : 'en';
+      } catch { return 'en'; }
+    })(),
     theme: 'dark',
     page: initR.page, // packs | pack | vault | rewards | cashier | orders
     activePackId: initR.packId,
@@ -227,7 +232,7 @@
     balance: 1850.00,
     drawerOpen: false,
     bellOpen: false,
-    fairnessOpen: false,
+    fairnessOpen: location.hash === '#fairness',
     inspectItem: null,
     inspectBack: false,
     revealState: null, // { items, isDemo, pack }
@@ -237,8 +242,8 @@
     checkinClaimed: false,
     toast: '',
     vault: [
-      { id: 'v-1', sku: SKUS.s5, ticket: 1204882, packName: 'Crown Chase Gold', pulledAt: '今天 14:12', status: 'KEPT' },
-      { id: 'v-2', sku: SKUS.s7, ticket: 4882910, packName: 'Pokémon Raw & Graded', pulledAt: '昨天 21:08', status: 'KEPT' },
+      { id: 'v-1', sku: SKUS.s9, ticket: 39272870, packName: 'Crown Chase Gold', pulledAt: '今天 14:12', status: 'KEPT' },
+      { id: 'v-2', sku: SKUS.s16, ticket: 57798298, packName: 'One Piece Yonko Manga', pulledAt: '昨天 21:08', status: 'KEPT' },
     ],
     notifications: [
       { id: 'wn-1', title: '欢迎体验新版单卡精确概率展示', body: '所有卡包已切换为单 SKU 精确概率公开模式，点击任意卡包可查看 1 亿票段映射。', time: '刚刚', read: false },
@@ -279,18 +284,189 @@
     document.documentElement.lang = state.locale;
   }
 
-  function runDraw(pack, isDemo) {
+  // Prototype only. All records and seed changes stay in this tab.
+  const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+  const randomCode = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+  const encode = s => new TextEncoder().encode(s);
+  const digest = async s => hex(await crypto.subtle.digest('SHA-256', encode(s)));
+  async function ticketFor(key, code, nonce) {
+    const k = await crypto.subtle.importKey('raw', encode(key), {name:'HMAC',hash:'SHA-256'}, false, ['sign']);
+    for (let i=0; i<1000; i++) {
+      const msg = code + ':' + nonce + (i ? ':' + i : '');
+      const d = new DataView(await crypto.subtle.sign('HMAC', k, encode(msg)));
+      const v = (d.getUint32(0) >>> 11) * 4294967296 + d.getUint32(4);
+      if (v < 9007199200000000) return v % T1E8 + 1;
+    }
+    throw Error('无法计算票号');
+  }
+  let personal = 'LP-demo-7H2K';
+  let round = {key:'16e5de8ecc0025ab443abd580d4860ccd89c44cdb4fc2566', hash:'bb5a00b8ec0a0f48e6d0d867c66b9a4937114148391f51df8a3692bf54043783', next:1};
+  const previous = {key:'685d80f12aa09b52c753311ba774895052afb23c5b984229', hash:'213e3c81e23dc4f214d37c492580e517614e6e2aab0389dbe9c59b89e720bfcc', revealed:true,next:1,ended:'昨天 21:10'};
+  function record(v, pack, batch, nonce, no, code) {
+    return Object.assign(v, {pack, batch, nonce, no, code, version:pack.version});
+  }
+  record(state.vault[0], PACKS[0], round, 0, 'DRW-DEMO-1028', personal);
+  record(state.vault[1], PACKS[2], previous, 0, 'DRW-DEMO-1027', personal);
+  let chosen = null, ticketsOnly = false, busy = false, drawing = false;
+  const group = v => state.vault.filter(x => x.no === v.no).sort((a,b)=>a.nonce-b.nonce);
+  const fairLink = v => '<button class="fv-link" data-fair-id="'+esc(v.id)+'">公平验真 ↗</button>';
+  function openFair(v) {
+    ticketsOnly = false;
+    chosen = null; orderInput = v?.no || ''; showingHistory = false; rotationNote = '';
+    state.fairnessOpen = true;
+    state.drawerOpen = false;
+    render();
+  }
+  function fairItem(v) {
+    return '<img src="'+esc(v.sku.img)+'" alt=""><span class="fv-info"><strong>'+esc(v.sku.name)+'</strong><small>'+esc(v.packName)+' · v'+v.version+'</small></span>';
+  }
+  const historyRounds = [previous];
+  let orderInput = '', showingHistory = false, rotationNote = '';
+  async function rotateRound(batch) {
+    if (batch !== round || batch.revealed) return;
+    const key = randomCode(24);
+    const hash = await digest(key);
+    batch.revealed = true;
+    batch.ended = new Date().toLocaleString('zh-CN',{hour12:false});
+    historyRounds.unshift(batch);
+    round = {key,hash,next:0};
+    rotationNote = '已揭晓第 ' + historyRounds.length + ' 轮，共 ' + batch.next + ' 抽。新一轮从 0 抽开始。';
+  }
+  function seedPanel() {
+    return '<details class="fv-fold" id="fv-seeds" '+(showingHistory?'open':'')+'><summary>服务器种子与轮换历史 <small>本轮 '+round.next+' 抽</small></summary>'+
+      '<p>每开一包记 1 抽，五连抽记 5 抽。轮换会公开旧种子，保留原有记录，新种子从 0 抽开始。</p>'+
+      '<div class="fv-seed-box"><div class="fv-label">第 '+(historyRounds.length+1)+' 轮 · 使用中 <b>'+round.next+' 抽</b></div>'+
+      '<small>当前种子保密，仅展示开奖前的承诺摘要（SHA-256）</small><code>'+round.hash+'</code>'+
+      '<button class="lp-btn lp-btn-secondary" id="fv-rotate">轮换并揭晓旧服务器种子</button></div>'+
+      '<div class="fv-label">最近揭晓的种子（最多 30 轮） <small>共 '+historyRounds.length+' 轮</small></div>'+
+      historyRounds.slice(0,30).map((r,i)=>'<details class="fv-past" '+(showingHistory && i===0?'open':'')+'><summary>第 '+(historyRounds.length-i)+' 轮 · '+r.next+' 抽 <small>'+esc(r.ended)+'</small></summary>'+
+        '<small>已揭晓的服务器种子</small><code>'+r.key+'</code><small>开奖前的承诺摘要（SHA-256）</small><code>'+r.hash+'</code></details>').join('')+'</details>';
+  }
+  function orderHint() {
+    const item = state.vault.find(v=>v.no===orderInput.trim().toUpperCase());
+    if (!orderInput.trim()) return '从「拆卡记录」进入可自动填入单号，也可在这里粘贴其他拆卡编号。';
+    if (!item) return '请输入当前演示中的 DRW 拆卡编号。';
+    return item.batch.revealed ? '本单的服务器种子已揭晓，可以直接复算。' :
+      '验证此单将同时轮换并揭晓本轮服务器种子。不会重新抽卡，也不影响藏品和余额。';
+  }
+  function fairBody() {
+    const actions = '<details class="fv-fold"><summary>公平验真是怎么做的？</summary><p>开包前，平台先公布服务器种子的摘要。服务器种子、个人随机码和开奖序号共同决定票号，每张卡对应一段票号。</p><p>浏览器会核对已揭晓的种子与摘要，重算票号，再检查票号对应的卡。抽数用于核对每轮记录，本身不能证明开奖公平。</p></details>'+
+      seedPanel()+
+      '<details class="fv-fold"><summary>高级验证设置</summary><p>系统已自动设置个人随机码。修改只影响后续开包，不会提高中奖概率，也不会清零本轮抽数。</p>'+
+      '<label for="fv-code">个人随机码（可选）</label><div class="fv-form"><input id="fv-code" maxlength="64" value="'+esc(personal)+'"><button id="fv-random">随机生成</button></div>'+
+      '<button class="lp-btn lp-btn-secondary" id="fv-save">保存修改</button> <small id="fv-msg" role="status"></small></details>';
+    let content = '<div class="fv-label"><label for="fv-order">拆卡编号</label><button class="fv-link" id="fv-orders">前往拆卡记录 ↗</button></div>'+
+      '<div class="fv-form"><input id="fv-order" autocomplete="off" spellcheck="false" maxlength="64" placeholder="输入或粘贴 DRW 开头的拆卡编号" value="'+esc(orderInput)+'"><button id="fv-clear">清空</button></div>'+
+      '<p class="fv-note" id="fv-hint">'+orderHint()+'</p><button class="lp-btn lp-btn-primary fv-main" id="fv-check" '+(!orderInput.trim()?'disabled':'')+'>去验证</button>'+
+      '<small role="status" id="fv-feedback">'+esc(rotationNote)+'</small>';
+    if (chosen) {
+      const items = group(chosen), ok = items.every(v=>v.check.ok);
+      content += '<div id="fv-result">'+
+        '<div role="status" class="fv-status '+(ok?'':'fv-bad')+'"><strong>'+(ok?'✓　验证结果一致':'请核对异常记录')+'</strong><small>'+(ok?'平台承诺摘要、开奖票号和命中商品均与记录一致。':'有记录未通过核对，请保留订单信息。')+'</small></div>'+
+        '<div class="fv-label">拆卡编号 <small>'+esc(chosen.no)+'</small></div>'+
+        items.map(v=>{
+          const r = v.check;
+          return '<section class="fv-card"><div class="fv-row">'+fairItem(v)+'<strong>'+fmtMoney(v.sku.fmv)+'</strong></div>'+
+          (r ? '<div class="fv-numbers"><span>原始票号<b>'+fmtNum(v.ticket)+'</b></span><span>重算票号<b>'+fmtNum(r.ticket)+'</b></span></div>'+
+            '<details class="fv-tech"><summary>查看验证详情</summary><p>平台承诺摘要 '+(r.hashOK?'一致':'不一致')+' · 票号 '+(r.ticket===v.ticket?'一致':'不一致')+' · 商品 '+(r.hitOK?'一致':'不一致')+'</p><p>重算命中　'+esc(r.hit?.sku.name || '无匹配')+'<br>票号区间　'+(r.hit?fmtNum(r.hit.start)+' – '+fmtNum(r.hit.end)+' · '+r.hit.pctStr:'—')+'</p><p>本单个人随机码　'+esc(v.code)+'<br>开奖序号　'+v.nonce+'</p>平台承诺摘要 · SHA-256<code>'+v.batch.hash+'</code>已揭晓的服务器种子<code>'+v.batch.key+'</code></details>' : '')+'</section>';
+        }).join('')+
+        '<button class="lp-btn lp-btn-secondary fv-main" id="fv-done">完成</button></div>';
+    }
+    return '<div class="lp-modal-backdrop" id="fair-backdrop"><div role="dialog" aria-modal="true" aria-label="公平验真" class="lp-fairness-modal fv"><header><span>'+SHIELD_SVG+'</span><h3>公平验真</h3><small>演示数据</small><button class="lp-icon-btn" id="fair-close" aria-label="关闭">✕</button></header>'+content+actions+'</div></div>';
+  }
+  function bindFair() {
+    document.querySelectorAll('[data-fair-id]').forEach(b=>b.onclick=()=>openFair(state.vault.find(v=>v.id===b.dataset.fairId)));
+    const by = id => document.getElementById(id);
+    document.querySelectorAll('[data-copy-order]').forEach(b=>b.onclick=async()=>{
+      try { await navigator.clipboard.writeText(b.dataset.copyOrder); b.textContent='已复制'; }
+      catch { const r=document.createRange();r.selectNodeContents(b.previousElementSibling);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);b.textContent='请手动复制'; }
+    });
+    if (!by('fv-code')) return;
+    const input=by('fv-order'), feedback=by('fv-feedback');
+    by('fv-orders').onclick=()=>{
+      state.inspectItem=null; state.fairnessOpen=false; state.page='orders'; render(); window.scrollTo(0,0);
+    };
+    input.oninput=()=>{
+      orderInput=input.value; chosen=null; rotationNote='';
+      by('fv-result')?.remove(); feedback.textContent='';
+      by('fv-hint').textContent=orderHint();
+      by('fv-check').disabled=!orderInput.trim();
+    };
+    by('fv-clear').onclick=()=>{input.value='';input.oninput();input.focus();};
+    input.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing) by('fv-check').click();};
+    by('fv-rotate').onclick=async function(){
+      if (busy || drawing) return;
+      busy=true;this.disabled=true;
+      try {
+        await rotateRound(round);
+        showingHistory=true;
+        if (this.isConnected) render();
+      } catch {this.disabled=false;feedback.textContent='轮换失败，请用 localhost 或 HTTPS 打开演示。';}
+      finally {busy=false;}
+    };
+    if (by('fv-done')) by('fv-done').onclick = ()=>by('fair-close').click();
+    by('fv-random').onclick = ()=>{by('fv-code').value=randomCode(8);by('fv-msg').textContent='尚未保存';};
+    by('fv-code').oninput = ()=>by('fv-msg').textContent='尚未保存';
+    by('fv-save').onclick = ()=>{
+      const s=by('fv-code').value.trim();
+      if (!/^[!-~]{1,64}$/.test(s)) {by('fv-msg').textContent='请输入 1–64 个半角可见字符，不含空格';return;}
+      personal=s;
+      by('fv-msg').textContent='已保存，仅用于本页后续开包';
+    };
+    if (by('fv-check')) by('fv-check').onclick = async function () {
+      if (busy || drawing) return;
+      const target=state.vault.find(v=>v.no===orderInput.trim().toUpperCase());
+      if (!target) { feedback.textContent='找不到这笔演示订单，请从拆卡记录复制编号。'; input.focus(); return; }
+      orderInput=target.no;
+      showingHistory=false; rotationNote='';
+      input.disabled=true; by('fv-clear').disabled=true;
+      busy=true;this.disabled=true;this.textContent='正在核对…';
+      try {
+        const batch=target.batch;
+        const hashOK=(await digest(batch.key))===batch.hash;
+        if (!batch.revealed) await rotateRound(batch);
+        for(const v of group(target)) {
+          const ticket=await ticketFor(batch.key,v.code,v.nonce);
+          const hit=v.pack.pool.find(r=>ticket>=r.start && ticket<=r.end);
+          const hitOK=hit?.sku.id===v.sku.id;
+          v.check={ticket,hit,hashOK,hitOK,ok:hashOK && hitOK && ticket===v.ticket};
+        }
+        if (this.isConnected && state.fairnessOpen) {chosen=target;render();}
+      } catch {
+        input.disabled=false;by('fv-clear').disabled=false;this.disabled=false;this.textContent='重新验证';
+        showToast('当前浏览器无法复算，请使用 localhost 或 HTTPS 打开原型。','warning');
+      } finally {busy=false;}
+    };
+  }
+  document.addEventListener('keydown',e=>{
+    if (e.key==='Escape' && state.fairnessOpen) document.getElementById('fair-close')?.click();
+  });
+
+  async function runDraw(pack, isDemo) {
+    if (drawing || busy) return;
     var totalCost = pack.price * state.drawQty;
     if (!isDemo) {
       if (state.balance < totalCost) {
         showToast('余额不足（需要 ' + fmtMoney(totalCost) + '），请先前往充值中心。', 'warning');
         return;
       }
+    }
+    const batch = round, code = personal, qty = state.drawQty;
+    const no = 'DRW-DEMO-' + Date.now();
+    let tickets;
+    drawing = true;
+    try {
+      tickets = await Promise.all(Array.from({length:qty}, (_,i)=> isDemo ? Math.floor(Math.random()*T1E8)+1 : ticketFor(batch.key,code,batch.next+i)));
+    } catch {
+      showToast('请通过 localhost 或 HTTPS 打开原型后再开包。','warning');
+      return;
+    } finally { drawing=false; }
+    if (!isDemo) {
       state.balance = Math.round((state.balance - totalCost) * 100) / 100;
     }
     var results = [];
-    for (var i = 0; i < state.drawQty; i++) {
-      var ticket = Math.floor(Math.random() * T1E8) + 1;
+    for (var i = 0; i < qty; i++) {
+      var ticket = tickets[i];
       var hit = pack.pool[pack.pool.length - 1];
       for (var j = 0; j < pack.pool.length; j++) {
         if (ticket >= pack.pool[j].start && ticket <= pack.pool[j].end) { hit = pack.pool[j]; break; }
@@ -298,6 +474,7 @@
       var rec = { id: 'pull-' + Date.now() + '-' + i, sku: hit.sku, pctStr: hit.pctStr, ticket: ticket, packName: pack.name, pulledAt: '刚刚', status: 'KEPT' };
       results.push(rec);
       if (!isDemo) {
+        record(rec, pack, batch, batch.next++, no, code);
         state.vault.unshift(rec);
         LIVE_PULLS.unshift({ id: 'lv-' + Date.now() + '-' + i, sku: hit.sku, uid: 'u_you88', packId: pack.id, packName: pack.name });
         if (LIVE_PULLS.length > 10) LIVE_PULLS.pop();
@@ -310,6 +487,8 @@
         items: results,
         isDemo: isDemo,
         locale: state.locale,
+        onVerify: isDemo ? null : function () { openFair(results[0]); },
+        verifyLabel: tr('fairness'),
         onSellBack: function (vid) {
           var item = state.vault.find(function (x) { return x.id === vid; });
           if (!item || item.status === 'SOLD_BACK') return;
@@ -597,7 +776,7 @@
                 var slots = (v.sku.type || '').indexOf('评级') !== -1 ? 5 : 1;
                 return '<div class="lp-demo-vault-row' + (checked ? ' is-checked' : '') + '">' +
                   '<input type="checkbox" data-vault-chk="' + esc(v.id) + '"' + (checked ? ' checked' : '') + '>' +
-                  '<button type="button" style="border:0;background:transparent;padding:0;cursor:pointer" data-inspect-sku="' + esc(v.sku.id) + '" data-inspect-note="' + esc(v.packName + ' · #' + fmtNum(v.ticket)) + '" title="3D 检视">' +
+                  '<button type="button" style="border:0;background:transparent;padding:0;cursor:pointer" data-vault-id="' + esc(v.id) + '" data-inspect-sku="' + esc(v.sku.id) + '" data-inspect-note="' + esc(v.packName + ' · #' + fmtNum(v.ticket)) + '" title="3D 检视">' +
                     '<img src="' + esc(v.sku.img) + '" alt="" style="width:52px;height:70px;object-fit:contain;border-radius:6px;display:block">' +
                   '</button>' +
                   '<div style="min-width:0">' +
@@ -712,14 +891,13 @@
         '</div>' +
       '</div>';
     }
-    return '<div class="lp-card" style="padding:20px"><div>运费支付 · 已过期，等待查证</div><h1>' + esc(tr('orders')) + '</h1><p class="lp-muted" style="margin:4px 0 14px">展示全部开包单号、公平验真票号、卖回/折现与物流合箱记录。</p>' +
-      '<div style="display:grid;gap:8px">' + state.vault.slice(0, 8).map(function (v) {
-        return '<div class="lp-demo-vault-row" style="grid-template-columns:52px minmax(0,1fr) auto;margin-bottom:0">' +
-          '<img src="' + esc(v.sku.img) + '" alt="" style="width:46px;height:62px;object-fit:contain;border-radius:6px">' +
-          '<div style="min-width:0"><strong>' + esc(v.sku.name) + '</strong><div class="lp-muted mono" style="font-size:12px">' + esc(v.packName) + ' · 票号 #' + fmtNum(v.ticket) + ' · ' + esc(v.pulledAt) + '</div></div>' +
-          '<div style="text-align:right"><strong class="num">' + fmtMoney(v.sku.fmv) + '</strong><div style="font-size:11.5px;margin-top:2px" class="lp-muted">' + (v.status === 'SOLD_BACK' ? '已 90% 卖回' : '藏品库持有') + '</div></div>' +
-        '</div>';
-      }).join('') + '</div></div>';
+    const uniqueOrders = Array.from(new Map(state.vault.map(v=>[v.no,v])).values());
+    return '<div class="lp-card" style="padding:20px"><h1>'+esc(tr('orders'))+'</h1>'+
+      '<h2 class="fv-orders-title">拆卡记录</h2>'+
+      uniqueOrders.map(v=>'<div class="fv-order-row"><img src="'+esc(v.sku.img)+'" alt="">'+
+        '<div><strong>'+esc(v.packName)+'</strong><small>'+group(v).length+' 抽 · v'+v.version+' · '+esc(v.pulledAt)+'</small>'+
+        '<div class="fv-copy"><span>'+esc(v.no)+'</span><button class="fv-link" data-copy-order="'+esc(v.no)+'">复制</button></div></div>'+
+        fairLink(v)+'</div>').join('')+'<p class="lp-muted">运费支付 · 已过期，等待查证</p></div>';
   }
 
   var FLIP_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8m0 5v1a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6"/><path d="M3.7 9.4C2.6 10 2 10.8 2 11.6 2 14 6.5 16 12 16s10-2 10-4.4c0-.7-.5-1.4-1.3-2m-10 3.6 3 2.8-3 2.6"/></svg>';
@@ -762,6 +940,7 @@
           '</div>' +
           '<div class="lp-vi-info">' +
             '<div class="lp-vi-value-row"><span class="lp-vi-fmv-lbl">FMV</span><strong class="lp-vi-fmv-val num' + (tier === 'chase' ? ' is-chase' : '') + '">' + fmtMoney(sku.fmv) + '</strong></div>' +
+            (it.vault ? '<div class="lp-vi-foot-row"><span class="lp-muted">开包单号　' + esc(it.vault.no) + '</span>' + fairLink(it.vault) + '</div>' : '') +
             (it.note || it.packId
               ? '<div class="lp-vi-foot-row">' +
                   (it.note ? '<p class="lp-vi-note">' + esc(it.note) + '</p>' : '') +
@@ -787,7 +966,8 @@
         '</div>' +
       '</div></div>';
     }
-    if (state.fairnessOpen) {
+    if (state.fairnessOpen && !ticketsOnly) html += fairBody();
+    if (state.fairnessOpen && ticketsOnly) {
       var curPack = PACKS.find(function (p) { return p.id === state.activePackId; }) || PACKS[0];
       html += '<div class="lp-modal-backdrop" id="fair-backdrop"><div class="lp-inspect-modal" style="max-width:720px">' +
         '<div class="lp-modal-head"><div><h3>' + esc(tr('fairness')) + ' · 100,000,000 票段公开表</h3><p class="lp-muted mono">' + esc(curPack.name) + ' v' + curPack.version + ' · PoolHash ' + esc(curPack.poolHash) + '</p></div><button type="button" class="lp-icon-btn" id="fair-close">✕</button></div>' +
@@ -896,22 +1076,23 @@
   }
 
   function bindEvents() {
+    bindFair();
     var $ = function (id) { return document.getElementById(id); };
     if ($('demo-copy-invite')) $('demo-copy-invite').onclick=async function(){
       var url=new URL(location.href);url.searchParams.set('view','rewards');url.searchParams.set('ref',window.inviteDemo.read().code);
       try { await navigator.clipboard.writeText(url.href);showToast('邀请链接已复制'); } catch { prompt('复制邀请链接',url.href); }
     };
-    if ($('web-lang')) $('web-lang').onchange = function (e) { state.locale = e.target.value; render(); };
+    if ($('web-lang')) $('web-lang').onchange = function (e) { state.locale = e.target.value; try { localStorage.setItem('luckplay_demo_locale', state.locale); } catch {} render(); };
     if ($('web-bell')) $('web-bell').onclick = function () { state.bellOpen = !state.bellOpen; render(); };
     if ($('bell-read-all')) $('bell-read-all').onclick = function () { state.notifications.forEach(function (n) { n.read = true; }); render(); };
     if ($('bell-clear')) $('bell-clear').onclick = function () { state.notifications = state.notifications.filter(function (n) { return !n.read; }); render(); };
     if ($('open-drawer')) $('open-drawer').onclick = function () { state.drawerOpen = true; state.bellOpen = false; render(); };
     if ($('drw-scrim')) $('drw-scrim').onclick = function () { state.drawerOpen = false; render(); };
     if ($('drw-close')) $('drw-close').onclick = function () { state.drawerOpen = false; render(); };
-    if ($('drw-fair')) $('drw-fair').onclick = function () { state.drawerOpen = false; state.fairnessOpen = true; render(); };
-    if ($('open-fairness')) $('open-fairness').onclick = function () { state.fairnessOpen = true; render(); };
-    if ($('pd-ticket-table')) $('pd-ticket-table').onclick = function () { state.fairnessOpen = true; render(); };
-    if ($('foot-fair')) $('foot-fair').onclick = function () { state.fairnessOpen = true; render(); };
+    if ($('drw-fair')) $('drw-fair').onclick = function () { openFair(); };
+    if ($('open-fairness')) $('open-fairness').onclick = function () { openFair(); };
+    if ($('pd-ticket-table')) $('pd-ticket-table').onclick = function () { ticketsOnly = true; state.fairnessOpen = true; render(); };
+    if ($('foot-fair')) $('foot-fair').onclick = function () { openFair(); };
     if ($('fair-close')) $('fair-close').onclick = function () { state.fairnessOpen = false; render(); };
     if ($('fair-backdrop')) $('fair-backdrop').onclick = function (e) { if (e.target.id === 'fair-backdrop') { state.fairnessOpen = false; render(); } };
     if ($('ins-close')) $('ins-close').onclick = function () { state.inspectItem = null; state.inspectBack = false; render(); };
@@ -984,7 +1165,7 @@
         var sku = SKUS[b.getAttribute('data-inspect-sku')];
         if (!sku) return;
         state.inspectBack = false;
-        state.inspectItem = { sku: sku, packId: b.getAttribute('data-inspect-pack') || '', note: b.getAttribute('data-inspect-note') || '' };
+        state.inspectItem = { sku: sku, vault: state.vault.find(v=>v.id===b.dataset.vaultId), packId: b.getAttribute('data-inspect-pack') || '', note: b.getAttribute('data-inspect-note') || '' };
         render();
       };
     });
@@ -1016,6 +1197,18 @@
         showToast('已批量 90% 卖回 ' + kept.length + ' 张藏品，入账 +' + fmtMoney(credit) + '！');
       } else if (state.vaultActionTab === 'cashout') {
         var net = Math.round(fmv * 0.85 * 100) / 100;
+        // Demo fixture only. Live limits come from the site payout policy.
+        var minimum = 100;
+        if (net < minimum) {
+          var messages = {
+            "en": "This payout is {actual}. The minimum is {limit}. Select more items and try again.",
+            "th": "ยอดจ่ายครั้งนี้ {actual} ขั้นต่ำ {limit} กรุณาเลือกของสะสมเพิ่มแล้วลองอีกครั้ง",
+            "zh-Hans": "本笔出款金额为 {actual}，最低出款金额为 {limit}。请选择更多藏品后重试。",
+            "zh-Hant": "本筆出款金額為 {actual}，最低出款金額為 {limit}。請選擇更多藏品後重試。"
+          };
+          showToast((messages[state.locale] || messages.en).replace('{actual}', fmtMoney(net)).replace('{limit}', fmtMoney(minimum)));
+          return;
+        }
         kept.forEach(function (v) { v.status = 'CASHED_OUT'; });
         state.vaultSelected = {};
         showToast('已提交 85% 现金折现单（' + kept.length + ' 张），预计打款 ' + fmtMoney(net) + '！');

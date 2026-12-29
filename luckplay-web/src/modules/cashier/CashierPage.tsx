@@ -1,3 +1,4 @@
+import { LpSelect } from '../../shared/LpSelect';
 import { UnlockHint } from '../invite/OfferHints';
 import { effectiveStatus } from './effectiveStatus';
 import React, { useEffect, useState } from 'react';
@@ -297,7 +298,7 @@ export function CashierPage() {
             {topupVouchers.length > 0 && (
               <div className="lp-field" style={{ maxWidth: 420 }}>
                 <label htmlFor="lp-topup-voucher">{t(locale, 'cashier.voucherLabel')}</label>
-                <select
+                <LpSelect
                   id="lp-topup-voucher"
                   className="lp-select"
                   style={{ width: '100%' }}
@@ -311,7 +312,7 @@ export function CashierPage() {
                       {v.title} ({v.voucher_no})
                     </option>
                   ))}
-                </select>
+                </LpSelect>
               </div>
             )}
 

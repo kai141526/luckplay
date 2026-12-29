@@ -27,6 +27,10 @@ var (
 )
 
 type SendRequest struct {
+	SenderID    string `json:"sender_id,omitempty"`
+	TimeoutMS   int    `json:"timeout_ms,omitempty"`
+	CallingCode string `json:"calling_code,omitempty"`
+	AdminTest   bool   `json:"admin_test,omitempty"`
 	Channel     string `json:"channel"`
 	Destination string `json:"destination"`
 	Code        string `json:"code"`
@@ -44,12 +48,12 @@ type SendResult struct {
 
 // Record holds the latest mock OTP in RAM only (never persisted to disk/DB).
 type Record struct {
-	Channel    string    `json:"channel"`
-	Code       string    `json:"code"`
-	SiteCode   string    `json:"site_code"`
-	SentAtUTC  time.Time `json:"sent_at_utc"`
-	ExpiresAt  time.Time `json:"expires_at"`
-	MessageID  string    `json:"message_id"`
+	Channel   string    `json:"channel"`
+	Code      string    `json:"code"`
+	SiteCode  string    `json:"site_code"`
+	SentAtUTC time.Time `json:"sent_at_utc"`
+	ExpiresAt time.Time `json:"expires_at"`
+	MessageID string    `json:"message_id"`
 }
 
 // Sender defines the Zone 3 OTP delivery SPI (Phase 1 MOCK, Phase 3 real email/WhatsApp/SMS providers).
@@ -189,8 +193,8 @@ func (m *MockSender) Send(_ context.Context, req SendRequest) (SendResult, error
 	m.mu.Unlock()
 
 	if m.devMock {
-		log.Printf("[luckplay-external-hub][MOCK OTP] site=%s channel=%s to=%s code=%s ttl=%ds",
-			strings.ToUpper(strings.TrimSpace(req.SiteCode)), channel, MaskDestination(channel, dest), code, ttl)
+		log.Printf("[luckplay-external-hub][MOCK OTP] site=%s channel=%s to=%s ttl=%ds",
+			strings.ToUpper(strings.TrimSpace(req.SiteCode)), channel, MaskDestination(channel, dest), ttl)
 	} else {
 		log.Printf("[luckplay-external-hub][OTP] site=%s channel=%s to=%s accepted msg=%s",
 			strings.ToUpper(strings.TrimSpace(req.SiteCode)), channel, MaskDestination(channel, dest), msgID)
@@ -272,6 +276,10 @@ func (h *Handler) HandleInternalSend(w http.ResponseWriter, r *http.Request) {
 	res, err := h.sender.Send(r.Context(), req)
 	if err != nil {
 		switch {
+		case errors.Is(err, errSMSUnavailable):
+			h.writeJSON(w, http.StatusServiceUnavailable, "SMS_UNAVAILABLE", "sms disabled or not configured", nil)
+		case errors.Is(err, errSMSRejected):
+			h.writeJSON(w, http.StatusBadGateway, "SMS_REJECTED", "sms rejected", nil)
 		case errors.Is(err, ErrUnsupportedChannel), errors.Is(err, ErrInvalidDestination), errors.Is(err, ErrInvalidCode):
 			h.writeJSON(w, http.StatusBadRequest, "INVALID_OTP_REQUEST", err.Error(), nil)
 		default:

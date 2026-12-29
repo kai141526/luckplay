@@ -1,3 +1,4 @@
+import { LpSelect } from '../../shared/LpSelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -228,7 +229,7 @@ export function PacksLobbyPage() {
               </div>
 
               <div className="lp-packs-head-tools">
-                <select
+                <LpSelect
                   aria-label="Sort packs"
                   className="lp-select-pill"
                   value={sortBy}
@@ -237,7 +238,7 @@ export function PacksLobbyPage() {
                   <option value="popular">{t(locale, 'home.sortPopular')}</option>
                   <option value="priceAsc">{t(locale, 'home.sortPriceAsc')}</option>
                   <option value="priceDesc">{t(locale, 'home.sortPriceDesc')}</option>
-                </select>
+                </LpSelect>
 
                 <button
                   type="button"

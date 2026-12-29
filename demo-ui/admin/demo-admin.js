@@ -111,6 +111,7 @@
       id: 'analytics', defaultOpen: true,
       label: { 'zh-Hans': '事件与经营宽表', 'zh-Hant': '事件與經營寬表', en: 'Events & P&L' },
       items: [
+        { id: 'ops-otp', sliceTag: 'S9.3', label: { 'zh-Hans': '验证码监控中心', 'zh-Hant': '驗證碼監控中心', en: 'OTP Monitor' } },
         { id: 'ops-notifications', sliceTag: 'S8.4', label: { 'zh-Hans': '通知与告警中心', 'zh-Hant': '通知與告警中心', en: 'Notifications & Alerts' } },
         { id: 'event-center', sliceTag: 'S6.2', label: { 'zh-Hans': '异步事件中心', 'zh-Hant': '異步事件中心', en: 'Async Event Center' } },
         { id: 'pnl-wide', sliceTag: 'S6.3', label: { 'zh-Hans': '经营损益宽表', 'zh-Hant': '經營損益寬表', en: 'P&L Analytics' } },
@@ -396,6 +397,8 @@
       { id: '2003', parent_id: '2002', menu_code: 'site_config_edit', perm_code: 'site:config:write', menu_type: 'ACTION', title_zh: '编辑站点配置', title_en: 'Edit Site Config', route_path: '', sort_order: 12, enabled: true, protected: false },
       { id: '2006', parent_id: '2001', menu_code: 'fx_rate_page', perm_code: 'fx:rate:read', menu_type: 'MENU', title_zh: '双边汇率管理', title_en: 'FX Rates', route_path: '/sites/fx-rates', sort_order: 30, enabled: true, protected: false },
       { id: '2007', parent_id: '2006', menu_code: 'fx_rate_edit', perm_code: 'fx:rate:write', menu_type: 'ACTION', title_zh: '发布汇率版本', title_en: 'Publish FX Rate', route_path: '', sort_order: 31, enabled: true, protected: false },
+      { id: '2008', parent_id: '2001', menu_code: 'cosign_page', perm_code: 'approval:cosign:read', menu_type: 'MENU', title_zh: '双签审批台', title_en: 'Co-Sign Approvals', route_path: '/sites/cosign', sort_order: 40, enabled: true, protected: false },
+      { id: '2009', parent_id: '2008', menu_code: 'cosign_write', perm_code: 'approval:cosign:write', menu_type: 'ACTION', title_zh: '发起/复核双签', title_en: 'Confirm Co-Sign', route_path: '', sort_order: 41, enabled: true, protected: false },
       { id: '2021', parent_id: '0', menu_code: 'tcg_dir', perm_code: 'catalog:sku:read', menu_type: 'DIR', title_zh: 'TCG 商品与仓配', title_en: 'TCG Catalog & Packs', route_path: '/tcg', sort_order: 20, enabled: true, protected: false },
       { id: '2022', parent_id: '2021', menu_code: 'tcg_catalog_page', perm_code: 'catalog:sku:read', menu_type: 'MENU', title_zh: '商品库与评级卡', title_en: 'SKU Catalog', route_path: '/tcg/catalog', sort_order: 21, enabled: true, protected: false },
       { id: '2023', parent_id: '2021', menu_code: 'pack_studio_page', perm_code: 'pack:studio:read', menu_type: 'MENU', title_zh: 'Pack Studio 组包', title_en: 'Pack Studio', route_path: '/tcg/packs', sort_order: 22, enabled: true, protected: false },
@@ -413,11 +416,11 @@
       { id: '2116', parent_id: '2112', menu_code: 'sys_menu_write', perm_code: 'sys:menu:write', menu_type: 'ACTION', title_zh: '维护菜单与权限点字典', title_en: 'Manage Menu Dict', route_path: '', sort_order: 95, enabled: true, protected: true },
     ],
     roles: [
-      { id: '1001', role_code: 'SUPER_ADMIN', role_name: '超级管理员', description: '全站与系统级配置最高权限角色（内置保留）', is_enabled: true, builtin: true, menu_ids: ['2001','2002','2003','2006','2007','2021','2022','2023','2024','2028','2029','2030','2054','2055','2111','2112','2113','2114','2115','2116'] },
-      { id: '1002', role_code: 'SITE_OPS', role_name: '站点运营', description: '授权站点配置、商品与 Pack Studio 维护角色', is_enabled: true, builtin: false, menu_ids: ['2001','2002','2003','2006','2007','2021','2022','2023','2024'] },
-      { id: '1003', role_code: 'RISK_APPROVER', role_name: '风控复核员', description: '异员双签复核与折现风控审批角色', is_enabled: true, builtin: false, menu_ids: ['2006','2028','2029','2030'] },
+      { id: '1001', role_code: 'SUPER_ADMIN', role_name: '超级管理员', description: '全站与系统级配置最高权限角色（内置保留）', is_enabled: true, builtin: true, menu_ids: ['2001','2002','2003','2006','2007','2008','2009','2021','2022','2023','2024','2028','2029','2030','2054','2055','2111','2112','2113','2114','2115','2116'] },
+      { id: '1002', role_code: 'SITE_OPS', role_name: '站点运营', description: '授权站点配置、商品与 Pack Studio 维护角色', is_enabled: true, builtin: false, menu_ids: ['2001','2002','2003','2006','2007','2008','2009','2021','2022','2023','2024'] },
+      { id: '1003', role_code: 'RISK_APPROVER', role_name: '风控复核员', description: '异员双签复核与折现风控审批角色', is_enabled: true, builtin: false, menu_ids: ['2006','2008','2009','2028','2029','2030'] },
       { id: '1004', role_code: 'WAREHOUSE_OPS', role_name: '仓管运营', description: '主仓入库与发货履约角色', is_enabled: true, builtin: false, menu_ids: ['2021','2022'] },
-      { id: '1005', role_code: 'FINANCE_VIEWER', role_name: '财务只读', description: '授权站点报表与汇率只读查询角色', is_enabled: true, builtin: false, menu_ids: ['2001','2002','2006','2054','2055'] },
+      { id: '1005', role_code: 'FINANCE_VIEWER', role_name: '财务只读', description: '授权站点报表与汇率只读查询角色', is_enabled: true, builtin: false, menu_ids: ['2001','2002','2006','2008','2054','2055'] },
     ],
     operators: [
       { id: '1', username: 'admin', display_name: 'Super Admin', status: 'ACTIVE', is_super_admin: true, allowed_sites: ['*'], role_codes: ['SUPER_ADMIN'], preferred_locale: 'zh-Hans', last_login_at: '2026-12-27 05:12 UTC', is_self: true },
@@ -461,13 +464,20 @@
       print_lang: 'JP', set_code: 'SV4A', card_no: '349', condition: 'NM', fmv_thb: '',
       sku_code: 'PKM-PSA10-SV4A-349-' + randCode(4), media: [IMG_BASE + 'raw-card-charizard.png'],
     },
-    wmsTab: 'balances', // warehouses | inbound | balances
+    wmsTab: 'inventory', // inventory | intake | bins | cert
+    wmsWhId: 'wh-th-main',
+    wmsBins: [
+      { id: 'bin-a01', bin_code: 'BIN-A01', zone_label: '未分配现货区', active_lot_count: 2799 },
+      { id: 'bin-a02', bin_code: 'BIN-A02', zone_label: '高值恒温区', active_lot_count: 12 },
+    ],
     wmsLotsSkuId: null,
     wmsLotsSearch: '',
     wmsTransferSkuId: null,
     wmsTransferDir: 'ALLOCATE',
     wmsTransferQty: 2,
-    wmsInbound: { skuId: 'sku-1', mode: 'IN_VAULT', qty: 3, certs: ['91847301', '91847302', '91847303'], certDraft: '' },
+    wmsInbound: { editing: false, mode: 'SPOT', skuId: 'sku-1', qty: 1, ref: 'INT-20261228-DEMO', binId: 'bin-a01', allocQty: 0, costCur: 'THB', unitCost: '', budgetCur: 'THB', maxBudget: '', certs: [], certDraft: '' },
+    wmsLastReceipt: null,
+    wmsCertLookup: { cert: '', result: null },
     // Pack Studio state (List <-> Editor, aligned 1:1 with production PackStudioPage.tsx + user refinements)
     psMode: 'editor', // list | editor
     psIsCreating: false,
@@ -483,6 +493,7 @@
     psUnboxOpen: false,
     psTplFamily: 'ALL',
     psPicker: { open: false, q: '', minFmv: '', maxFmv: '', graded: 'ALL', entity: 'ALL', page: 1, pageSize: 10, selected: [] },
+    skuPick: { open: false, target: '', q: '', minFmv: '', maxFmv: '', graded: 'ALL', entity: 'ALL', mode: 'ALL', page: 1, pageSize: 10, selectedId: '' },
     // Cashout modal
     cashoutDetailId: null,
     // S10.1 RBAC Management state
@@ -495,6 +506,8 @@
     rbacResetModal: null, // null | { opId: string }
     rbacRoleModal: null, // null | { mode: 'create' | 'edit', roleId?: string }
     rbacRolePermModal: null, // null | { roleId: string }
+    rbacRpSearch: '', // 授权树前端过滤关键词
+    rbacRpCollapsed: {}, // 授权树折叠节点集合 { id: true }
   };
 
   function capturePackSnapshot(pack) {
@@ -1270,14 +1283,25 @@
       renderSkuPickerModal(pack);
   }
 
+  function poolBlockReason(s) {
+    if (s.disabled_for_gacha) return '禁止入池';
+    if (!s.img) return '缺少正面图';
+    if (!(s.fmv_thb > 0) || !s.valid_until || Date.parse(s.valid_until + 'T23:59:59+07:00') <= Date.now()) return '缺核准价/已过期';
+    if (s.supply_mode === 'IN_VAULT') return s.stock_alloc > 5 ? '' : '可抽现货不足（≤5）';
+    if (s.supply_mode === 'PREORDER_QUOTA') return s.stock_alloc > 1 ? '' : '先挂配额不足';
+    return '未选供给来源';
+  }
+
   function renderSkuPickerModal(pack) {
     var pk = state.psPicker;
+    var mode = pk.eligibility || "eligible";
     if (!pk.open) return '';
     var q = pk.q.trim().toLowerCase();
     var minV = pk.minFmv !== '' ? Number(pk.minFmv) : null;
     var maxV = pk.maxFmv !== '' ? Number(pk.maxFmv) : null;
     var filtered = DATA.skus.filter(function (s) {
       if (s.ip_code !== pack.ip_code) return false;
+      if (mode !== 'all' && (mode === 'eligible') !== !poolBlockReason(s)) return false;
       if (q && (s.display_name + ' ' + s.sku_code).toLowerCase().indexOf(q) < 0) return false;
       if (minV != null && !isNaN(minV) && s.fmv_thb < minV) return false;
       if (maxV != null && !isNaN(maxV) && s.fmv_thb > maxV) return false;
@@ -1303,18 +1327,23 @@
           '<button type="button" class="luka-btn sm" id="pk-reset">重置</button>' +
         '</div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;margin-bottom:10px;font-size:13px">' +
+          '<div>入池状态 ' + ['eligible','ineligible','all'].map(function (v,i) {
+            return '<button type="button" data-pk-mode="' + v + '" class="luka-btn sm' + (mode === v ? ' primary' : '') + '">' + ['可组包','不可组包','全部'][i] + '</button>';
+          }).join(' ') + '</div>' +
           '<div>已选择了 <strong>' + selSet.size + '</strong> 张 SKU ' + (selSet.size ? '<button type="button" class="luka-btn sm" id="pk-clear" style="margin-left:8px">快捷清空</button>' : '') + '</div>' +
           '<span style="color:#1d4ed8">翻页自动清空上一页选中 · 当前卡包已有 ' + inSet.size + ' 张</span>' +
         '</div>' +
         '<div class="luka-table-wrap"><table class="luka-table"><thead><tr><th style="width:36px">选</th><th>SKU</th><th>卡牌名称</th><th>评级</th><th>建议档位</th><th style="text-align:right">核准 FMV</th><th style="text-align:right">剩余可抽库存</th></tr></thead><tbody>' +
+          (!pageRows.length ? '<tr><td colspan="7">暂无符合条件的 SKU ' + (mode !== 'all' ? '<button type="button" data-pk-mode="all" class="luka-btn sm">查看全部状态</button>' : '') + '</td></tr>' : '') +
           pageRows.map(function (s) {
-            return '<tr><td><input type="checkbox" data-pk-id="' + esc(s.id) + '"' + (selSet.has(s.id) ? ' checked' : '') + '></td>' +
+            var reason = poolBlockReason(s);
+            return '<tr><td><input type="checkbox"' + (reason ? ' disabled' : '') + ' data-pk-id="' + esc(s.id) + '"' + (selSet.has(s.id) ? ' checked' : '') + '></td>' +
               '<td class="luka-mono">' + esc(s.sku_code) + '</td>' +
               '<td><strong>' + esc(s.display_name) + '</strong> ' + (inSet.has(s.id) ? '<span class="l-badge green">已在池中</span>' : '') + '</td>' +
               '<td>' + (s.grade_entity ? '<span class="l-badge blue">' + esc(s.grade_entity + ' ' + s.grade_score) + '</span>' : '<span class="l-badge gray">裸卡</span>') + '</td>' +
               '<td>' + tierBadge(s.tier) + '</td>' +
               '<td class="luka-num-nowrap" style="text-align:right">' + fmtMoney(s.fmv_thb, 'THB') + '</td>' +
-              '<td class="luka-num-nowrap" style="text-align:right"><span class="l-badge green">剩余 ' + s.stock_alloc + '</span></td></tr>';
+              '<td class="luka-num-nowrap" style="text-align:right"><span class="l-badge ' + (reason ? 'amber' : 'green') + '">' + (reason || (s.supply_mode === 'IN_VAULT' ? '现货 ' : '先挂配额 ') + s.stock_alloc) + '</span></td></tr>';
           }).join('') +
         '</tbody></table></div>' +
       '</div>' +
@@ -1325,6 +1354,88 @@
         '<button type="button" class="luka-btn" id="pk-cancel">取消</button>' +
         '<button type="button" class="luka-btn primary" id="pk-apply"' + (!selSet.size ? ' disabled' : '') + '>追加加入卡包 (' + selSet.size + ')</button>' +
       '</div></div></div>';
+  }
+
+  function renderSingleSkuPickerModal() {
+    var pk = state.skuPick;
+    if (!pk.open) return '';
+    var q = pk.q.trim().toLowerCase();
+    var minV = pk.minFmv !== '' ? Number(pk.minFmv) : null;
+    var maxV = pk.maxFmv !== '' ? Number(pk.maxFmv) : null;
+    var filtered = DATA.skus.filter(function (s) {
+      if (q && (s.display_name + ' ' + s.sku_code + ' ' + s.ip_code).toLowerCase().indexOf(q) < 0) return false;
+      if (minV != null && !isNaN(minV) && s.fmv_thb < minV) return false;
+      if (maxV != null && !isNaN(maxV) && s.fmv_thb > maxV) return false;
+      if (pk.graded === 'GRADED' && !s.grade_entity) return false;
+      if (pk.graded === 'RAW' && s.grade_entity) return false;
+      if (pk.entity !== 'ALL' && s.grade_entity !== pk.entity) return false;
+      if (pk.mode !== 'ALL' && s.supply_mode !== pk.mode) return false;
+      return true;
+    });
+    var totalPages = Math.max(1, Math.ceil(filtered.length / pk.pageSize));
+    pk.page = Math.min(Math.max(1, pk.page), totalPages);
+    var pageRows = filtered.slice((pk.page - 1) * pk.pageSize, pk.page * pk.pageSize);
+    var selSku = pk.selectedId ? DATA.skus.find(function (s) { return s.id === pk.selectedId; }) : null;
+    var pageNumbers = [];
+    var startP = Math.max(1, pk.page - 2);
+    var endP = Math.min(totalPages, startP + 4);
+    for (var pn = startP; pn <= endP; pn++) pageNumbers.push(pn);
+
+    return '<div class="luka-dialog-backdrop" id="skp-backdrop">' +
+      '<div class="luka-dialog luka-sku-picker-dialog" role="dialog" aria-modal="true">' +
+      '<div class="luka-sku-picker-head">' +
+        '<div class="luka-actions-row"><h2 style="margin:0;font-size:1rem;font-weight:700">选择 SKU（单选 · 分页筛选）</h2><span class="l-badge blue">替代 SKU 下拉框，大目录不卡死</span></div>' +
+        '<button type="button" class="luka-btn sm" id="skp-close" aria-label="关闭弹窗">✕</button>' +
+      '</div>' +
+      '<div class="luka-sku-picker-filters" style="grid-template-columns:1.4fr 1.2fr 0.9fr 0.9fr 0.9fr auto">' +
+        '<label><span>卡名 / SKU / IP</span><input type="search" class="luka-input" id="skp-q" placeholder="输入卡名、SKU、IP..." value="' + esc(pk.q) + '"></label>' +
+        '<label><span>FMV 范围（THB）</span><div class="luka-sku-picker-range"><input type="number" min="0" step="any" class="luka-input" id="skp-min" placeholder="最低" value="' + esc(pk.minFmv) + '"><span style="color:#737373">~</span><input type="number" min="0" step="any" class="luka-input" id="skp-max" placeholder="最高" value="' + esc(pk.maxFmv) + '"></div></label>' +
+        '<label><span>是否评级</span><select class="luka-select" id="skp-graded"><option value="ALL"' + (pk.graded === 'ALL' ? ' selected' : '') + '>全部形态</option><option value="GRADED"' + (pk.graded === 'GRADED' ? ' selected' : '') + '>仅已评级（评级卡）</option><option value="RAW"' + (pk.graded === 'RAW' ? ' selected' : '') + '>仅未评级（裸卡/标品）</option></select></label>' +
+        '<label><span>评级公司</span><select class="luka-select" id="skp-entity"' + (pk.graded === 'RAW' ? ' disabled' : '') + '><option value="ALL">全部评级公司</option><option value="PSA"' + (pk.entity === 'PSA' ? ' selected' : '') + '>PSA</option><option value="BGS"' + (pk.entity === 'BGS' ? ' selected' : '') + '>BGS</option><option value="CGC"' + (pk.entity === 'CGC' ? ' selected' : '') + '>CGC</option></select></label>' +
+        '<label><span>供给模式</span><select class="luka-select" id="skp-mode"><option value="ALL">全部供给</option><option value="IN_VAULT"' + (pk.mode === 'IN_VAULT' ? ' selected' : '') + '>现货在库</option><option value="PREORDER_QUOTA"' + (pk.mode === 'PREORDER_QUOTA' ? ' selected' : '') + '>先挂配额</option></select></label>' +
+        '<div style="display:flex;align-items:flex-end"><button type="button" class="luka-btn" id="skp-reset">重置筛选</button></div>' +
+      '</div>' +
+      '<div class="luka-sku-picker-body">' +
+        '<div class="luka-sku-picker-selbar' + (selSku ? ' has-selection' : '') + '">' +
+          '<div class="luka-actions-row">' +
+            (selSku
+              ? '<img src="' + esc(selSku.img) + '" alt="" class="luka-sku-picker-thumb"><span>当前选择：<strong>' + esc(selSku.display_name) + '</strong> <span class="luka-mono" style="font-size:12px;color:#525252">' + esc(selSku.sku_code) + '</span></span>'
+              : '<span style="font-size:12px;color:#525252">（点击列表左侧单选框选择一张 SKU，翻页不影响已选）</span>') +
+          '</div>' +
+          '<span style="font-size:12px;color:#525252">共匹配 <strong>' + filtered.length + '</strong> 张</span>' +
+        '</div>' +
+        '<div class="luka-table-wrap"><table class="luka-table"><thead><tr>' +
+          '<th style="width:38px;text-align:center">选</th><th>SKU 编码</th><th>卡牌名称</th><th>归属 IP</th><th>评级状态 / 公司</th><th>建议档位</th><th style="text-align:right">核准 FMV (THB)</th><th>供给模式</th><th style="text-align:right">剩余可抽库存</th>' +
+        '</tr></thead><tbody>' +
+          (pageRows.length ? pageRows.map(function (s) {
+            var isSel = pk.selectedId === s.id;
+            return '<tr class="' + (isSel ? 'is-row-selected' : '') + '">' +
+              '<td style="text-align:center"><input type="radio" name="skp-row" data-skp-id="' + esc(s.id) + '"' + (isSel ? ' checked' : '') + '></td>' +
+              '<td class="luka-mono" style="white-space:nowrap">' + esc(s.sku_code) + '</td>' +
+              '<td><div style="display:flex;align-items:center;gap:8px;min-width:180px"><img src="' + esc(s.img) + '" alt="" loading="lazy" class="luka-sku-picker-thumb"><div><div style="font-weight:700">' + esc(s.display_name) + '</div><div style="font-size:12px;color:#525252">' + esc(s.sku_type) + '</div></div></div></td>' +
+              '<td><span class="l-badge gray">' + esc(s.ip_code) + '</span></td>' +
+              '<td>' + (s.grade_entity ? '<span class="l-badge blue">' + esc(s.grade_entity + ' ' + s.grade_score) + '</span>' : '<span class="l-badge gray">未评级</span>') + '</td>' +
+              '<td>' + tierBadge(s.tier) + '</td>' +
+              '<td class="luka-num-nowrap" style="text-align:right;font-weight:700">' + fmtMoney(s.fmv_thb, 'THB') + '</td>' +
+              '<td>' + (s.supply_mode === 'PREORDER_QUOTA' ? '<span class="l-badge amber">先挂配额</span>' : '<span class="l-badge green">现货在库</span>') + '</td>' +
+              '<td class="luka-num-nowrap" style="text-align:right"><span class="l-badge green">剩余 ' + s.stock_alloc + '</span></td></tr>';
+          }).join('') : '<tr><td colspan="9" style="text-align:center;padding:24px;color:#525252">当前筛选条件下暂无 SKU</td></tr>') +
+        '</tbody></table></div>' +
+      '</div>' +
+      '<div class="luka-sku-picker-foot">' +
+        '<div class="luka-actions-row">' +
+          '<span style="font-size:0.78rem;color:#525252">共 <strong>' + filtered.length + '</strong> 条 · 第 <strong>' + pk.page + '</strong> / ' + totalPages + ' 页</span>' +
+          '<label style="display:inline-flex;align-items:center;gap:4px;font-size:0.78rem">每页<select class="luka-select" id="skp-psize" style="height:28px;padding:0 6px;font-size:0.76rem"><option value="10"' + (pk.pageSize === 10 ? ' selected' : '') + '>10 条</option><option value="20"' + (pk.pageSize === 20 ? ' selected' : '') + '>20 条</option><option value="50"' + (pk.pageSize === 50 ? ' selected' : '') + '>50 条</option></select></label>' +
+          '<button type="button" class="luka-btn sm" id="skp-prev"' + (pk.page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+          pageNumbers.map(function (p) { return '<button type="button" class="luka-btn sm' + (p === pk.page ? ' primary' : '') + '" data-skp-page="' + p + '">' + p + '</button>'; }).join('') +
+          '<button type="button" class="luka-btn sm" id="skp-next"' + (pk.page >= totalPages ? ' disabled' : '') + '>下一页</button>' +
+        '</div>' +
+        '<div class="luka-actions-row">' +
+          '<button type="button" class="luka-btn sm" id="skp-cancel">取消</button>' +
+          '<button type="button" class="luka-btn sm primary" id="skp-apply"' + (!pk.selectedId ? ' disabled' : '') + '>确认选择</button>' +
+        '</div>' +
+      '</div>' +
+    '</div></div>';
   }
 
   function renderCatalog() {
@@ -1406,31 +1517,45 @@
     '</div></div>' : '');
   }
 
+  function genWmsRef(mode) {
+    return (mode === 'SPOT' ? 'INT' : 'QTA') + '-20261228-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+  }
+
   function renderWarehouse() {
     var lotsSku = state.wmsLotsSkuId ? DATA.skus.find(function (s) { return s.id === state.wmsLotsSkuId; }) : null;
     var trSku = state.wmsTransferSkuId ? DATA.skus.find(function (s) { return s.id === state.wmsTransferSkuId; }) : null;
     var inbound = state.wmsInbound;
+    var wh = DATA.warehouses.find(function (w) { return w.id === state.wmsWhId; }) || DATA.warehouses[0];
+    var inSku = DATA.skus.find(function (s) { return s.id === inbound.skuId; });
+    var totalOnHand = DATA.skus.reduce(function (a, s) { return a + s.stock_unalloc + s.stock_alloc; }, 0);
+    var totalPoolAvail = DATA.skus.reduce(function (a, s) { return a + s.stock_alloc; }, 0);
+    var readyCount = DATA.skus.filter(function (s) { return s.stock_alloc > 5; }).length;
+    var TABS = [
+      { id: 'inventory', label: '库存总账与选源 (' + DATA.skus.length + ')' },
+      { id: 'intake', label: '现货入库 / 先挂配额' },
+      { id: 'bins', label: '仓库与库位管理 (' + DATA.warehouses.length + ')' },
+      { id: 'cert', label: '评级证号反查 (仓管受限)' },
+    ];
     return '<div class="luka-page-head">' +
-      '<div><h1>主仓与库位 WMS (S2.2)</h1><p>管理物理实物库存、先挂配额、库位划拨及同 SKU 多张评级卡的独立证书编号追踪。</p></div>' +
-      '<div style="display:flex;gap:8px">' +
-        '<button type="button" class="luka-btn ' + (state.wmsTab === 'balances' ? 'primary' : '') + '" id="wms-t-bal">库位余额与划拨</button>' +
-        '<button type="button" class="luka-btn ' + (state.wmsTab === 'inbound' ? 'primary' : '') + '" id="wms-t-in">现货入库 / 先挂配额</button>' +
+      '<div><h1>主仓与库位 WMS</h1><p>管理实体仓库、货架库位、现货入库 / 先挂配额与商品可抽库存划拨；鼠标悬浮表头 <strong>?</strong> 可随时查看仓配术语解释。</p></div>' +
+      '<div class="luka-actions-row">' +
+        '<select class="luka-select" id="wms-wh" style="min-width:230px;width:auto">' + DATA.warehouses.map(function (w) { return '<option value="' + esc(w.id) + '"' + (w.id === state.wmsWhId ? ' selected' : '') + '>' + esc(w.code + ' · ' + w.name) + '</option>'; }).join('') + '</select>' +
+        '<button type="button" class="luka-btn" id="wms-refresh">刷新</button>' +
       '</div>' +
     '</div>' +
-    (state.wmsTab === 'inbound'
-      ? '<div class="luka-card"><h2 class="luka-card-title">现货入库登记（防重幂等键由系统自动生成，无需手填）</h2>' +
-          '<div class="luka-form-grid luka-form-grid-3" style="margin-bottom:12px">' +
-            '<div class="luka-field"><label><span class="luka-req">*</span>目标 SKU</label><select class="luka-select" id="wms-in-sku">' + DATA.skus.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === inbound.skuId ? ' selected' : '') + '>' + esc(s.display_name) + '</option>'; }).join('') + '</select></div>' +
-            '<div class="luka-field"><label><span class="luka-req">*</span>入库数量</label><input type="number" min="1" class="luka-input num" id="wms-in-qty" value="' + inbound.qty + '" required></div>' +
-            '<div class="luka-field"><label>入库库位</label><input class="luka-input" value="TH-BKK-MAIN / BIN-A01 (未分配现货区)" readonly style="background:#f5f5f5"></div>' +
-          '</div>' +
-          '<div class="luka-field" style="margin-bottom:12px"><label><span class="luka-req">*</span>评级证书编号标签（输入后回车或点 + 添加，当前 ' + inbound.certs.length + ' / ' + inbound.qty + ' 张）</label>' +
-            '<div style="display:flex;gap:6px"><input class="luka-input mono" id="wms-cert-in" placeholder="输入评级编号如 91847304..." value="' + esc(inbound.certDraft) + '"><button type="button" class="luka-btn sm primary" id="wms-cert-add">+ 添加编号</button></div>' +
-            '<div class="demo-chip-list">' + inbound.certs.map(function (c, i) { return '<span class="demo-chip mono">#' + esc(c) + ' <button type="button" data-wms-del-cert="' + i + '">×</button></span>'; }).join('') + '</div>' +
-          '</div>' +
-          '<button type="button" class="luka-btn primary" id="wms-in-submit">确认现货入库</button>' +
-        '</div>'
-      : '<div class="luka-card"><div class="luka-table-wrap"><table class="luka-table">' +
+    '<div class="luka-kpi-3">' +
+      '<div><div class="luka-kpi-label">主仓已建账 SKU / 可入池数</div><div class="luka-kpi-val">' + DATA.skus.length + ' 种 <span style="font-size:13px;color:#166534">（' + readyCount + ' 种可入池）</span></div></div>' +
+      '<div><div class="luka-kpi-label">实物在库总件数 / 可抽现货件数</div><div class="luka-kpi-val">' + totalOnHand + ' 件 <span style="font-size:13px;color:#1D4ED8">（可抽 ' + totalPoolAvail + ' 件）</span></div></div>' +
+      '<div><div class="luka-kpi-label">当前主仓启用库位数</div><div class="luka-kpi-val">' + state.wmsBins.length + ' / ' + state.wmsBins.length + ' 个</div></div>' +
+    '</div>' +
+    '<div class="luka-tab-bar" role="tablist">' + TABS.map(function (t) {
+      var act = state.wmsTab === t.id;
+      return '<div class="luka-tab-item-wrap' + (act ? ' active' : '') + '"><button type="button" role="tab" class="luka-tab-btn' + (act ? ' active' : '') + '" id="wms-t-' + t.id + '">' + esc(t.label) + '</button></div>';
+    }).join('') + '</div>' +
+
+    (state.wmsTab === 'inventory'
+      ? '<div class="luka-card"><div class="luka-card-head"><h2 class="luka-card-title">库存总账（在库 / 可抽 / 占用）· ' + esc(wh.code) + '</h2></div>' +
+          '<div class="luka-table-wrap"><table class="luka-table">' +
           '<thead><tr><th>SKU 编码</th><th>卡牌名称</th><th>供给模式</th><th style="text-align:right">主仓未分配</th><th style="text-align:right">奖池已划拨</th><th style="text-align:right">实录证号数</th><th class="is-sticky-act">操作</th></tr></thead>' +
           '<tbody>' + DATA.skus.map(function (s) {
             return '<tr><td class="mono">' + esc(s.sku_code) + '</td>' +
@@ -1443,7 +1568,109 @@
                 '<button type="button" class="luka-btn sm primary" data-wms-tr="' + esc(s.id) + '">划拨/退回</button>' +
                 (s.grade_entity ? '<button type="button" class="luka-btn sm" data-wms-lots="' + esc(s.id) + '">实物/证号明细</button>' : '') +
               '</div></td></tr>';
-          }).join('') + '</tbody></table></div></div>') +
+          }).join('') + '</tbody></table></div></div>'
+      : '') +
+
+    (state.wmsTab === 'intake'
+      ? '<div style="display:flex;flex-direction:column;gap:16px">' +
+        '<div class="luka-card">' +
+          '<div class="luka-card-head"><div><h2 class="luka-card-title">入库与先挂配额建账 · ' + esc(wh.code) + '</h2></div>' +
+            '<div class="luka-actions-row">' +
+              (!inbound.editing
+                ? '<span class="l-badge gray">只读保护态</span><button type="button" class="luka-btn primary sm" id="wms-in-start">+ 发起入库 / 配额登记</button>'
+                : '<span class="l-badge amber">登记填报中（带红色 * 号为必填项）</span><button type="button" class="luka-btn sm" id="wms-in-regen">重新生成批次号</button>') +
+            '</div></div>' +
+          (!inbound.editing
+            ? '<div class="luka-empty">为防止误操作重复入库，表单默认处于只读保护态。点击右上角「+ 发起入库 / 配额登记」即可录入新批次（防重幂等键由系统后台自动生成，无需手动填写）。</div>'
+            : '<div>' +
+              '<div class="luka-form-grid luka-form-grid-3">' +
+                '<label><span class="luka-label-row"><span>入账模式</span><span class="luka-req">*</span></span>' +
+                  '<select class="luka-select" id="wms-in-mode"><option value="SPOT"' + (inbound.mode === 'SPOT' ? ' selected' : '') + '>现货实物入库（SPOT）</option><option value="PREORDER_QUOTA"' + (inbound.mode === 'PREORDER_QUOTA' ? ' selected' : '') + '>先挂后采配额（PREORDER_QUOTA）</option></select></label>' +
+                '<label><span class="luka-label-row"><span>商品 SKU</span><span class="luka-req">*</span></span>' +
+                  '<button type="button" id="wms-in-pick" style="display:flex;align-items:center;gap:8px;width:100%;padding:3px 8px;border:1px solid ' + (inSku ? '#93c5fd' : '#e5e5e5') + ';border-radius:8px;background:' + (inSku ? '#eff6ff' : '#fff') + ';cursor:pointer;text-align:left;font-family:inherit">' +
+                    (inSku
+                      ? '<img src="' + esc(inSku.img) + '" alt="" class="luka-sku-picker-thumb" style="width:24px;height:32px;border:1px solid #e5e5e5">' +
+                        '<span style="flex:1;min-width:0"><strong style="display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(inSku.display_name) + '</strong>' +
+                        '<span style="display:block;font-size:11px;color:#525252" class="luka-mono">' + esc(inSku.sku_code) + '</span></span>' +
+                        '<span class="l-badge blue">更换</span>'
+                      : '<span style="flex:1;color:#a3a3a3;font-size:12px">点击选择 SKU...</span><span class="l-badge blue">选择</span>') +
+                  '</button></label>' +
+                '<label><span class="luka-label-row"><span>入库件数（整件）</span><span class="luka-req">*</span></span>' +
+                  '<input class="luka-input luka-mono" type="number" min="1" max="500" id="wms-in-qty" value="' + inbound.qty + '"></label>' +
+                '<label><span class="luka-label-row"><span>入库批次单号</span><span class="luka-req">*</span></span>' +
+                  '<input class="luka-input luka-mono" id="wms-in-ref" value="' + esc(inbound.ref) + '"></label>' +
+                (inbound.mode === 'SPOT'
+                  ? '<label><span class="luka-label-row"><span>目标启用库位</span><span class="luka-req">*</span></span>' +
+                      '<select class="luka-select" id="wms-in-bin">' + state.wmsBins.map(function (b) { return '<option value="' + esc(b.id) + '"' + (b.id === inbound.binId ? ' selected' : '') + '>' + esc(b.bin_code + ' (' + b.zone_label + ') · 当前 ' + b.active_lot_count + ' 件') + '</option>'; }).join('') + '</select></label>' +
+                    '<label><span class="luka-label-row"><span>同步划拨入可抽池件数</span></span>' +
+                      '<input class="luka-input luka-mono" type="number" min="0" max="' + inbound.qty + '" id="wms-in-alloc" value="' + inbound.allocQty + '"></label>' +
+                    '<label><span class="luka-label-row"><span>采购原币种</span><span class="luka-req">*</span></span>' +
+                      '<select class="luka-select" id="wms-in-costcur">' + ['THB', 'JPY', 'USD'].map(function (c) { return '<option value="' + c + '"' + (c === inbound.costCur ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' +
+                    '<label><span class="luka-label-row"><span>单件采购原币成本 (' + esc(inbound.costCur) + ')</span><span class="luka-req">*</span></span>' +
+                      '<input class="luka-input luka-mono" id="wms-in-cost" placeholder="如 100.00" value="' + esc(inbound.unitCost) + '"></label>'
+                  : '<label><span class="luka-label-row"><span>预算原币种</span><span class="luka-req">*</span></span>' +
+                      '<select class="luka-select" id="wms-in-budgetcur">' + ['THB', 'JPY', 'USD'].map(function (c) { return '<option value="' + c + '"' + (c === inbound.budgetCur ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' +
+                    '<label><span class="luka-label-row"><span>单件最高采购预算 (' + esc(inbound.budgetCur) + ')</span><span class="luka-req">*</span></span>' +
+                      '<input class="luka-input luka-mono" id="wms-in-budget" placeholder="如 5000" value="' + esc(inbound.maxBudget) + '"></label>') +
+              '</div>' +
+              (inbound.mode === 'SPOT' && inSku && inSku.grade_entity
+                ? '<div class="luka-field" style="margin-top:14px"><label><span class="luka-req">*</span>评级证书编号标签（输入后回车或点 + 添加，当前 ' + inbound.certs.length + ' / ' + inbound.qty + ' 张）</label>' +
+                  '<div style="display:flex;gap:6px"><input class="luka-input mono" id="wms-cert-in" placeholder="输入 ' + esc(inSku.grade_entity) + ' 评级编号如 91847304..." value="' + esc(inbound.certDraft) + '"><button type="button" class="luka-btn sm primary" id="wms-cert-add">+ 添加编号</button></div>' +
+                  '<div class="demo-chip-list">' + inbound.certs.map(function (c, i) { return '<span class="demo-chip mono">#' + esc(c) + ' <button type="button" data-wms-del-cert="' + i + '">×</button></span>'; }).join('') + '</div></div>'
+                : '') +
+              '<div class="luka-actions-row" style="margin-top:16px">' +
+                '<button type="button" class="luka-btn primary" id="wms-in-submit">确认提交' + (inbound.mode === 'SPOT' ? '现货入库' : '先挂配额建账') + '</button>' +
+                '<button type="button" class="luka-btn" id="wms-in-cancel">取消</button>' +
+              '</div>' +
+            '</div>') +
+        '</div>' +
+        (state.wmsLastReceipt
+          ? '<div class="luka-card"><div class="luka-card-head"><h2 class="luka-card-title">最近一次入库回执 · ' + esc(state.wmsLastReceipt.ref) + ' <span class="l-badge green">已入账</span></h2></div>' +
+            '<div class="luka-readonly-grid">' +
+              '<div class="luka-readonly-cell"><div class="luka-readonly-cell-label">批次号</div><div class="luka-readonly-cell-val luka-mono">' + esc(state.wmsLastReceipt.ref) + '</div></div>' +
+              '<div class="luka-readonly-cell"><div class="luka-readonly-cell-label">入库数量</div><div class="luka-readonly-cell-val">' + state.wmsLastReceipt.qty + ' 件</div></div>' +
+              '<div class="luka-readonly-cell"><div class="luka-readonly-cell-label">最新在库 / 未划拨 / 可抽</div><div class="luka-readonly-cell-val">' + state.wmsLastReceipt.onHand + ' / ' + state.wmsLastReceipt.unalloc + ' / ' + state.wmsLastReceipt.pool + ' 件</div></div>' +
+            '</div></div>'
+          : '') +
+        '</div>'
+      : '') +
+
+    (state.wmsTab === 'bins'
+      ? '<div style="display:flex;flex-direction:column;gap:16px">' +
+        '<div class="luka-card"><div class="luka-card-head"><h2 class="luka-card-title">已配置实体主仓（' + DATA.warehouses.length + '）</h2></div>' +
+          '<div class="luka-table-wrap"><table class="luka-table"><thead><tr><th>仓库编码</th><th>仓库名称</th><th style="text-align:right">启用库位数</th><th>状态</th></tr></thead><tbody>' +
+            DATA.warehouses.map(function (w) {
+              return '<tr><td class="luka-mono"><strong>' + esc(w.code) + '</strong></td><td>' + esc(w.name) + '</td>' +
+                '<td class="luka-num-nowrap" style="text-align:right">' + (w.id === 'wh-th-main' ? state.wmsBins.length : 0) + '</td>' +
+                '<td><span class="l-badge green">启用中</span></td></tr>';
+            }).join('') +
+          '</tbody></table></div></div>' +
+        '<div class="luka-card"><div class="luka-card-head"><h2 class="luka-card-title">货架库位台账 · ' + esc(wh.code) + '</h2></div>' +
+          '<div class="luka-table-wrap"><table class="luka-table"><thead><tr><th>库位编码</th><th>区域</th><th style="text-align:right">当前在库件数</th><th>状态</th></tr></thead><tbody>' +
+            state.wmsBins.map(function (b) {
+              return '<tr><td class="luka-mono"><strong>' + esc(b.bin_code) + '</strong></td><td>' + esc(b.zone_label) + '</td>' +
+                '<td class="luka-num-nowrap" style="text-align:right">' + b.active_lot_count + ' 件</td>' +
+                '<td><span class="l-badge green">启用</span></td></tr>';
+            }).join('') +
+          '</tbody></table></div></div>' +
+        '</div>'
+      : '') +
+
+    (state.wmsTab === 'cert'
+      ? '<div class="luka-card"><div class="luka-card-head"><h2 class="luka-card-title">评级证号反查（仓管受限 · 玩家端不可见）</h2></div>' +
+          '<div class="luka-form-grid luka-form-grid-3">' +
+            '<label><span class="luka-label-row"><span>评级机构</span></span><select class="luka-select" id="wms-cert-entity"><option>PSA</option><option>BGS</option><option>CGC</option></select></label>' +
+            '<label><span class="luka-label-row"><span>证书编号</span></span><input class="luka-input luka-mono" id="wms-cert-no" placeholder="输入完整证号..." value="' + esc(state.wmsCertLookup.cert) + '"></label>' +
+            '<label><span class="luka-label-row"><span>&nbsp;</span></span><button type="button" class="luka-btn primary" id="wms-cert-go">反查存放库位</button></label>' +
+          '</div>' +
+          (state.wmsCertLookup.result
+            ? (state.wmsCertLookup.result.ok
+              ? '<div style="margin-top:14px;padding:10px 12px;border-radius:8px;background:#FAFAFA;border:1px solid #E5E5E5;font-size:0.85rem"><strong>反查结果：</strong>' + esc(state.wmsCertLookup.result.text) + '</div>'
+              : '<div class="luka-toast is-err" style="margin-top:14px;position:static">' + esc(state.wmsCertLookup.result.text) + '</div>')
+            : '') +
+        '</div>'
+      : '') +
+
     (lotsSku ? '<div class="luka-dialog-backdrop" id="lots-backdrop"><div class="luka-dialog" style="max-width:680px;width:96%">' +
       '<div class="luka-modal-head"><h3>实物/证号明细 · ' + esc(lotsSku.display_name) + '</h3><button type="button" class="luka-icon-btn" id="lots-close">✕</button></div>' +
       '<div class="luka-modal-body">' +
@@ -1458,13 +1685,15 @@
     (trSku ? '<div class="luka-dialog-backdrop" id="tr-backdrop"><div class="luka-dialog" style="max-width:480px;width:96%">' +
       '<div class="luka-modal-head"><h3>库存划拨 / 退回 · ' + esc(trSku.display_name) + '</h3><button type="button" class="luka-icon-btn" id="tr-close">✕</button></div>' +
       '<div class="luka-modal-body">' +
-        '<div class="luka-tonal-well" style="margin-bottom:12px;display:flex;justify-content:space-between"><span>主仓未分配：<strong>' + trSku.stock_unalloc + '</strong></span><span>奖池已划拨：<strong style="color:#1e40af">' + trSku.stock_alloc + '</strong></span></div>' +
+        "<div style=\"margin-bottom:12px;padding:10px 12px;border-radius:8px;background:#FAFAFA;border:1px solid #E5E5E5;display:flex;justify-content:space-between\"><span>主仓未分配：<strong>" + trSku.stock_unalloc + '</strong></span><span>奖池已划拨：<strong style="color:#1e40af">' + trSku.stock_alloc + '</strong></span></div>' +
         '<div class="luka-form-grid luka-form-grid-2">' +
           '<div class="luka-field"><label><span class="luka-req">*</span>操作方向</label><select class="luka-select" id="tr-dir"><option value="ALLOCATE"' + (state.wmsTransferDir === 'ALLOCATE' ? ' selected' : '') + '>划拨至奖池 (+奖池)</option><option value="REVERSE"' + (state.wmsTransferDir === 'REVERSE' ? ' selected' : '') + '>退回主仓 (-奖池)</option></select></div>' +
           '<div class="luka-field"><label><span class="luka-req">*</span>数量</label><input type="number" min="1" class="luka-input num" id="tr-qty" value="' + state.wmsTransferQty + '"></div>' +
         '</div></div>' +
       '<div class="luka-modal-foot"><button type="button" class="luka-btn" id="tr-cancel">取消</button><button type="button" class="luka-btn primary" id="tr-submit">确认执行</button></div>' +
-    '</div></div>' : '');
+    '</div></div>' : '') +
+
+    renderSingleSkuPickerModal();
   }
 
   function renderGenericAlignedPage(viewId) {
@@ -1532,6 +1761,7 @@
           }).join('') +
         '</tbody></table></div></div>';
     }
+    if (viewId === 'ops-otp') return '<div id="otp-center"></div>';
     if (viewId === 'ops-notifications') {
       return '<div class="luka-page-head"><div><h1>通知与告警中心 (S8.4)</h1><p>统一汇聚价格熔断、大额双签、库存不足与履约 SLA 告警，支持一键已读与深链直达处理。</p></div>' +
         '<button type="button" class="luka-btn primary" id="ntf-read-all">全部标记已读</button></div>' +
@@ -1577,7 +1807,7 @@
           return '<label>'+row[1]+'<input type="number" class="luka-input" required min="0.01" step="0.01" '+(row[0]==='rate'?'max="100"':row[0]==='rebate'?'max="20"':'')+' name="'+row[0]+'" value="'+Number(cfg[row[0]])+'"></label>';
         }).join('')+'<small>首充达标后与其他充值优惠择优，不叠加。关闭后停止展示和发放。</small><button class="luka-btn primary">保存演示设置</button></form></section>';
     }
-    if (state.activeView === 'ops-jobs') return '<section class="luka-card" style="padding:22px"><h2>后台任务调度</h2><h3>统一到期扫描器 · 运行中</h3><p>充值关单 · 运费查证 · 藏品发货期限</p><p>待执行 12　已逾期 0　重试 0　死信 0</p><p>每 ' + (state.expirySeconds || 1) + ' 秒扫描 · 仅调整扫描频率，不改变订单有效期</p><button class="luka-btn" id="expiry-edit">调整频率</button><dialog id="expiry-dialog"><form method="dialog"><h3>调整扫描频率</h3><label>扫描间隔（秒） <input type="number" min="1" max="5" required id="expiry-seconds" value="' + (state.expirySeconds || 1) + '"></label><p>允许 1～5 秒，对所有站点生效</p><button formnovalidate value="cancel">取消</button><button value="save">确认保存</button></form></dialog></section>';
+    if (state.activeView === 'ops-jobs') return '<section class="luka-card" style="padding:22px"><h2>后台任务调度</h2><h3>统一到期扫描器 · 运行中</h3><p>充值关单 · 运费查证 · 藏品发货期限 · 通用双签审批到期</p><p>待执行 12　已逾期 0　重试 0　死信 0</p><p>每 ' + (state.expirySeconds || 1) + ' 秒扫描 · 仅调整扫描频率，不改变业务有效期</p><button class="luka-btn" id="expiry-edit">调整频率</button><dialog id="expiry-dialog"><form method="dialog"><h3>调整扫描频率</h3><label>扫描间隔（秒） <input type="number" min="1" max="5" required id="expiry-seconds" value="' + (state.expirySeconds || 1) + '"></label><p>允许 1～5 秒，对所有站点生效</p><button formnovalidate value="cancel">取消</button><button value="save">确认保存</button></form></dialog></section>';
     if (state.activeView === 'sys-rbac') return renderSysRbac();
     return renderGenericAlignedPage(state.activeView);
   }
@@ -1845,29 +2075,62 @@
         '</div></div>';
     }
 
-    // Modal: Assign Role Menus/Perms
+    // Modal: Assign Role Menus/Perms（树形可折叠 + 前端过滤搜索）
     var rolePermHtml = '';
     if (state.rbacRolePermModal) {
       var permRole = DATA.roles.find(function (r) { return r.id === state.rbacRolePermModal.roleId; });
       if (permRole) {
+        var rpQ = (state.rbacRpSearch || '').trim().toLowerCase();
+        var childrenMap = {};
+        DATA.sysMenus.forEach(function (m) {
+          var pid = m.parent_id || '0';
+          (childrenMap[pid] = childrenMap[pid] || []).push(m);
+        });
+        var rpMatch = function (m) {
+          if (!rpQ) return true;
+          return (m.title_zh + ' ' + m.title_en + ' ' + m.perm_code + ' ' + m.menu_code).toLowerCase().indexOf(rpQ) >= 0;
+        };
+        var rpFiltered = DATA.sysMenus.filter(rpMatch);
+        var rpRow = function (m, depth) {
+          var kids = childrenMap[m.id] || [];
+          var hasKids = kids.length > 0;
+          var collapsed = !!state.rbacRpCollapsed[m.id];
+          var chk = permRole.menu_ids.indexOf(m.id) >= 0;
+          var bCls = m.menu_type === 'DIR' ? 'blue' : (m.menu_type === 'MENU' ? 'green' : 'amber');
+          var html = '<div class="demo-menu-tree-row" style="padding-left:' + (6 + depth * 18) + 'px">' +
+            (hasKids
+              ? '<button type="button" class="demo-tree-toggle' + (collapsed ? '' : ' open') + '" data-rbac-rp-toggle="' + esc(m.id) + '" title="' + (collapsed ? '展开' : '折叠') + '" aria-expanded="' + (!collapsed) + '">▸</button>'
+              : '<span class="demo-tree-toggle is-spacer"></span>') +
+            '<input type="checkbox" name="rbac-rp-menu" value="' + esc(m.id) + '"' + (chk ? ' checked' : '') + (permRole.builtin ? ' disabled' : '') + '>' +
+            '<span class="l-badge ' + bCls + '">' + esc(m.menu_type) + '</span>' +
+            '<strong>' + esc(m.title_zh) + '</strong>' +
+            '<span class="mono" style="color:#64748b;font-size:11.5px;margin-left:auto">' + esc(m.perm_code) + '</span>' +
+          '</div>';
+          if (hasKids && !collapsed) {
+            kids.forEach(function (k) { html += rpRow(k, depth + 1); });
+          }
+          return html;
+        };
+        var rpTreeHtml;
+        if (rpQ) {
+          // 搜索态：扁平展示所有命中行（忽略折叠），便于跨层级定位权限点
+          rpTreeHtml = rpFiltered.map(function (m) { return rpRow(m, 0); }).join('');
+        } else {
+          rpTreeHtml = (childrenMap['0'] || []).map(function (m) { return rpRow(m, 0); }).join('');
+        }
         rolePermHtml =
-          '<div class="luka-dialog-backdrop" id="rbac-rp-backdrop"><div class="luka-dialog" style="max-width:620px;width:96%">' +
+          '<div class="luka-dialog-backdrop" id="rbac-rp-backdrop"><div class="luka-dialog" style="max-width:720px;width:96%">' +
             '<div class="luka-modal-head"><h3>' + (permRole.builtin ? '查看内置角色权限' : '分配菜单与权限点') + ' · ' + esc(permRole.role_name) + ' (' + esc(permRole.role_code) + ')</h3><button type="button" class="luka-icon-btn" id="rbac-rp-close">✕</button></div>' +
             '<div class="luka-modal-body">' +
               (permRole.builtin ? '<div class="luka-alert info" style="margin-bottom:10px">内置 <strong>SUPER_ADMIN</strong> 角色默认拥有全部权限且不可修改，防止系统失去最高管理入口。</div>' : '') +
-              '<div class="demo-menu-tree-box">' +
-                DATA.sysMenus.map(function (m) {
-                  var indent = m.menu_type === 'DIR' ? 0 : (m.menu_type === 'MENU' ? 20 : 40);
-                  var chk = permRole.menu_ids.indexOf(m.id) >= 0;
-                  var bCls = m.menu_type === 'DIR' ? 'blue' : (m.menu_type === 'MENU' ? 'green' : 'amber');
-                  return '<label class="demo-menu-tree-row" style="padding-left:' + (6 + indent) + 'px">' +
-                    '<input type="checkbox" name="rbac-rp-menu" value="' + esc(m.id) + '"' + (chk ? ' checked' : '') + (permRole.builtin ? ' disabled' : '') + '>' +
-                    '<span class="l-badge ' + bCls + '">' + esc(m.menu_type) + '</span>' +
-                    '<strong>' + esc(m.title_zh) + '</strong>' +
-                    '<span class="mono" style="color:#64748b;font-size:11.5px;margin-left:auto">' + esc(m.perm_code) + '</span>' +
-                  '</label>';
-                }).join('') +
+              '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+                '<input class="luka-input" id="rbac-rp-q" placeholder="前端过滤：标题 / 权限码 / 节点编码..." value="' + esc(state.rbacRpSearch) + '" style="flex:1">' +
+                '<button type="button" class="luka-btn sm" id="rbac-rp-expand">全部展开</button>' +
+                '<button type="button" class="luka-btn sm" id="rbac-rp-collapse">全部收起</button>' +
               '</div>' +
+              '<div style="font-size:12px;color:#64748b;margin-bottom:6px">已选 <strong>' + permRole.menu_ids.length + '</strong> 项 · 共 ' + DATA.sysMenus.length + ' 个节点' +
+                (rpQ ? ' · 命中 <strong>' + rpFiltered.length + '</strong> 个' : '') + '</div>' +
+              '<div class="demo-menu-tree-box">' + rpTreeHtml + '</div>' +
             '</div>' +
             '<div class="luka-modal-foot"><button type="button" class="luka-btn" id="rbac-rp-cancel">' + (permRole.builtin ? '关闭' : '取消') + '</button>' +
             (!permRole.builtin ? '<button type="button" class="luka-btn primary" id="rbac-rp-save">确认保存授权</button>' : '') + '</div>' +
@@ -2079,6 +2342,7 @@
         state.activeView = tv; state.notifOpen = false; render();
       };
     });
+    if ($('otp-center')) window.mountOtpCenter($('otp-center'), state.activeSite);
     if ($('ntf-read-all')) $('ntf-read-all').onclick = function () { DATA.notifications.forEach(function (n) { n.read = true; }); pushToast('全部告警已标记为已读。', 'ok'); render(); };
     document.querySelectorAll('[data-toggle-edit]').forEach(function (b) {
       b.onclick = function () {
@@ -2170,7 +2434,32 @@
         var pid = b.getAttribute('data-ps-unpub');
         var p = DATA.packs.find(function (x) { return x.id === pid; });
         if (!p) return;
-        askConfirm({ title: '2/2 异员双签下架确认', message: '卡包「' + (p.display_name || p.pack_code) + '」当前在售，确认通过 2/2 异员双签后立即下架停抽？', danger: true, okText: '确认双签下架', onOk: function () { p.status = 'DRAFT'; pushToast('卡包「' + (p.display_name || p.pack_code) + '」已通过 2/2 双签下架停抽。', 'ok'); render(); } });
+        function showApproval() {
+          var a = p.demoApproval;
+          var expired = a && Date.now() >= a.expires;
+          var step = !a || expired ? 1 : a.approved ? 3 : 2;
+          askConfirm({
+            title: '双签下架演示 · ' + (p.display_name || p.pack_code),
+            message: step === 1 ? (expired ? '已过期，请重新发起 1签。' : '发起后 30 分钟内须完成异员复核和下架。')
+              : a.no + (step === 2 ? ' · 待另一名审核员复核' : ' · 已通过，确认执行下架？'),
+            detail: step === 1 ? '' : '截止 ' + new Date(a.expires).toLocaleString() + '，二签不延长有效期。',
+            expiresAt: step === 1 ? null : a.expires, onExpire: showApproval,
+            danger: step === 3, okText: ['','发起 1签','模拟异员 2签','确认下架'][step],
+            onOk: function () {
+              if (step > 1 && Date.now() >= a.expires) return showApproval();
+              if (step === 1) p.demoApproval = { no: 'APR-' + Date.now(), expires: Date.now() + 1800000 };
+              else if (step === 2) a.approved = true;
+              else {
+                delete p.demoApproval;
+                p.status = 'DRAFT';
+                pushToast('已核销审批单并下架卡包。', 'ok');
+                return render();
+              }
+              showApproval();
+            }
+          });
+        }
+        showApproval();
       };
     });
     var pack = DATA.packs.find(function (p) { return p.id === state.psActivePackId; });
@@ -2431,7 +2720,7 @@
       };
 
       // Add SKU Picker & New-Only Rule Autofill
-      if ($('ps-open-picker')) $('ps-open-picker').onclick = function () { state.psPicker.open = true; state.psPicker.selected = []; state.psPicker.page = 1; render(); };
+      if ($('ps-open-picker')) $('ps-open-picker').onclick = function () { state.psPicker.open = true; state.psPicker.eligibility = 'eligible'; state.psPicker.selected = []; state.psPicker.page = 1; render(); };
       if ($('ps-open-autofill')) $('ps-open-autofill').onclick = function () {
         var matching = DATA.skus.filter(function (s) { return s.ip_code === pack.ip_code; });
         var tierCodes = pack.tiers.map(function (t) { return t.tier_code; });
@@ -2446,6 +2735,9 @@
       // Picker Modal bindings
       if ($('pk-close')) $('pk-close').onclick = function () { state.psPicker.open = false; render(); };
       if ($('pk-cancel')) $('pk-cancel').onclick = function () { state.psPicker.open = false; render(); };
+      document.querySelectorAll('[data-pk-mode]').forEach(function (btn) {
+        btn.onclick = function () { state.psPicker.eligibility = btn.dataset.pkMode; state.psPicker.page = 1; state.psPicker.selected = []; render(); };
+      });
       if ($('pk-q')) $('pk-q').oninput = function (e) { state.psPicker.q = e.target.value; state.psPicker.page = 1; state.psPicker.selected = []; render(); };
       if ($('pk-min')) $('pk-min').oninput = function (e) { state.psPicker.minFmv = e.target.value; state.psPicker.page = 1; state.psPicker.selected = []; render(); };
       if ($('pk-max')) $('pk-max').oninput = function (e) { state.psPicker.maxFmv = e.target.value; state.psPicker.page = 1; state.psPicker.selected = []; render(); };
@@ -2516,9 +2808,60 @@
     };
 
     // Warehouse events
-    if ($('wms-t-bal')) $('wms-t-bal').onclick = function () { state.wmsTab = 'balances'; render(); };
-    if ($('wms-t-in')) $('wms-t-in').onclick = function () { state.wmsTab = 'inbound'; render(); };
-    if ($('wms-in-sku')) $('wms-in-sku').onchange = function (e) { state.wmsInbound.skuId = e.target.value; };
+    if ($('wms-wh')) $('wms-wh').onchange = function (e) { state.wmsWhId = e.target.value; render(); };
+    if ($('wms-refresh')) $('wms-refresh').onclick = function () { pushToast('已刷新主仓与库位数据（演示数据）', 'ok'); render(); };
+    ['inventory', 'intake', 'bins', 'cert'].forEach(function (t) { var el = $('wms-t-' + t); if (el) el.onclick = function () { state.wmsTab = t; render(); }; });
+    if ($('wms-in-start')) $('wms-in-start').onclick = function () { state.wmsInbound.editing = true; state.wmsInbound.ref = genWmsRef(state.wmsInbound.mode); state.wmsInbound.certs = []; state.wmsInbound.certDraft = ''; render(); };
+    if ($('wms-in-regen')) $('wms-in-regen').onclick = function () { state.wmsInbound.ref = genWmsRef(state.wmsInbound.mode); render(); };
+    if ($('wms-in-mode')) $('wms-in-mode').onchange = function (e) { state.wmsInbound.mode = e.target.value; state.wmsInbound.ref = genWmsRef(e.target.value); state.wmsInbound.certs = []; state.wmsInbound.certDraft = ''; render(); };
+    if ($('wms-in-ref')) $('wms-in-ref').oninput = function (e) { state.wmsInbound.ref = e.target.value; };
+    if ($('wms-in-bin')) $('wms-in-bin').onchange = function (e) { state.wmsInbound.binId = e.target.value; };
+    if ($('wms-in-alloc')) $('wms-in-alloc').onchange = function (e) { state.wmsInbound.allocQty = Math.min(state.wmsInbound.qty, Math.max(0, Number(e.target.value) || 0)); render(); };
+    if ($('wms-in-costcur')) $('wms-in-costcur').onchange = function (e) { state.wmsInbound.costCur = e.target.value; render(); };
+    if ($('wms-in-cost')) $('wms-in-cost').oninput = function (e) { state.wmsInbound.unitCost = e.target.value; };
+    if ($('wms-in-budgetcur')) $('wms-in-budgetcur').onchange = function (e) { state.wmsInbound.budgetCur = e.target.value; render(); };
+    if ($('wms-in-budget')) $('wms-in-budget').oninput = function (e) { state.wmsInbound.maxBudget = e.target.value; };
+    if ($('wms-in-cancel')) $('wms-in-cancel').onclick = function () { state.wmsInbound.editing = false; render(); };
+    if ($('wms-cert-go')) $('wms-cert-go').onclick = function () {
+      var no = ($('wms-cert-no') && $('wms-cert-no').value.trim()) || '';
+      if (!no) { pushToast('请输入证书编号。', 'err'); return; }
+      var hit = null;
+      DATA.skus.forEach(function (s) { if (s.certs.indexOf(no) >= 0) hit = s; });
+      state.wmsCertLookup.cert = no;
+      state.wmsCertLookup.result = hit
+        ? { ok: true, text: '已定位实物批次（SKU：' + hit.sku_code + ' ' + hit.display_name + '，存放库位：BIN-A01 未分配现货区，状态：在库完好）' }
+        : { ok: false, text: '未找到证书编号 #' + no + '，请核对评级机构与编号是否正确（演示数据仅含目录内证号）。' };
+      render();
+    };
+    if ($('wms-in-pick')) $('wms-in-pick').onclick = function () {
+      state.skuPick = { open: true, target: 'wms-inbound', q: '', minFmv: '', maxFmv: '', graded: 'ALL', entity: 'ALL', mode: 'ALL', page: 1, pageSize: 10, selectedId: state.wmsInbound.skuId };
+      render();
+    };
+    // 单选 SKU 选择弹窗事件（通用组件，按 target 写回业务字段）
+    if ($('skp-close')) $('skp-close').onclick = function () { state.skuPick.open = false; render(); };
+    if ($('skp-cancel')) $('skp-cancel').onclick = function () { state.skuPick.open = false; render(); };
+    if ($('skp-q')) $('skp-q').oninput = function (e) { state.skuPick.q = e.target.value; state.skuPick.page = 1; render(); };
+    if ($('skp-min')) $('skp-min').oninput = function (e) { state.skuPick.minFmv = e.target.value; state.skuPick.page = 1; render(); };
+    if ($('skp-max')) $('skp-max').oninput = function (e) { state.skuPick.maxFmv = e.target.value; state.skuPick.page = 1; render(); };
+    if ($('skp-graded')) $('skp-graded').onchange = function (e) { state.skuPick.graded = e.target.value; if (e.target.value === 'RAW') state.skuPick.entity = 'ALL'; render(); };
+    if ($('skp-entity')) $('skp-entity').onchange = function (e) { state.skuPick.entity = e.target.value; render(); };
+    if ($('skp-mode')) $('skp-mode').onchange = function (e) { state.skuPick.mode = e.target.value; state.skuPick.page = 1; render(); };
+    if ($('skp-psize')) $('skp-psize').onchange = function (e) { state.skuPick.pageSize = Number(e.target.value) || 10; state.skuPick.page = 1; render(); };
+    if ($('skp-prev')) $('skp-prev').onclick = function () { state.skuPick.page = Math.max(1, state.skuPick.page - 1); render(); };
+    if ($('skp-next')) $('skp-next').onclick = function () { state.skuPick.page += 1; render(); };
+    document.querySelectorAll('[data-skp-page]').forEach(function (b) { b.onclick = function () { state.skuPick.page = Number(b.getAttribute('data-skp-page')) || 1; render(); }; });
+    if ($('skp-reset')) $('skp-reset').onclick = function () { var t = state.skuPick.target, sel = state.skuPick.selectedId; state.skuPick = { open: true, target: t, q: '', minFmv: '', maxFmv: '', graded: 'ALL', entity: 'ALL', mode: 'ALL', page: 1, pageSize: 10, selectedId: sel }; render(); };
+    document.querySelectorAll('[data-skp-id]').forEach(function (r) { r.onchange = function () { state.skuPick.selectedId = r.getAttribute('data-skp-id'); render(); }; });
+    if ($('skp-apply')) $('skp-apply').onclick = function () {
+      var selId = state.skuPick.selectedId, target = state.skuPick.target;
+      var sku = DATA.skus.find(function (s) { return s.id === selId; });
+      if (!sku) { pushToast('请先在列表中选择一张 SKU。', 'err'); return; }
+      if (target === 'wms-inbound') state.wmsInbound.skuId = selId;
+      // 后续新场景在此追加：else if (target === 'xxx') state.yyy = selId;
+      state.skuPick.open = false;
+      pushToast('已选择 SKU「' + sku.display_name + '」', 'ok');
+      render();
+    };
     if ($('wms-in-qty')) $('wms-in-qty').onchange = function (e) { state.wmsInbound.qty = Math.max(1, Number(e.target.value) || 1); render(); };
     if ($('wms-cert-add')) $('wms-cert-add').onclick = function () {
       var val = ($('wms-cert-in') && $('wms-cert-in').value.trim()) || '';
@@ -2528,10 +2871,26 @@
     };
     document.querySelectorAll('[data-wms-del-cert]').forEach(function (b) { b.onclick = function () { state.wmsInbound.certs.splice(Number(b.getAttribute('data-wms-del-cert')), 1); render(); }; });
     if ($('wms-in-submit')) $('wms-in-submit').onclick = function () {
-      var sku = DATA.skus.find(function (s) { return s.id === state.wmsInbound.skuId; });
-      if (sku) { sku.stock_unalloc += state.wmsInbound.qty; state.wmsInbound.certs.forEach(function (c) { if (sku.certs.indexOf(c) < 0) sku.certs.push(c); }); }
-      pushToast('现货入库成功（防重幂等键已自动生成），共入库 ' + state.wmsInbound.qty + ' 张！', 'ok');
-      state.wmsTab = 'balances'; render();
+      var ib = state.wmsInbound;
+      var sku = DATA.skus.find(function (s) { return s.id === ib.skuId; });
+      if (!sku) { pushToast('请先选择商品 SKU。', 'err'); return; }
+      if (ib.mode === 'SPOT') {
+        if (!ib.unitCost) { pushToast('请填写单件采购原币成本。', 'err'); return; }
+        if (sku.grade_entity && ib.certs.length !== ib.qty) { pushToast('评级卡入库要求证号数与件数一致（当前 ' + ib.certs.length + ' / ' + ib.qty + '）。', 'err'); return; }
+        sku.stock_unalloc += ib.qty;
+        ib.certs.forEach(function (c) { if (sku.certs.indexOf(c) < 0) sku.certs.push(c); });
+        var alloc = Math.min(ib.allocQty, ib.qty);
+        sku.stock_unalloc -= alloc; sku.stock_alloc += alloc;
+        sku.supply_mode = 'IN_VAULT';
+      } else {
+        if (!ib.maxBudget) { pushToast('请填写单件最高采购预算。', 'err'); return; }
+        sku.supply_mode = 'PREORDER_QUOTA';
+      }
+      state.wmsLastReceipt = { ref: ib.ref, qty: ib.qty, onHand: sku.stock_unalloc + sku.stock_alloc, unalloc: sku.stock_unalloc, pool: sku.stock_alloc };
+      var modeTxt = ib.mode === 'SPOT' ? '现货入库' : '先挂配额建账';
+      ib.editing = false; ib.certs = []; ib.certDraft = ''; ib.unitCost = ''; ib.maxBudget = ''; ib.allocQty = 0;
+      pushToast(modeTxt + '成功（防重幂等键已自动生成），共 ' + state.wmsLastReceipt.qty + ' 件！', 'ok');
+      render();
     };
     document.querySelectorAll('[data-wms-lots]').forEach(function (b) { b.onclick = function () { state.wmsLotsSkuId = b.getAttribute('data-wms-lots'); state.wmsLotsSearch = ''; render(); }; });
     if ($('lots-close')) $('lots-close').onclick = function () { state.wmsLotsSkuId = null; render(); };
@@ -2721,9 +3080,32 @@
       state.rbacRoleModal = null; render();
     };
     document.querySelectorAll('[data-rbac-role-perm]').forEach(function (b) {
-      b.onclick = function () { state.rbacRolePermModal = { roleId: b.getAttribute('data-rbac-role-perm') }; render(); };
+      b.onclick = function () {
+        state.rbacRolePermModal = { roleId: b.getAttribute('data-rbac-role-perm') };
+        state.rbacRpSearch = '';
+        state.rbacRpCollapsed = {};
+        render();
+      };
     });
-    var closeRp = function () { state.rbacRolePermModal = null; render(); };
+    var closeRp = function () { state.rbacRolePermModal = null; state.rbacRpSearch = ''; state.rbacRpCollapsed = {}; render(); };
+    if ($('rbac-rp-q')) $('rbac-rp-q').oninput = function (e) { state.rbacRpSearch = e.target.value; render(); };
+    document.querySelectorAll('[data-rbac-rp-toggle]').forEach(function (b) {
+      b.onclick = function (e) {
+        e.preventDefault();
+        var id = b.getAttribute('data-rbac-rp-toggle');
+        state.rbacRpCollapsed[id] = !state.rbacRpCollapsed[id];
+        render();
+      };
+    });
+    if ($('rbac-rp-expand')) $('rbac-rp-expand').onclick = function () { state.rbacRpCollapsed = {}; render(); };
+    if ($('rbac-rp-collapse')) $('rbac-rp-collapse').onclick = function () {
+      var c = {};
+      DATA.sysMenus.forEach(function (m) {
+        if ((m.menu_type === 'DIR' || m.menu_type === 'MENU') && DATA.sysMenus.some(function (k) { return k.parent_id === m.id; })) c[m.id] = true;
+      });
+      state.rbacRpCollapsed = c;
+      render();
+    };
     if ($('rbac-rp-close')) $('rbac-rp-close').onclick = closeRp;
     if ($('rbac-rp-cancel')) $('rbac-rp-cancel').onclick = closeRp;
     if ($('rbac-rp-save')) $('rbac-rp-save').onclick = function () {
@@ -2764,6 +3146,8 @@
   }
 
   setInterval(function () {
+    var dialog = state.confirmDialog;
+    if (dialog && dialog.expiresAt && Date.now() >= dialog.expiresAt) dialog.onExpire();
     var el = document.getElementById('demo-utc');
     if (el) el.textContent = 'UTC ' + utcStr();
   }, 1000);

@@ -1,0 +1,38 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateOnlyThailandDevBucket",
+      "Effect": "Allow",
+      "Action": "s3:CreateBucket",
+      "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-southeast-7",
+          "s3:LocationConstraint": "ap-southeast-7"
+        }
+      }
+    },
+    {
+      "Sid": "ManageDevBucketConfigurationOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:Get*",
+        "s3:ListTagsForResource",
+        "s3:TagResource",
+        "s3:PutBucketTagging",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutEncryptionConfiguration"
+      ],
+      "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-southeast-7",
+          "s3:ResourceAccount": "736378566829"
+        }
+      }
+    }
+  ]
+}

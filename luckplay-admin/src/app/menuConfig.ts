@@ -24,6 +24,7 @@ export type AdminViewId =
   | 'cms-popups'
   | 'event-center'
   | 'pnl-wide'
+  | 'ops-otp'
   | 'ops-notifications'
   | 'ops-oracle'
   | 'ops-jobs'
@@ -352,6 +353,11 @@ export const ADMIN_NAV_GROUPS: NavGroupConfig[] = [
     },
     defaultOpen: true,
     items: [
+      {
+        id: 'ops-otp',
+        label: { 'zh-Hans': '验证码监控中心', 'zh-Hant': '驗證碼監控中心', en: 'OTP Monitor' },
+        status: 'live', sliceTag: 'S9.3', requiredPerm: 'risk:anti_abuse:read',
+      },
       {
         id: 'ops-notifications',
         label: {

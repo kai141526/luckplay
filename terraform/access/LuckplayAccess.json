@@ -1,0 +1,1363 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Luckplay Thailand v6 - one private DEV release object over TLS. Default: locked.",
+  "Parameters": {
+    "ApprovedScope": {
+      "Type": "String",
+      "Default": "Locked",
+      "AllowedValues": [
+        "Locked",
+        "DevBundle",
+        "DevMedia",
+        "DevHost",
+        "DevOps",
+        "ProdPlatform"
+      ]
+    },
+    "ApprovedUntil": {
+      "Type": "String",
+      "Default": "2000-01-01T00:00:00Z",
+      "Description": "UTC expiry. Use a short window for one reviewed change.",
+      "AllowedPattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+    }
+  },
+  "Rules": {
+    "Target": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Equals": [
+              {
+                "Ref": "AWS::AccountId"
+              },
+              "736378566829"
+            ]
+          },
+          "AssertDescription": "Wrong account"
+        },
+        {
+          "Assert": {
+            "Fn::Equals": [
+              {
+                "Ref": "AWS::Region"
+              },
+              "ap-southeast-7"
+            ]
+          },
+          "AssertDescription": "Wrong region"
+        }
+      ]
+    }
+  },
+  "Conditions": {
+    "DevMediaEnabled": {
+      "Fn::Or": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ApprovedScope"
+            },
+            "DevMedia"
+          ]
+        },
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ApprovedScope"
+            },
+            "DevBundle"
+          ]
+        }
+      ]
+    },
+    "DevHostEnabled": {
+      "Fn::Or": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ApprovedScope"
+            },
+            "DevHost"
+          ]
+        },
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ApprovedScope"
+            },
+            "DevBundle"
+          ]
+        }
+      ]
+    },
+    "DevOpsEnabled": {
+      "Fn::Equals": [
+        {
+          "Ref": "ApprovedScope"
+        },
+        "DevOps"
+      ]
+    },
+    "ProdPlatformEnabled": {
+      "Fn::Equals": [
+        {
+          "Ref": "ApprovedScope"
+        },
+        "ProdPlatform"
+      ]
+    }
+  },
+  "Resources": {
+    "DevRuntime": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "luckplay-dev-th",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+        ],
+        "Policies": [
+          {
+            "PolicyName": "ReadDevRelease",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject"
+                  ],
+                  "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829/private/deploy/luckplay-dev.tar.gz",
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:ResourceAccount": "736378566829"
+                    },
+                    "Bool": {
+                      "aws:SecureTransport": "true"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "DevProfile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "InstanceProfileName": "luckplay-dev-th",
+        "Roles": [
+          {
+            "Ref": "DevRuntime"
+          }
+        ]
+      }
+    },
+    "ProdTask": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "luckplay-prod-task",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": "736378566829"
+                },
+                "ArnLike": {
+                  "aws:SourceArn": "arn:aws:ecs:ap-southeast-7:736378566829:*"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ProdExecution": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "luckplay-prod-execution",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": "736378566829"
+                },
+                "ArnLike": {
+                  "aws:SourceArn": "arn:aws:ecs:ap-southeast-7:736378566829:*"
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "PullLuckplayImages",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:GetAuthorizationToken"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "ap-southeast-7"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage",
+                    "ecr:BatchCheckLayerAvailability"
+                  ],
+                  "Resource": "arn:aws:ecr:ap-southeast-7:736378566829:repository/luckplay-prod-*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": "arn:aws:logs:ap-southeast-7:736378566829:log-group:/luckplay/prod/*:*"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "DevMedia": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "LuckplayDevMedia",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "arn:aws:iam::736378566829:user/luckplay-ai-ops"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "DateLessThan": {
+                  "aws:CurrentTime": {
+                    "Fn::If": [
+                      "DevMediaEnabled",
+                      {
+                        "Ref": "ApprovedUntil"
+                      },
+                      "2000-01-01T00:00:00Z"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "OwnerWindow",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Deny",
+                  "Action": "*",
+                  "Resource": "*",
+                  "Condition": {
+                    "DateGreaterThanEquals": {
+                      "aws:CurrentTime": {
+                        "Fn::If": [
+                          "DevMediaEnabled",
+                          {
+                            "Ref": "ApprovedUntil"
+                          },
+                          "2000-01-01T00:00:00Z"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "Effect": "Deny",
+                  "NotAction": [
+                    "iam:PassRole",
+                    "iam:GetInstanceProfile",
+                    "iam:CreateServiceLinkedRole",
+                    "sts:GetCallerIdentity"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringNotEquals": {
+                      "aws:RequestedRegion": "ap-southeast-7"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:CreateBucket"
+                  ],
+                  "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829",
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:LocationConstraint": "ap-southeast-7"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:ListBucket",
+                    "s3:Get*",
+                    "s3:ListTagsForResource",
+                    "s3:TagResource",
+                    "s3:PutBucketTagging",
+                    "s3:PutBucketOwnershipControls",
+                    "s3:PutBucketPublicAccessBlock",
+                    "s3:PutEncryptionConfiguration",
+                    "s3:PutBucketVersioning"
+                  ],
+                  "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829",
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:ResourceAccount": "736378566829"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:PutObject",
+                    "s3:GetObject"
+                  ],
+                  "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829/smoke/luckplay.png",
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:ResourceAccount": "736378566829"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "DevOps": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "LuckplayDevOps",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "arn:aws:iam::736378566829:user/luckplay-ai-ops"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "DateLessThan": {
+                  "aws:CurrentTime": {
+                    "Fn::If": [
+                      "DevOpsEnabled",
+                      {
+                        "Ref": "ApprovedUntil"
+                      },
+                      "2000-01-01T00:00:00Z"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "OwnerWindow",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Deny",
+                  "Action": "*",
+                  "Resource": "*",
+                  "Condition": {
+                    "DateGreaterThanEquals": {
+                      "aws:CurrentTime": {
+                        "Fn::If": [
+                          "DevOpsEnabled",
+                          {
+                            "Ref": "ApprovedUntil"
+                          },
+                          "2000-01-01T00:00:00Z"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "Effect": "Deny",
+                  "NotAction": [
+                    "iam:PassRole",
+                    "iam:GetInstanceProfile",
+                    "iam:CreateServiceLinkedRole",
+                    "sts:GetCallerIdentity"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringNotEquals": {
+                      "aws:RequestedRegion": "ap-southeast-7"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:PutObject"
+                  ],
+                  "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829/private/deploy/luckplay-dev.tar.gz",
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:ResourceAccount": "736378566829"
+                    },
+                    "Bool": {
+                      "aws:SecureTransport": "true"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ssm:SendCommand"
+                  ],
+                  "Resource": "arn:aws:ec2:ap-southeast-7:736378566829:instance/i-083da85053d8cf076",
+                  "Condition": {
+                    "StringEquals": {
+                      "ssm:resourceTag/Project": "luckplay",
+                      "ssm:resourceTag/Environment": "dev"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ssm:SendCommand"
+                  ],
+                  "Resource": "arn:aws:ssm:ap-southeast-7::document/AWS-RunShellScript"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ssm:GetCommandInvocation"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "ap-southeast-7"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "DevHost": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "LuckplayDevHost",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "arn:aws:iam::736378566829:user/luckplay-ai-ops"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "DateLessThan": {
+                  "aws:CurrentTime": {
+                    "Fn::If": [
+                      "DevHostEnabled",
+                      {
+                        "Ref": "ApprovedUntil"
+                      },
+                      "2000-01-01T00:00:00Z"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "OwnerWindow",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Deny",
+                  "Action": "*",
+                  "Resource": "*",
+                  "Condition": {
+                    "DateGreaterThanEquals": {
+                      "aws:CurrentTime": {
+                        "Fn::If": [
+                          "DevHostEnabled",
+                          {
+                            "Ref": "ApprovedUntil"
+                          },
+                          "2000-01-01T00:00:00Z"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "Effect": "Deny",
+                  "NotAction": [
+                    "iam:PassRole",
+                    "iam:GetInstanceProfile",
+                    "iam:CreateServiceLinkedRole",
+                    "sts:GetCallerIdentity"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringNotEquals": {
+                      "aws:RequestedRegion": "ap-southeast-7"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:Describe*"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:CreateVpc",
+                    "ec2:CreateSubnet",
+                    "ec2:CreateInternetGateway",
+                    "ec2:CreateRouteTable",
+                    "ec2:CreateSecurityGroup",
+                    "ec2:AllocateAddress"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:CreateTags"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "Null": {
+                      "ec2:CreateAction": "false"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:ModifyVpcAttribute",
+                    "ec2:ModifySubnetAttribute",
+                    "ec2:AttachInternetGateway",
+                    "ec2:CreateRoute",
+                    "ec2:AssociateRouteTable",
+                    "ec2:AuthorizeSecurityGroupEgress",
+                    "ec2:RevokeSecurityGroupEgress"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/Project": "luckplay",
+                      "aws:ResourceTag/Environment": "dev"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:RunInstances"
+                  ],
+                  "Resource": "arn:aws:ec2:ap-southeast-7:736378566829:instance/*",
+                  "Condition": {
+                    "StringEquals": {
+                      "ec2:InstanceType": "t3.large",
+                      "aws:RequestTag/Project": "luckplay",
+                      "aws:RequestTag/Environment": "dev",
+                      "ec2:MetadataHttpTokens": "required"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:RunInstances"
+                  ],
+                  "Resource": [
+                    "arn:aws:ec2:ap-southeast-7:736378566829:network-interface/*",
+                    "arn:aws:ec2:ap-southeast-7:736378566829:volume/*",
+                    "arn:aws:ec2:ap-southeast-7::image/*"
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:RunInstances"
+                  ],
+                  "Resource": [
+                    "arn:aws:ec2:ap-southeast-7:736378566829:subnet/*",
+                    "arn:aws:ec2:ap-southeast-7:736378566829:security-group/*"
+                  ],
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/Project": "luckplay",
+                      "aws:ResourceTag/Environment": "dev"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:CreateVolume"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestTag/Environment": "dev"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:AttachVolume",
+                    "ec2:AssociateAddress"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/Project": "luckplay",
+                      "aws:ResourceTag/Environment": "dev"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "iam:GetInstanceProfile"
+                  ],
+                  "Resource": "arn:aws:iam::736378566829:instance-profile/luckplay-dev-th"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "iam:PassRole"
+                  ],
+                  "Resource": "arn:aws:iam::736378566829:role/luckplay-dev-th",
+                  "Condition": {
+                    "StringEquals": {
+                      "iam:PassedToService": "ec2.amazonaws.com"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ProdPlatform": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "LuckplayProdPlatform",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "arn:aws:iam::736378566829:user/luckplay-ai-ops"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "DateLessThan": {
+                  "aws:CurrentTime": {
+                    "Fn::If": [
+                      "ProdPlatformEnabled",
+                      {
+                        "Ref": "ApprovedUntil"
+                      },
+                      "2000-01-01T00:00:00Z"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "OwnerWindow",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Deny",
+                  "Action": "*",
+                  "Resource": "*",
+                  "Condition": {
+                    "DateGreaterThanEquals": {
+                      "aws:CurrentTime": {
+                        "Fn::If": [
+                          "ProdPlatformEnabled",
+                          {
+                            "Ref": "ApprovedUntil"
+                          },
+                          "2000-01-01T00:00:00Z"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "Effect": "Deny",
+                  "NotAction": [
+                    "iam:PassRole",
+                    "iam:GetInstanceProfile",
+                    "iam:CreateServiceLinkedRole",
+                    "sts:GetCallerIdentity"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringNotEquals": {
+                      "aws:RequestedRegion": "ap-southeast-7"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:Describe*"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:CreateVpc",
+                    "ec2:CreateSubnet",
+                    "ec2:CreateInternetGateway",
+                    "ec2:CreateRouteTable",
+                    "ec2:CreateSecurityGroup",
+                    "ec2:AllocateAddress"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:CreateTags"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "Null": {
+                      "ec2:CreateAction": "false"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:ModifyVpcAttribute",
+                    "ec2:ModifySubnetAttribute",
+                    "ec2:AttachInternetGateway",
+                    "ec2:CreateRoute",
+                    "ec2:AssociateRouteTable",
+                    "ec2:AuthorizeSecurityGroupIngress",
+                    "ec2:AuthorizeSecurityGroupEgress",
+                    "ec2:RevokeSecurityGroupEgress"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:ResourceTag/Project": "luckplay",
+                      "aws:ResourceTag/Environment": "prod"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:CreateBucket"
+                  ],
+                  "Resource": "arn:aws:s3:::luckplay-th-prod-media-736378566829",
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:LocationConstraint": "ap-southeast-7"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:ListBucket",
+                    "s3:Get*",
+                    "s3:ListTagsForResource",
+                    "s3:TagResource",
+                    "s3:PutBucketTagging",
+                    "s3:PutBucketOwnershipControls",
+                    "s3:PutBucketPublicAccessBlock",
+                    "s3:PutEncryptionConfiguration",
+                    "s3:PutBucketVersioning"
+                  ],
+                  "Resource": "arn:aws:s3:::luckplay-th-prod-media-736378566829",
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:ResourceAccount": "736378566829"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "iam:CreateServiceLinkedRole"
+                  ],
+                  "Resource": "arn:aws:iam::736378566829:role/aws-service-role/*",
+                  "Condition": {
+                    "StringEquals": {
+                      "iam:AWSServiceName": [
+                        "ecs.amazonaws.com",
+                        "ecs.application-autoscaling.amazonaws.com",
+                        "elasticloadbalancing.amazonaws.com",
+                        "rds.amazonaws.com",
+                        "elasticache.amazonaws.com"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:CreateNatGateway",
+                    "ec2:CreateVpcEndpoint"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecs:CreateCluster",
+                    "ecs:CreateService",
+                    "ecs:RegisterTaskDefinition",
+                    "ecs:TagResource",
+                    "ecs:UpdateService",
+                    "ecs:UpdateClusterSettings"
+                  ],
+                  "Resource": [
+                    "arn:aws:ecs:ap-southeast-7:736378566829:cluster/luckplay-prod-*",
+                    "arn:aws:ecs:ap-southeast-7:736378566829:service/luckplay-prod-*",
+                    "arn:aws:ecs:ap-southeast-7:736378566829:task-definition/luckplay-prod-*"
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:CreateRepository",
+                    "ecr:PutImageScanningConfiguration",
+                    "ecr:TagResource"
+                  ],
+                  "Resource": "arn:aws:ecr:ap-southeast-7:736378566829:repository/luckplay-prod-*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "iam:PassRole"
+                  ],
+                  "Resource": "arn:aws:iam::736378566829:role/luckplay-prod-task",
+                  "Condition": {
+                    "StringEquals": {
+                      "iam:PassedToService": "ecs-tasks.amazonaws.com"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "iam:PassRole"
+                  ],
+                  "Resource": "arn:aws:iam::736378566829:role/luckplay-prod-execution",
+                  "Condition": {
+                    "StringEquals": {
+                      "iam:PassedToService": "ecs-tasks.amazonaws.com"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "application-autoscaling:RegisterScalableTarget",
+                    "application-autoscaling:PutScalingPolicy",
+                    "application-autoscaling:TagResource"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "application-autoscaling:service-namespace": "ecs"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "rds:CreateDBInstance",
+                    "rds:CreateDBSubnetGroup",
+                    "rds:CreateDBParameterGroup",
+                    "rds:ModifyDBInstance",
+                    "rds:ModifyDBParameterGroup",
+                    "rds:AddTagsToResource"
+                  ],
+                  "Resource": [
+                    "arn:aws:rds:ap-southeast-7:736378566829:db:luckplay-prod-*",
+                    "arn:aws:rds:ap-southeast-7:736378566829:subgrp:luckplay-prod-*",
+                    "arn:aws:rds:ap-southeast-7:736378566829:pg:luckplay-prod-*"
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "elasticache:CreateReplicationGroup",
+                    "elasticache:CreateCacheSubnetGroup",
+                    "elasticache:CreateCacheCluster",
+                    "elasticache:ModifyReplicationGroup",
+                    "elasticache:AddTagsToResource"
+                  ],
+                  "Resource": [
+                    "arn:aws:elasticache:ap-southeast-7:736378566829:replicationgroup:luckplay-prod-*",
+                    "arn:aws:elasticache:ap-southeast-7:736378566829:subnetgroup:luckplay-prod-*",
+                    "arn:aws:elasticache:ap-southeast-7:736378566829:cluster:luckplay-prod-*"
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "sqs:CreateQueue",
+                    "sqs:TagQueue",
+                    "sqs:GetQueueAttributes",
+                    "sqs:GetQueueUrl"
+                  ],
+                  "Resource": "arn:aws:sqs:ap-southeast-7:736378566829:luckplay-prod-*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "elasticloadbalancing:CreateLoadBalancer",
+                    "elasticloadbalancing:CreateTargetGroup",
+                    "elasticloadbalancing:CreateListener",
+                    "elasticloadbalancing:CreateRule",
+                    "elasticloadbalancing:AddTags",
+                    "elasticloadbalancing:ModifyTargetGroupAttributes",
+                    "elasticloadbalancing:ModifyLoadBalancerAttributes"
+                  ],
+                  "Resource": [
+                    "arn:aws:elasticloadbalancing:ap-southeast-7:736378566829:loadbalancer/app/luckplay-prod-*",
+                    "arn:aws:elasticloadbalancing:ap-southeast-7:736378566829:targetgroup/luckplay-prod-*",
+                    "arn:aws:elasticloadbalancing:ap-southeast-7:736378566829:listener/app/luckplay-prod-*",
+                    "arn:aws:elasticloadbalancing:ap-southeast-7:736378566829:listener-rule/app/luckplay-prod-*"
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "wafv2:CreateWebACL",
+                    "wafv2:UpdateWebACL",
+                    "wafv2:TagResource"
+                  ],
+                  "Resource": "arn:aws:wafv2:ap-southeast-7:736378566829:regional/webacl/luckplay-prod-*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogGroup",
+                    "logs:PutRetentionPolicy",
+                    "logs:TagResource",
+                    "logs:TagLogGroup"
+                  ],
+                  "Resource": "arn:aws:logs:ap-southeast-7:736378566829:log-group:/luckplay/prod/*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "cloudwatch:PutMetricAlarm",
+                    "cloudwatch:TagResource"
+                  ],
+                  "Resource": "arn:aws:cloudwatch:ap-southeast-7:736378566829:alarm:luckplay-prod-*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecs:ListClusters",
+                    "ecs:ListServices",
+                    "ecs:DescribeClusters",
+                    "ecs:DescribeServices",
+                    "ecs:DescribeTaskDefinition",
+                    "ecs:ListTagsForResource"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:DescribeRepositories",
+                    "ecr:ListTagsForResource"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "application-autoscaling:DescribeScalableTargets",
+                    "application-autoscaling:DescribeScalingPolicies",
+                    "application-autoscaling:ListTagsForResource"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "rds:DescribeDBInstances",
+                    "rds:DescribeDBSubnetGroups",
+                    "rds:DescribeDBParameterGroups",
+                    "rds:ListTagsForResource"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "elasticache:DescribeCacheClusters",
+                    "elasticache:DescribeReplicationGroups",
+                    "elasticache:DescribeCacheSubnetGroups",
+                    "elasticache:ListTagsForResource"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "elasticloadbalancing:Describe*"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "wafv2:ListWebACLs",
+                    "wafv2:GetWebACL",
+                    "wafv2:ListTagsForResource"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "cloudwatch:DescribeAlarms",
+                    "cloudwatch:ListTagsForResource",
+                    "cloudwatch:GetMetricStatistics",
+                    "cloudwatch:ListMetrics"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:DescribeLogGroups",
+                    "logs:ListTagsForResource"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "acm:ListCertificates",
+                    "acm:DescribeCertificate"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "guardduty:ListDetectors"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "cloudtrail:DescribeTrails"
+                  ],
+                  "Resource": "*"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Inventory": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "ManagedPolicyName": "LuckplayInventoryTH",
+        "Users": [
+          "luckplay-ai-ops"
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "ecs:ListClusters",
+                "ecs:ListServices",
+                "ecs:DescribeClusters",
+                "ecs:DescribeServices",
+                "ecs:DescribeTaskDefinition",
+                "ecs:ListTagsForResource"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "ecr:DescribeRepositories",
+                "ecr:ListTagsForResource"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "application-autoscaling:DescribeScalableTargets",
+                "application-autoscaling:DescribeScalingPolicies",
+                "application-autoscaling:ListTagsForResource"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "rds:DescribeDBInstances",
+                "rds:DescribeDBSubnetGroups",
+                "rds:DescribeDBParameterGroups",
+                "rds:ListTagsForResource"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "elasticache:DescribeCacheClusters",
+                "elasticache:DescribeReplicationGroups",
+                "elasticache:DescribeCacheSubnetGroups",
+                "elasticache:ListTagsForResource"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "elasticloadbalancing:Describe*"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "wafv2:ListWebACLs",
+                "wafv2:GetWebACL",
+                "wafv2:ListTagsForResource"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "cloudwatch:DescribeAlarms",
+                "cloudwatch:ListTagsForResource",
+                "cloudwatch:GetMetricStatistics",
+                "cloudwatch:ListMetrics"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "logs:DescribeLogGroups",
+                "logs:ListTagsForResource"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "acm:ListCertificates",
+                "acm:DescribeCertificate"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "guardduty:ListDetectors"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "cloudtrail:DescribeTrails"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "ssm:GetConnectionStatus"
+              ],
+              "Resource": "arn:aws:ec2:ap-southeast-7:736378566829:instance/i-083da85053d8cf076",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "ec2:DescribeVpcs",
+                "ec2:DescribeSubnets",
+                "ec2:DescribeSecurityGroups",
+                "ec2:DescribeAvailabilityZones",
+                "ec2:DescribeRouteTables",
+                "ec2:DescribeNatGateways",
+                "ec2:DescribeVpcEndpoints",
+                "ec2:DescribeImages",
+                "ec2:DescribeInternetGateways"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "ap-southeast-7"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

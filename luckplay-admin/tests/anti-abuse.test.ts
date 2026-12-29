@@ -13,7 +13,7 @@ const baseValid: AntiAbusePolicyConfig = {
   phone_reauth_payout_minutes: 30,
   phone_cooldown_sec: 60,
   phone_daily_user_cap: 3,
-  phone_daily_target_cap: 5,
+  phone_daily_target_cap: 5, phone_daily_device_cap: 5, phone_daily_channel_cap: 300, sms_paused: false,
   block_disposable_email: true,
   blocked_email_domains: ['burner.test'],
   sybil_flag_threshold: 40,
@@ -31,4 +31,12 @@ test('S8.6 admin anti-abuse policy form validation & rule labels', () => {
   assert.ok(validateAntiAbusePolicyForm({ ...baseValid, sybil_flag_threshold: 5 }) !== null);
   assert.ok(formatSybilRuleLabel('CROWDED_DEVICE').includes('同设备'));
   assert.ok(formatSybilRuleLabel('PAYOUT_DEST_COLLISION').includes('收款账户'));
+});
+
+test('S9.3 quota bounds and invalid numeric inputs', () => {
+  for (const value of [0, -1, 1.5, 51, NaN]) {
+    assert.ok(validateAntiAbusePolicyForm({ ...baseValid, phone_daily_device_cap: value }));
+  }
+  assert.ok(validateAntiAbusePolicyForm({ ...baseValid, phone_daily_channel_cap: 1000001 }));
+  assert.equal(validateAntiAbusePolicyForm({ ...baseValid, sms_paused: true, phone_daily_device_cap: 50 }), null);
 });

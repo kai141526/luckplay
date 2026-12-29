@@ -80,12 +80,7 @@ func (h *HTTPHandler) handleGetDrawFairness(w http.ResponseWriter, r *http.Reque
 		httpx.WriteError(w, r, http.StatusUnauthorized, "AUTH_REQUIRED", "player authentication required")
 		return
 	}
-	drawID, err := idgen.ParseID(r.PathValue("draw_id"))
-	if err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid draw_id")
-		return
-	}
-	dto, err := h.svc.GetDrawFairness(r.Context(), p.User.ID, drawID)
+	dto, err := h.svc.GetDrawFairnessByRef(r.Context(), p.User.ID, r.PathValue("draw_id"))
 	if err != nil {
 		writeDrawErr(w, r, err)
 		return
@@ -132,7 +127,14 @@ func (h *HTTPHandler) handleRotateSeed(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusUnauthorized, "AUTH_REQUIRED", "player authentication required")
 		return
 	}
-	res, err := h.svc.RotateSeed(r.Context(), p.User.ID, p.User.PublicUID, p.User.SiteCode)
+	var req struct {
+		ExpectedID idgen.ID `json:"expected_seed_id"`
+	}
+	if r.ContentLength != 0 && decodeStrictJSON(w, r, &req) != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "BAD_REQUEST", "invalid seed request")
+		return
+	}
+	res, err := h.svc.RotateSeed(r.Context(), p.User.ID, p.User.PublicUID, p.User.SiteCode, req.ExpectedID)
 	if err != nil {
 		writeDrawErr(w, r, err)
 		return
@@ -142,6 +144,8 @@ func (h *HTTPHandler) handleRotateSeed(w http.ResponseWriter, r *http.Request) {
 
 func writeDrawErr(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, ErrSeedChanged):
+		httpx.WriteError(w, r, http.StatusConflict, "SEED_CHANGED", err.Error())
 	case errors.Is(err, ErrInvalidInput):
 		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", err.Error())
 	case errors.Is(err, ErrAccountFrozen):

@@ -55,15 +55,14 @@ export function PackDetailPage() {
 
   const [inspectItem, setInspectItem] = useState<PublicPoolItem | null>(null);
   const [fairnessOpen, setFairnessOpen] = useState(false);
-  const [fairnessDrawId, setFairnessDrawId] = useState<string | null>(null);
+  const [fairnessOrderNo, setFairnessOrderNo] = useState<string | null>(null);
 
   const [revealState, setRevealState] = useState<{
     open: boolean;
     items: VaultItemDTO[];
-    drawId: string | null;
     orderNo: string | null;
     isDemo: boolean;
-  }>({ open: false, items: [], drawId: null, orderNo: null, isDemo: false });
+  }>({ open: false, items: [], orderNo: null, isDemo: false });
 
   const loadDetail = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -186,7 +185,7 @@ export function PackDetailPage() {
         created_at: new Date().toISOString(),
       });
     }
-    setRevealState({ open: true, items: simulated, drawId: null, orderNo: null, isDemo: true });
+    setRevealState({ open: true, items: simulated, orderNo: null, isDemo: true });
   }
 
   // Real paid draw — strictly triggered ONLY by the price-labeled CTA button
@@ -246,7 +245,6 @@ export function PackDetailPage() {
       setRevealState({
         open: true,
         items: receipt.items,
-        drawId: receipt.order.id,
         orderNo: receipt.order.order_no,
         isDemo: false,
       });
@@ -457,7 +455,7 @@ export function PackDetailPage() {
             title={t(locale, 'fairness.openBtn')}
             aria-label={t(locale, 'fairness.openBtn')}
             onClick={() => {
-              setFairnessDrawId(null);
+              setFairnessOrderNo(null);
               setFairnessOpen(true);
             }}
           >
@@ -488,7 +486,7 @@ export function PackDetailPage() {
             type="button"
             className="lp-contents-ticket-btn"
             onClick={() => {
-              setFairnessDrawId(null);
+              setFairnessOrderNo(null);
               setFairnessOpen(true);
             }}
           >
@@ -641,16 +639,15 @@ export function PackDetailPage() {
         open={revealState.open}
         pack={pack}
         items={revealState.items}
-        drawId={revealState.drawId}
         orderNo={revealState.orderNo}
         isDemo={revealState.isDemo}
         currency={pack.currency}
         displaySymbol={symbol}
         displayDecimals={decimals}
         onClose={() => setRevealState((prev) => ({ ...prev, open: false }))}
-        onOpenFairness={(dId) => {
+        onOpenFairness={(orderNo) => {
           setRevealState((prev) => ({ ...prev, open: false }));
-          setFairnessDrawId(dId);
+          setFairnessOrderNo(orderNo);
           setFairnessOpen(true);
         }}
         onDrawAgain={() => {
@@ -664,7 +661,7 @@ export function PackDetailPage() {
 
       <FairnessModal
         open={fairnessOpen}
-        initialDrawId={fairnessDrawId}
+        initialOrderNo={fairnessOrderNo}
         onClose={() => setFairnessOpen(false)}
       />
     </div>

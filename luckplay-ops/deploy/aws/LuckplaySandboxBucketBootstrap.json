@@ -1,0 +1,34 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateOnlyThailandTestMediaBucket",
+      "Effect": "Allow",
+      "Action": "s3:CreateBucket",
+      "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-southeast-7",
+          "s3:LocationConstraint": "ap-southeast-7"
+        }
+      }
+    },
+    {
+      "Sid": "VerifyTestBucketDefaults",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketLocation",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketOwnershipControls",
+        "s3:GetEncryptionConfiguration"
+      ],
+      "Resource": "arn:aws:s3:::luckplay-th-test-media-736378566829",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-southeast-7",
+          "s3:ResourceAccount": "736378566829"
+        }
+      }
+    }
+  ]
+}

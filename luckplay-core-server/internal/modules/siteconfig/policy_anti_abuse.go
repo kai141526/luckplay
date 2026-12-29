@@ -9,20 +9,23 @@ import (
 // AntiAbusePolicyConfig defines per-site versioned anti-abuse, phone verification gate,
 // disposable email blocking, and Sybil cluster scoring thresholds (S8.6).
 type AntiAbusePolicyConfig struct {
-	PhoneVerifyGateEnabled    bool     `json:"phone_verify_gate_enabled"`
-	PhoneOTPChannel           string   `json:"phone_otp_channel"` // WHATSAPP_OTP | PHONE_SMS_OTP
-	AllowedCallingCodes       []string `json:"allowed_calling_codes"`
-	PhoneReauthPayoutMinutes  int      `json:"phone_reauth_payout_minutes"`
-	PhoneCooldownSec          int      `json:"phone_cooldown_sec"`
-	PhoneDailyUserCap         int      `json:"phone_daily_user_cap"`
-	PhoneDailyTargetCap       int      `json:"phone_daily_target_cap"`
-	BlockDisposableEmail      bool     `json:"block_disposable_email"`
-	BlockedEmailDomains       []string `json:"blocked_email_domains"`
-	SybilFlagThreshold        int      `json:"sybil_flag_threshold"`
-	SybilDeviceCrowdLimit     int      `json:"sybil_device_crowd_limit"`
-	SybilDeviceReferralLimit  int      `json:"sybil_device_referral_limit"`
-	SybilManyDevicesLimit     int      `json:"sybil_many_devices_limit"`
-	SybilAutoRestrictEnabled  bool     `json:"sybil_auto_restrict_enabled"`
+	PhoneVerifyGateEnabled   bool     `json:"phone_verify_gate_enabled"`
+	PhoneOTPChannel          string   `json:"phone_otp_channel"` // WHATSAPP_OTP | PHONE_SMS_OTP
+	AllowedCallingCodes      []string `json:"allowed_calling_codes"`
+	PhoneReauthPayoutMinutes int      `json:"phone_reauth_payout_minutes"`
+	PhoneCooldownSec         int      `json:"phone_cooldown_sec"`
+	PhoneDailyDeviceCap      int      `json:"phone_daily_device_cap"`
+	PhoneDailyChannelCap     int      `json:"phone_daily_channel_cap"`
+	SMSPaused                bool     `json:"sms_paused"`
+	PhoneDailyUserCap        int      `json:"phone_daily_user_cap"`
+	PhoneDailyTargetCap      int      `json:"phone_daily_target_cap"`
+	BlockDisposableEmail     bool     `json:"block_disposable_email"`
+	BlockedEmailDomains      []string `json:"blocked_email_domains"`
+	SybilFlagThreshold       int      `json:"sybil_flag_threshold"`
+	SybilDeviceCrowdLimit    int      `json:"sybil_device_crowd_limit"`
+	SybilDeviceReferralLimit int      `json:"sybil_device_referral_limit"`
+	SybilManyDevicesLimit    int      `json:"sybil_many_devices_limit"`
+	SybilAutoRestrictEnabled bool     `json:"sybil_auto_restrict_enabled"`
 }
 
 func DefaultAntiAbusePolicy() AntiAbusePolicyConfig {
@@ -32,7 +35,7 @@ func DefaultAntiAbusePolicy() AntiAbusePolicyConfig {
 		AllowedCallingCodes:      []string{"+66"},
 		PhoneReauthPayoutMinutes: 30,
 		PhoneCooldownSec:         60,
-		PhoneDailyUserCap:        3,
+		PhoneDailyUserCap:        5, PhoneDailyDeviceCap: 5, PhoneDailyChannelCap: 300,
 		PhoneDailyTargetCap:      5,
 		BlockDisposableEmail:     true,
 		BlockedEmailDomains:      []string{},
@@ -83,6 +86,9 @@ func ParseAndValidateAntiAbusePolicy(raw json.RawMessage) (AntiAbusePolicyConfig
 	}
 	if cfg.PhoneCooldownSec < 5 || cfg.PhoneCooldownSec > 3600 {
 		return AntiAbusePolicyConfig{}, fmt.Errorf("%w: phone_cooldown_sec must be in [5, 3600]", ErrInvalidSiteInput)
+	}
+	if cfg.PhoneDailyDeviceCap < 1 || cfg.PhoneDailyDeviceCap > 50 || cfg.PhoneDailyChannelCap < 1 || cfg.PhoneDailyChannelCap > 1000000 {
+		return AntiAbusePolicyConfig{}, fmt.Errorf("%w: invalid phone device or channel limit", ErrInvalidSiteInput)
 	}
 	if cfg.PhoneDailyUserCap < 1 || cfg.PhoneDailyUserCap > 50 {
 		return AntiAbusePolicyConfig{}, fmt.Errorf("%w: phone_daily_user_cap must be in [1, 50]", ErrInvalidSiteInput)

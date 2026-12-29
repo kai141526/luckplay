@@ -737,6 +737,41 @@ func (s *Service) ListSKUsPaged(ctx context.Context, op adminauth.Operator, site
 	filter.PageSize = pageSize
 	filter.NowUTC = now
 
+	var supplyMap map[idgen.ID]SKUSupplySnapshot
+	switch filter.Eligibility {
+	case "", "all":
+	case "eligible", "ineligible":
+		candidates, err := s.repo.ListPickerCandidates(ctx, filter)
+		if err != nil {
+			return SKUPagedResult{}, err
+		}
+
+		filter.readyIDs = make(map[idgen.ID]bool)
+		if s.supplyLookup != nil {
+			supplyMap = make(map[idgen.ID]SKUSupplySnapshot)
+			// Validate the warehouse even when no catalog candidates remain.
+			for start := 0; ; start += 500 {
+				end := min(start+500, len(candidates))
+				batch, err := s.supplyLookup.LookupSKUSupplyBatch(ctx, site, warehouseID, candidates[start:end])
+				if err != nil {
+					return SKUPagedResult{}, err
+				}
+				for id, snap := range batch {
+					supplyMap[id] = snap
+				}
+				if end == len(candidates) {
+					break
+				}
+			}
+		}
+		for _, id := range candidates {
+			if supplyMap == nil || supplyMap[id].Ready {
+				filter.readyIDs[id] = true
+			}
+		}
+	default:
+		return SKUPagedResult{}, fmt.Errorf("%w: invalid eligibility", ErrInvalidInput)
+	}
 	items, total, err := s.repo.ListSKUsPaged(ctx, filter)
 	if err != nil {
 		return SKUPagedResult{}, err
@@ -749,8 +784,7 @@ func (s *Service) ListSKUsPaged(ctx context.Context, op adminauth.Operator, site
 	if err != nil {
 		return SKUPagedResult{}, err
 	}
-	var supplyMap map[idgen.ID]SKUSupplySnapshot
-	if s.supplyLookup != nil && len(ids) > 0 {
+	if supplyMap == nil && s.supplyLookup != nil && len(ids) > 0 {
 		sm, sErr := s.supplyLookup.LookupSKUSupplyBatch(ctx, site, warehouseID, ids)
 		if sErr != nil {
 			return SKUPagedResult{}, sErr

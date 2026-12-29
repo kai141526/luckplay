@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luckplay 工作流总入口</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fa;color:#162e43;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1060px;margin:auto;padding:32px 18px 60px}header,section{padding:clamp(16px,3vw,32px);border-radius:16px;margin-bottom:18px;background:white;border:1px solid #dce5ec}
+header{background:#102b42;color:white}h1,h2,h3,p{margin:0 0 12px}h1{font-size:clamp(24px,4vw,34px)}h2{font-size:22px}h3{font-size:17px;margin-top:22px}
+a{color:#075e9b;text-underline-offset:4px}nav{display:flex;gap:10px 20px;flex-wrap:wrap}header a{color:#95e7d8}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:10px;border-bottom:1px solid #e2e9ef}th{background:#eff5fa}td:last-child,th:last-child{text-align:right}tfoot,strong{color:#076555;font-weight:700}tfoot{background:#e6f7f1}small{display:block;color:#475f73;margin-top:12px}code{overflow-wrap:anywhere}
+</style>
+<main>
+<header>
+  <h1>Luckplay 工作流总入口</h1>
+  <nav><a href="INDEX.md">全部切片与功能索引</a><a href="PROGRESS.md">当前进度与变更</a><a href="luckplay-operations-manual.html">运营手册</a><a href="../../demo-ui/index.html">Web 与 Admin 原型</a><a href="#budget">采购清单与月费 ↓</a></nav>
+</header>
+<section>
+  <h2>开发与上线</h2>
+  <p><a href="../../terraform/README.md">Terraform 基础设施</a> · <a href="../../terraform/dev/DEPLOYMENTS.md">DEV 单机与资源记录</a> · <a href="DEV-cloudflare-handoff.md">DEV 域名配置单</a>。当前沙盒采用单机方案，下方托管预算用于后续规划。</p>
+  <nav><a href="00-top0-invariants.md">全局约束</a><a href="01-architecture-and-repos.md">分区架构</a><a href="02-schema-and-i18n-blueprint.md">数据库与多语言</a><a href="03-prod-env-and-third-party-config.md">环境与通道配置</a><a href="04-test-cases-and-qa-catalog.md">测试与验收</a></nav>
+  <p><strong><a href="06-ueasytel-sms-runbook.md">06 · UEasyTel 短信接入与上线</a></strong>　<a href="06-ueasytel-sms-runbook.md#mock">本地 Mock 取码</a> · <a href="06-ueasytel-sms-runbook.md#core">新版限流与监控</a> · <a href="06-ueasytel-sms-runbook.md#release">服务器配置、验收与停发</a></p>
+  <h3><a href="05-aws-capacity.md">05 · AWS 部署与容量规划</a></h3>
+  <p><strong>能用托管就用托管，按阶段开通。</strong> 数据库、对象存储、密钥及第三方沙箱在首批数据和联调前确定。保留五区安全边界，生产与测试独立 VPC，核心无公网出口。</p>
+  <p>充值、运费、发货期限与审批过期沿用 <a href="workflow/phase-3-integrations-and-hardening/S10-admin-regular-iterations/S10.2-scheduled-tasks-and-expiry.md">S10.2 现有到期任务</a>，无需另购调度服务。<a href="workflow/phase-3-integrations-and-hardening/S9-real-providers-and-prod/README.md">查看 S9 上线检查</a></p>
+  <p>图片使用独立子域名。Cloudflare 缓存未命中时签名读取私有 S3 桶。生产媒体、测试媒体和备份分桶，备份不接 CDN。</p>
+</section>
+<section id="budget">
+  <h2>分阶段采购与月费估算</h2>
+  <p>2026-12-29 · 泰国 ap-southeast-7 · 生产、测试全天运行 · 税前预算，未采购</p>
+  <h3>约 300 日活 · 峰值约 20 并发</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>范围</th><th>初期配置</th><th>美元 / 月</th></tr></thead>
+    <tbody>
+      <tr><td>应用</td><td>Fargate · Core API ×2、Worker ×1、Hub ×2、管理连接器 ×2</td><td>121.44</td></tr>
+      <tr><td>数据库</td><td>RDS MySQL 2 核 4 GiB，100 GB，跨区主备</td><td>158.39</td></tr>
+      <tr><td>缓存</td><td>ElastiCache Valkey · 核心主备，外联单节点</td><td>38.55</td></tr>
+      <tr><td>网关与私网</td><td>ALB、双 NAT、IPv4、双区接口端点</td><td>194.80</td></tr>
+      <tr><td>安全与监控</td><td>WAF、密钥、加密、审计、威胁检测与告警</td><td>52.00</td></tr>
+      <tr><td>存储及用量</td><td>S3、备份、Cloudflare、镜像、队列与流量</td><td>45.00</td></tr>
+      <tr><td>生产小计</td><td>抓价暂随 Hub，真实物流上线前单独复核隔离</td><td>610.18</td></tr>
+      <tr><td>精简测试</td><td>独立 VPC、单副本应用、独立 RDS 与缓存、单 NAT</td><td>219.17</td></tr>
+    </tbody>
+    <tfoot><tr><td>生产 + 测试</td><td>按 7.2 折合约 5,971 元 / 月</td><td>829.35</td></tr></tfoot>
+  </table></div>
+  <h3>约 2,000 日活及以后 · 按瓶颈复盘</h3>
+  <p>抓价影响支付时拆出 Worker（+$20.24/月），外联缓存需要容灾时加副本（+$12.85/月）。仅这两项都启用时合计约 $862.44/月。更高负载按交易 P95、队列积压与数据库指标扩容。</p>
+  <small>日活不触发采购。预算不封顶，未含独立物流、额外安全与通道费用及超额用量。<a href="05-aws-capacity.md">查看测算条件、队列兼容性与上线检查</a>。</small>
+</section>
+</main>
+</html>
